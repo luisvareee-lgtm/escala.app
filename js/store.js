@@ -24,9 +24,21 @@ function usdCfg() {
   if (S.previa && 'tienda_usd' in t) {
     const medios = [String(t.usd_cuenta || '').trim() ? 'usd_transferencia' : '', t.usdt_wallet && t.usdt_red ? 'usdt' : '', t.usd_efectivo ? 'usd_efectivo' : ''].filter(Boolean);
     const cot = Number(t.usd_cotizacion || t.cotizacion_usd) || 0;
-    return { modo: t.tienda_usd && t.tienda_usd !== 'no' && medios.length && cot > 0 ? t.tienda_usd : 'no', cot, medios, red: t.usdt_red };
+    return {
+      modo: t.tienda_usd && t.tienda_usd !== 'no' && medios.length && cot > 0 ? t.tienda_usd : 'no',
+      cot,
+      medios,
+      red: t.usdt_red,
+      mostrarCot: t.usd_mostrar_cot === true
+    };
   }
-  return { modo: t.usd_modo || 'no', cot: Number(t.usd_cot) || 0, medios: Array.isArray(t.usd_medios) ? t.usd_medios : [], red: t.usdt_red };
+  return {
+    modo: t.usd_modo || 'no',
+    cot: Number(t.usd_cot) || 0,
+    medios: Array.isArray(t.usd_medios) ? t.usd_medios : [],
+    red: t.usdt_red,
+    mostrarCot: t.usd_mostrar_cot === true
+  };
 }
 // en qué moneda ve los precios este cliente: "solo" = dólares; "boton" = lo que eligió (empieza en pesos)
 function aplicarMoneda() {
@@ -39,7 +51,11 @@ function aplicarMoneda() {
 const PAGO_USD = { usd_transferencia: ['🏦', 'Transferencia en dólares', 'A una cuenta en dólares: te pasamos los datos en el ticket'], usdt: ['🪙', 'USDT', 'Te pasamos la billetera en el ticket. Revisá la red antes de enviar'], usd_efectivo: ['💵', 'Dólares en efectivo', 'Lo coordinamos por WhatsApp'] };
 const pagoUsdUi = k => k === 'usdt' && usdCfg().red ? ['🪙', `USDT (red ${usdCfg().red})`, PAGO_USD.usdt[2]] : PAGO_USD[k];
 const usdTog = () => usdCfg().modo !== 'boton' ? '' : `<div class="mon-tog" role="group" aria-label="Moneda de los precios"><button type="button" data-act="st-mon" data-m="ars" class="${S.usd ? '' : 'on'}" aria-pressed="${!S.usd}">$</button><button type="button" data-act="st-mon" data-m="usd" class="${S.usd ? 'on' : ''}" aria-pressed="${!!S.usd}">US$</button></div>`;
-const usdNota = () => S.usd ? `<div class="usd-nota" role="note">💵 Precios en dólares · cotización de la tienda: <b>US$ 1 = ${fmtArs(usdCfg().cot)}</b></div>` : '';
+const usdNota = () => {
+  if (!S.usd) return '';
+  const c = usdCfg();
+  return `<div class="usd-nota" role="note">💵 Precios en dólares${c.mostrarCot ? ` · cotización de la tienda: <b>US$ 1 = ${fmtArs(c.cot)}</b>` : ''}</div>`;
+};
 const PAGO = { transferencia: ['🏦', 'Transferencia bancaria', 'Te pasamos alias / CBU en el ticket'], efectivo: ['💵', 'Efectivo / contra entrega', 'Lo coordinamos por WhatsApp'], link: ['📲', 'Link de pago (tarjeta / Mercado Pago)', 'Te lo enviamos por WhatsApp'] };
 
 /* ---------- modo y precios (la base de datos ya calculó los precios; acá solo se elige cuál mostrar) ---------- */
