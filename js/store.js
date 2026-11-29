@@ -129,8 +129,13 @@ const minimoCfg = () => {
   return m > 0 || u > 0 ? { m, u, ambos: S.tienda.compra_minima_modo === 'ambos' && m > 0 && u > 0 } : null;
 };
 const uTxt = n => n + (n === 1 ? ' unidad' : ' unidades');
+// v2.39.1: los productos exentos (se venden desde 1 unidad) no piden mínimo ni suman para llegar (igual que el servidor)
 function minimoDe(T) {
   const c = minimoCfg(); if (!c) return null;
+  if (S.cart.length && lineas().some(l => l.p && l.p.exento_minimo)) {
+    const L = lineas().filter(l => !(l.p && l.p.exento_minimo)); if (!L.length) return null;
+    T = { total: L.reduce((a, l) => a + (+l.sub || 0), 0), n: L.reduce((a, l) => a + (+l.qty || 0), 0) };
+  }
   const fm = c.m ? Math.max(0, c.m - T.total) : 0, fu = c.u ? Math.max(0, c.u - T.n) : 0, dos = c.m > 0 && c.u > 0;
   const ok = dos ? (c.ambos ? !fm && !fu : !fm || !fu) : !fm && !fu;
   const pm = c.m ? T.total / c.m * 100 : 0, pu = c.u ? T.n / c.u * 100 : 0;
@@ -139,6 +144,9 @@ function minimoDe(T) {
     pct: Math.min(100, Math.round(dos ? (c.ambos ? Math.min(pm, pu) : Math.max(pm, pu)) : pm || pu)) };
 }
 const minimoChip = () => { const c = minimoCfg(); return !c ? '' : c.m && c.u ? `mínimo ${fmt(c.m)} ${c.ambos ? 'y' : 'o'} ${uTxt(c.u)}` : c.m ? 'mínimo ' + fmt(c.m) : 'mínimo ' + uTxt(c.u); };
+// v2.39.1 · la pastilla de portada (al público) dice la condición real
+const minimoPastilla = () => { const c = minimoCfg();
+  return !c ? '🛍️ Comprás desde 1 unidad · sin mínimo' : c.m && c.u ? `📦 Mínimo: ${uTxt(c.u)} ${c.ambos ? 'y' : 'o'} ${fmt(c.m)}` : c.u ? `📦 Compra mínima: ${uTxt(c.u)}${c.u > 1 ? ' surtidas' : ''}` : `📦 Compra mínima: ${fmt(c.m)}`; };
 function pista() {
   if (vista() !== 'may' || !S.tienda.escalas_activas) return null;
   let mejor = null; const visto = {};
@@ -562,7 +570,7 @@ window.addEventListener('popstate', () => { if (S.tienda && S.vista === 'cat' &&
 function banner() {
   const aviso = S.avisoPago ? `<div class="ok-box" role="status" style="margin:12px 16px">${esc(S.avisoPago)}</div>` : '';
   const t = S.tienda, m = vista();
-  let chips = m === 'min' ? `<span class="chip">🛍️ ${minimoChip() ? 'Compra ' + minimoChip() : 'Comprás desde 1 unidad · sin mínimo'}</span>`
+  let chips = m === 'min' ? `<span class="chip">${minimoPastilla()}</span>`
     : `<span class="chip">📦 ${t.escalas_activas ? 'Precios por volumen x1 · x3 · x6 · x12' + (grupoModo() === 'categoria' ? ' · sumando la misma categoría' : grupoModo() === 'carrito' ? ' · sumando todo el carrito' : '') : 'Lista mayorista'}${minimoChip() ? ' · ' + minimoChip() : ''}</span>`;
   if (t.modalidad === 'hibrido') chips += S.may ? '<button class="chip" data-act="may-salir">✓ Lista mayorista activa · Salir</button>' : '<button class="chip" data-act="may-abrir">💼 Acceso Mayorista</button>';
   const caja = S.pedirCodigo && !S.may ? `<form data-submit="may-codigo" id="gremio-box"><input class="fi" name="codigo" placeholder="Código de revendedor" autocomplete="off" aria-label="Código de revendedor" required><button class="btn btn-p btn-sm" type="submit">Activar</button></form><div class="ferr" id="may-err" hidden></div>` : '';
@@ -824,7 +832,7 @@ function barrasDesc(T) {
 function bloquesProgreso(T) {
   let h = barrasDesc(T); const th = pista(), me = minimoDe(T);
   if (th) { const base = { 3: 0, 6: 3, 12: 6 }[th.nx], pct = Math.min(100, Math.round((th.q - base) / (th.nx - base) * 100)); h += `<div class="prog"><div class="prog-t">Sumá <span>${th.falta} u. más</span> ${esc(th.de)} y ahorrá <span>${fmt(th.ahorro)}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`; }
-  if (me) h += `<div class="prog prog-min ${me.ok ? 'ok' : 'warn'}"><div class="prog-t">${me.ok ? '✓ Superaste la compra mínima (' + me.req + ')' : 'Compra mínima ' + me.req + ' · te faltan <span>' + me.falta + '</span>'}</div><div class="bar"><i style="width:${me.pct}%"></i></div></div>`;
+  if (me) h += `<div class="prog prog-min ${me.ok ? 'ok' : 'warn'}"><div class="prog-t">${me.ok ? '✓ Superaste la compra mínima (' + me.req + ')' : 'Te faltan <span>' + me.falta + '</span> para llegar al mínimo de ' + me.req}</div><div class="bar"><i style="width:${me.pct}%"></i></div></div>`;
   return h;
 }
 function pantallaCarrito() {

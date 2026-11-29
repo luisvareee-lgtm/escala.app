@@ -270,6 +270,7 @@ function modal() {
       <div class="hint">Mientras dure, la tienda muestra el precio tachado y la etiqueta -%. Al terminar vuelve sola al precio normal. Vacío = sin oferta.</div></details>
     <details class="pm-sec" id="pm-cb"${(m.combo || []).length ? ' open' : ''}><summary>🧩 Combo: este producto trae otros</summary><div id="p-cb">${comboHtml()}</div></details>` : ''}
     ${hayPromo() && !(m.combo || []).length ? promoSecHtml(p) : ''}
+    ${hayExento(p) ? `<div class="fg"><input type="hidden" name="exento_campo" value="1"><label class="flabel"><input type="checkbox" name="exento_minimo" ${p.exento_minimo ? 'checked' : ''}> Se vende desde 1 unidad, sin la compra mínima de la tienda</label><div class="hint">Para una línea que vendés suelta. No pide el mínimo y tampoco suma para llegar al mínimo de los demás productos.</div></div>` : ''}
     <div class="fg"><label class="flabel"><input type="checkbox" name="activo" ${p.activo === false ? '' : 'checked'}> Visible en la tienda</label></div>
     <button class="btn btn-p" type="submit">Guardar</button>${p.id ? '<button type="button" class="btn btn-s" style="margin-top:8px;color:var(--red)" data-act="p-borrar" data-id="' + p.id + '">Eliminar producto</button>' : ''}<button type="button" class="btn btn-s" style="margin-top:8px" data-act="p-cerrar">Cancelar</button></form></div></div>`;
   }
@@ -402,6 +403,8 @@ on('p-ficha', async (d, b) => {
 on('p-ficha-usar', () => { const f = formProd(), bx = $('#p-ficha'); if (!f || !P.modal.fichaIA) return; f.descripcion.value = P.modal.fichaIA; f.descripcion.rows = 7; if (bx) bx.innerHTML = ''; mm('Listo: la ficha quedó en la descripción. Revisala y tocá Guardar.', true); f.descripcion.focus(); });
 on('p-ficha-no', () => { const bx = $('#p-ficha'); if (bx) bx.innerHTML = ''; });
 on('p-nofoto', () => { P.modal.foto = null; const bx = $('#foto-box'); if (bx) bx.innerHTML = fotoHtml(null); });
+// v2.39.1 · "desde 1 unidad, sin mínimo": se ofrece si la tienda tiene compra mínima (o el producto ya está exento) y la base tiene la migración 34
+const hayExento = p => (P.prods || []).some(x => 'exento_minimo' in x) && (p.exento_minimo || Number(P.t.compra_minima) > 0 || Number(P.t.compra_minima_unidades) > 0);
 on('p-prev', () => { const f = document.querySelector('form[data-submit=p-prod]'), bx = $('#pprev'); if (!f || !bx) return; const mp = f.margen_propio.value; bx.innerHTML = prevHtml(f.costo_usd.value, mp === '' ? null : Number(mp) / 100); const t = $('#pr-t'); if (t) t.dispatchEvent(new Event('change', { bubbles: true })); });
 on('p-uni', (d, el) => { const c = $('#p-cont'); if (c) c.hidden = !['pack', 'bulto', 'caja', 'display'].includes(el.value); });
 on('p-prod', async (d, f) => {
@@ -415,6 +418,7 @@ on('p-prod', async (d, f) => {
   if (fd.has('pvp_sugerido')) datos.pvp_sugerido = Number(fd.get('pvp_sugerido')) > 0 ? Math.round(Number(fd.get('pvp_sugerido')) * 100) / 100 : null;
   datos.contenido = ['pack', 'bulto', 'caja', 'display'].includes(datos.unidad) && Number(fd.get('contenido')) >= 1 ? Math.floor(Number(fd.get('contenido'))) : null;
   datos.precio_unico = fd.get('precio_unico') === 'on';
+  if (fd.has('exento_campo')) datos.exento_minimo = fd.get('exento_minimo') === 'on';   // v2.39.1
   tallesDatos(P.modal, fd, datos);
   if (hayV216()) {
     const op = Number(fd.get('oferta_pct')), oh = fd.get('oferta_hasta'), od = fd.get('oferta_desde');

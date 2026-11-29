@@ -164,14 +164,22 @@ const unir = (L, y) => L.length < 2 ? (L[0] || '') : L.slice(0, -1).join(', ') +
 const pagosFrase = t => unir(pagosDe(t).map(k => ({ transferencia: 'por transferencia', efectivo: 'en efectivo', link: t.mp_activo ? 'con Mercado Pago' : 'con link de pago' })[k]), 'o');
 const pagosLista = t => unir(pagosDe(t).map(k => ({ transferencia: 'Transferencia', efectivo: 'Efectivo', link: t.mp_activo ? 'Mercado Pago' : 'Link de pago' })[k]), 'y');
 
+// v2.39.1 · la compra mínima en palabras (monto y/o unidades), igual que la pastilla de la tienda y el carrito
+const uTx = n => n + (n === 1 ? ' unidad' : ' unidades');
+export function minimoFrase(t) {
+  const m = Math.max(0, Number(t.compra_minima) || 0), u = Math.max(0, Math.floor(Number(t.compra_minima_unidades) || 0));
+  if (!m && !u) return '';
+  const q = m && u ? `${uTx(u)} ${t.compra_minima_modo === 'ambos' ? 'y' : 'o'} ${fmt(m)}` : u ? uTx(u) + (u > 1 ? ' surtidas' : '') : fmt(m);
+  return t.modalidad === 'hibrido' ? `${q} (en la lista mayorista)` : q;
+}
 // ---- "Cómo comprar": si el comercio no escribió sus pasos, se arman solos con su configuración real ----
 export function pasosAuto(t) {
   const may = t.modalidad !== 'minorista', env = (t.envios || []).filter(e => e && e.activo !== false && e.nombre), min = Number(t.compra_minima) || 0;
   const P = [];
   P.push({ titulo: 'Elegí tus productos', texto: may
     ? `Tocá “+ Agregar”. Podés combinar distintos productos. El precio baja según cuántas unidades llevás${t.escala_grupo === 'categoria' ? ', sumando los productos de la misma categoría' : t.escala_grupo === 'carrito' ? ', sumando todo lo que hay en el carrito' : ' de cada producto'}: x1, x3, x6 y x12 o más${t.escala_grupo === 'categoria' || t.escala_grupo === 'carrito' ? '' : ' (las variantes del mismo producto suman juntas)'}.${t.modalidad === 'hibrido' ? ' Si sos revendedor, tocá “Acceso Mayorista”' + (t.requiere_codigo ? ' e ingresá tu código' : '') + ' para ver la lista por cantidad.' : ''}`
-    : 'Tocá “+ Agregar” en lo que te guste. Podés comprar desde 1 unidad.' });
-  P.push({ titulo: 'Revisá tu carrito', texto: `Ves el total y, si corresponde, cuánto ahorrás por cantidad.${may && min ? ` La compra mínima mayorista es de ${fmt(min)}.` : ''}` });
+    : `Tocá “+ Agregar” en lo que te guste.${minimoFrase(t) ? '' : ' Podés comprar desde 1 unidad.'}` });
+  P.push({ titulo: 'Revisá tu carrito', texto: `Ves el total y, si corresponde, cuánto ahorrás por cantidad.${minimoFrase(t) ? ` La compra mínima es de ${minimoFrase(t)}: el carrito te dice cuánto te falta.` : ''}` });
   P.push({ titulo: 'Elegí cómo recibirlo', texto: env.length ? `Opciones: ${env.map(e => e.nombre).join(', ')}.${Number(t.envio_gratis_desde) > 0 ? ` Envío gratis desde ${fmt(t.envio_gratis_desde)}.` : ''}` : 'Coordinamos la entrega o el retiro por WhatsApp.' });
   P.push({ titulo: 'Confirmá y mandá el pedido por WhatsApp', texto: `Te llega el ticket con el detalle y el total. Podés pagar ${pagosFrase(t)}.${t.modo_stock === 'encargo' ? ` Trabajamos por encargo: llega en ${+t.demora_encargo || 7} días desde que confirmamos el pedido.` : t.modo_stock === 'mixto' ? ' Los productos “por encargo” llegan en los días que indica cada uno.' : ' Te confirmamos stock y el envío.'}` });
   return P;
@@ -199,7 +207,7 @@ export function faqSugeridas(t) {
   const may = t.modalidad !== 'minorista', env = (t.envios || []).filter(e => e && e.activo !== false && e.nombre), min = Number(t.compra_minima) || 0;
   const L = [];
   if (may) L.push({ p: '¿Cómo funcionan los precios por cantidad?', r: `Cada producto tiene precio x1, x3, x6 y x12 o más. ${t.escala_grupo === 'categoria' ? 'Las unidades se suman entre productos de la misma categoría' : t.escala_grupo === 'carrito' ? 'Las unidades se suman entre todos los productos del carrito' : 'Se calcula por producto sumando sus variantes'}, y el carrito te muestra cuánto te falta para el siguiente escalón.` });
-  if (may) L.push({ p: '¿Hay compra mínima?', r: min ? `Sí, la compra mínima mayorista es de ${fmt(min)}.` : 'No, podés comprar desde 1 unidad.' });
+  L.push({ p: '¿Hay compra mínima?', r: minimoFrase(t) ? `Sí, la compra mínima es de ${minimoFrase(t)}.` : 'No, podés comprar desde 1 unidad.' });
   L.push({ p: '¿Puedo combinar productos?', r: 'Sí, armá tu pedido con los productos que quieras.' });
   L.push({ p: '¿Hacen envíos?', r: env.length ? `Sí: ${env.map(e => e.nombre + (Number(e.costo) ? ' (' + fmt(e.costo) + ')' : '')).join(', ')}.${Number(t.envio_gratis_desde) > 0 ? ` Gratis desde ${fmt(t.envio_gratis_desde)}.` : ''}` : 'Sí, coordinamos el envío o el retiro por WhatsApp.' });
   L.push({ p: '¿Qué medios de pago aceptan?', r: `${pagosLista(t)}.` });
