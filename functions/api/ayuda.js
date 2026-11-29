@@ -8,7 +8,7 @@ import { json, rpc, usuarioDeToken, mismoOrigen } from '../_lib.js';
 import { corta, limpio, hayIA, generar, detalle } from '../_ia.js';
 
 const ROL = { dueno: 'dueño/a', ventas: 'Ventas', deposito: 'Depósito', admin: 'Administración' };
-const PLAN = { base: 'Gratis', pro: 'Mayorista Pro', api: 'Mayorista IA' };
+const PLAN = { base: 'Gratis', pro: 'Pro', api: 'Eskala IA' };
 
 export function armarPrompt(pregunta, arts, ctx, pantalla) {
   const sistema = [

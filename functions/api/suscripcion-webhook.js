@@ -14,7 +14,7 @@ export function planDe(env, pre) {
   const ar = pre.auto_recurring || {}, monto = Number(ar.transaction_amount);
   if (!(monto > 0) || (ar.currency_id && ar.currency_id !== 'ARS')) return null;
   const pr = { api: Number(env.PRECIO_API) || 49900, pro: Number(env.PRECIO_PRO) || 29900 };
-  return monto >= pr.api ? 'api' : monto >= pr.pro ? 'pro' : null;   // paga menos que Mayorista Pro: no activa nada
+  return monto >= pr.api ? 'api' : monto >= pr.pro ? 'pro' : null;   // paga menos que Pro: no activa nada
 }
 
 export async function onRequestPost({ request, env }) {

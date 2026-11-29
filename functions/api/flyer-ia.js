@@ -1,4 +1,4 @@
-// v2.37 · Foto publicitaria con IA para el flyer y los Shorts (plan Mayorista IA): Nano Banana arma la escena con la foto
+// v2.37 · Foto publicitaria con IA para el flyer y los Shorts (plan Eskala IA): Nano Banana arma la escena con la foto
 // real del producto, en el estilo y la estética que eligió el comercio. El panel pone después el precio, el logo y el enlace.
 // Hasta 15 por día por tienda (cada imagen tiene costo). No recibe datos de clientes: solo la foto del producto y el pedido.
 import { json, rpc, usuarioDeToken, mismoOrigen } from '../_lib.js';

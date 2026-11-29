@@ -1,4 +1,4 @@
-// v2.36 · Resumen del Auditor comercial al celular, los lunes a las 9 (plan Mayorista IA).
+// v2.36 · Resumen del Auditor comercial al celular, los lunes a las 9 (plan Eskala IA).
 // Lo llama la base de datos (pg_cron + pg_net), una vez por tienda, con la cabecera x-escala-secret
 // (la clave interna de la base, o FN_SECRET de Cloudflare si la cargaste ahí). Si no hay nada para mirar, no avisa.
 import { json, rpc, esUuid, igualesSeguro, sitio } from '../_lib.js';

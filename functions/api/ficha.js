@@ -1,4 +1,4 @@
-// v2.36 · Fichas comerciales con IA (plan Mayorista IA): escribe la descripción de un producto con los datos que ya
+// v2.36 · Fichas comerciales con IA (plan Eskala IA): escribe la descripción de un producto con los datos que ya
 // tiene (nombre, marca, categoría, variantes, presentación y la descripción actual). El dueño la revisa antes de guardar.
 // Reglas: no inventa medidas, materiales ni ingredientes; no promete efectos de salud; no habla de precios, stock ni envíos.
 // Motor: el de functions/_ia.js (Gemini con GEMINI_API_KEY; si no, Workers AI). Hasta 100 fichas por día por tienda.
