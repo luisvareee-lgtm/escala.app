@@ -1,4 +1,4 @@
-// v2.35 · Tu equipo (plan Mayorista IA, hasta 5 personas): el dueño invita por email a Ventas, Depósito o Administración.
+// v2.35 · Tu equipo (plan Eskala IA, hasta 5 personas): el dueño invita por email a Ventas, Depósito o Administración.
 // La persona entra con ese email (o con Google) y la base la une sola al equipo. Lo que cada rol no puede ver
 // (costos, ganancia, caja) lo frena la base de datos; acá solo se arma la pantalla.
 // También: la lista de productos para Ventas y Depósito (precios de venta y stock, sin costos).
@@ -103,7 +103,7 @@ on('eqc-stock', async (d, f) => {
   catch (e) { toast(e.message); }
 });
 
-// La persona del equipo que no puede entrar (pausada o la tienda sin Mayorista IA)
+// La persona del equipo que no puede entrar (pausada o la tienda sin Eskala IA)
 export const sinAccesoHtml = m => `<div class="page"><div class="card" style="margin-top:40px;text-align:center"><h2>👥 ${esc(m.tienda || 'Tu equipo')}</h2>
   <p style="margin:10px 0">${m.pausado ? 'Tu usuario está pausado por el dueño de la tienda. Cuando te lo reactive, vas a poder entrar.' : 'Esta tienda no tiene activos los usuarios del equipo en este momento. Avisale al dueño.'}</p>
   <button class="btn btn-s" data-act="p-salir">Salir</button></div></div>`;

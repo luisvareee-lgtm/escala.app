@@ -56,7 +56,7 @@ const hace = d => d === 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`;
 const desde = iso => hace(Math.max(0, Math.floor((Date.now() - new Date(iso)) / DIA)));
 
 export function vistaSeguimiento() {
-  if (!can('seguimiento')) return `<div class="locked"><b>👥 Seguimiento de clientes</b><p style="margin:6px 0">Mirá quién dejó de comprarte, hace cuánto y cada cuánto suele pedir. Le escribís por WhatsApp con un toque y queda anotado.</p><span class="tag warn">🔒 Plan Mayorista Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>`;
+  if (!can('seguimiento')) return `<div class="locked"><b>👥 Seguimiento de clientes</b><p style="margin:6px 0">Mirá quién dejó de comprarte, hace cuánto y cada cuánto suele pedir. Le escribís por WhatsApp con un toque y queda anotado.</p><span class="tag warn">🔒 Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>`;
   if (S.contactos === null) cargarContactos();
   const C = calcClientes(P.pedidos);
   if (!C.length) return `<div class="cc"><h3>👥 Seguimiento de clientes</h3><p class="muted">Cuando entren pedidos, acá vas a ver quién te compra seguido y quién dejó de comprar.</p></div>`;

@@ -145,7 +145,7 @@ export const api = {
     if (!d.imagen) throw new Error('La IA no devolvió la foto. Probá de nuevo.');
     return d;
   },
-  // v2.36 · Auditor comercial (lo calcula la base: el dueño y Administración, en Mayorista IA)
+  // v2.36 · Auditor comercial (lo calcula la base: el dueño y Administración, en Eskala IA)
   auditor: async () => ok(await sb.rpc('auditor_comercial')),
   auditorSemanal: async (tid, v) => { ok(await sb.from('tenants').update({ auditor_semanal: !!v }).eq('id', tid)); },
   entrarGoogle: async () => ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/app#/panel', queryParams: { prompt: 'select_account' } } })),
@@ -173,6 +173,7 @@ export const api = {
   cambiarSlug: async slug => ok(await sb.rpc('cambiar_slug', { p_slug: slug })),
   // v2.39.2 · demos en paralelo (la cuenta interna la crea el servidor; ver functions/api/admin-demo.js)
   adminCrearDemo: datos => llamarFn('/api/admin-demo', Object.assign({ accion: 'crear' }, datos), true).then(d => { if (d.ok === false) throw new Error(d.error); return d; }),
+  adminLimiteGratis: async (slug, limite) => ok(await sb.rpc('admin_limite_gratis', { p_slug: slug, p_limite: limite })),   // v2.40
   adminTransferirDemo: (slug, email, reiniciar, whatsapp) => llamarFn('/api/admin-demo', { accion: 'transferir', slug, email, reiniciar: !!reiniciar, whatsapp: whatsapp || null }, true).then(d => { if (d.ok === false) throw new Error(d.error); return d; }),
   adminBorrarDemo: slug => llamarFn('/api/admin-demo', { accion: 'borrar', slug }, true).then(d => { if (d.ok === false) throw new Error(d.error); return d; }),
   adminPaseDemo: slug => llamarFn('/api/admin-demo', { accion: 'entrar', slug }, true).then(d => { if (d.ok === false || !d.token) throw new Error(d.error || 'No se pudo entrar.'); return d; }),
@@ -243,7 +244,7 @@ export const api = {
   ajustarCostos: async (pct, cat) => ok(await sb.rpc('ajustar_costos', { p_pct: pct, p_categoria: cat || null })),
   pedidosTodos: () => todo(() => sb.from('orders').select('*').order('created_at', { ascending: false }).order('id')),
   itemsTodos: async () => sinCostos() ? ok(await sb.rpc('equipo_items')) || [] : todo(() => sb.from('order_items').select('*').order('id', { ascending: false })),
-  // v2.35 · Tu equipo (Mayorista IA): invitar, cambiar el rol, pausar y quitar · al entrar, la persona se une sola por su email
+  // v2.35 · Tu equipo (Eskala IA): invitar, cambiar el rol, pausar y quitar · al entrar, la persona se une sola por su email
   equipoPanel: async () => ok(await sb.rpc('equipo_panel')),
   equipoStock: async (id, stock) => ok(await sb.rpc('equipo_stock', { p_id: id, p_stock: stock })),
   misMiembros: async () => ok(await sb.from('tenant_miembros').select('*').order('created_at')),

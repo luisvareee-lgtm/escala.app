@@ -253,7 +253,7 @@ function cargarPixel(id) {
   const s = document.createElement('script'); s.async = true; s.src = 'https://connect.facebook.net/en_US/fbevents.js'; document.head.appendChild(s);
   window.fbq('init', id); window.fbq('track', 'PageView');
 }
-/* ---------- Google Analytics 4 (v2.33: desde Mayorista Pro, si el comercio cargó su ID G-…; nunca en la vista previa ni en la demo) ---------- */
+/* ---------- Google Analytics 4 (v2.33: desde el plan Pro, si el comercio cargó su ID G-…; nunca en la vista previa ni en la demo) ---------- */
 function cargarGa4(id) {
   if (!id || window.gtag || !/^G-[A-Z0-9]{6,16}$/.test(id)) return;
   window.dataLayer = window.dataLayer || [];
@@ -1186,7 +1186,7 @@ const notaPdf = () => enUsd() ? `Precios en dólares estadounidenses (US$ 1 = ${
 function pdfOficial() { const t = S.tienda; imprimir(htmlCatalogo({ nombre: t.nombre, logo: t.logo_url, color: t.color, eslogan: t.eslogan, titulo: vista() === 'may' ? 'Lista mayorista' : 'Lista de precios', grupos: gruposPdf((p, tr) => tr ? tr[1] : +p.precio_1, true), conStock: false, nota: notaPdf() })); }
 const redondeo = (u, pct) => Math.ceil(u * (1 + pct / 100) / 100) * 100;
 const baseDe = (p, tr, b) => { if (!tr) return +p.precio_1; return tr[b] != null ? tr[b] : tr[1]; };
-// catálogo PDF con los precios del revendedor: desde Mayorista Pro (en Gratis queda la lista de precios de la tienda)
+// catálogo PDF con los precios del revendedor: desde el plan Pro (en Gratis queda la lista de precios de la tienda)
 const revOk = () => vista() === 'may' && !S.tienda.plan_gratis;
 function revCfg() { const c = store.get('rev:' + S.slug, null) || {}; return { base: [1, 3, 6, 12].includes(+c.base) ? +c.base : (S.tienda.escalas_activas ? 12 : 1), pct: Number.isFinite(+c.pct) && c.pct !== '' ? Math.max(0, Math.min(500, +c.pct)) : 50, nombre: String(c.nombre || '').slice(0, 60), wsp: String(c.wsp || '').slice(0, 30) }; }
 function pintarRev() {

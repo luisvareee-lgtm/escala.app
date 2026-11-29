@@ -2,7 +2,7 @@
 import { datosHtml } from './planes.js';
 import { api } from './api.js';
 import { esc, fmt, on, toast, $, copiar } from './util.js';
-import { P, can, aviso, planEf, PLAN_NOMBRE, LIMITE_GRATIS } from './state.js';
+import { P, can, aviso, planEf, PLAN_NOMBRE, limiteDe } from './state.js';
 import { redimensionar } from './img.js';
 import { asisSwitch } from './asistente.js';
 import { pruebaFrase } from './fundadores.js';
@@ -82,8 +82,8 @@ on('ig-notif', async (d, f) => {
   P.repintar();
 });
 
-// v2.33 · Los avisos de Mayorista Pro aparecen solo cuando se intenta activar algo que el plan no incluye (escalas, lista aparte)
-const upg = que => `<div class="plan-aviso aj-upg" role="status"><span>⭐ ${que} es parte de <b>${esc(PLAN_NOMBRE.pro)}</b>. Lo activás cuando quieras y tus precios de hoy no cambian.</span><button type="button" class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
+// v2.33 · Los avisos del plan Pro aparecen solo cuando se intenta activar algo que el plan no incluye (escalas, lista aparte)
+const upg = que => `<div class="plan-aviso aj-upg" role="status"><span>⭐ ${que} es parte del plan <b>${esc(PLAN_NOMBRE.pro)}</b>. Lo activás cuando quieras y tus precios de hoy no cambian.</span><button type="button" class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
 
 // v2.39 · "Precios por mayor" prendido / apagado. Usa la modalidad de siempre, así que no cambia ningún precio:
 // apagado = minorista (un precio por unidad) · prendido = mayorista (x3 · x6 · x12 para todos)
@@ -128,7 +128,7 @@ on('aj-niv', d => { const n = NIV_PRESETS[d.k]; if (!n) return; n.forEach((v, i)
 // Queda en el formulario aunque esté apagado (oculto), así al prenderlo ya está todo como lo dejaste.
 function pxmCampos(t, pc) {
   const m = t.modalidad, escOk = can('escalas');
-  if (!escOk) return `<div class="aj-may" id="aj-may"${m === 'minorista' ? ' hidden' : ''}><p class="hint">Tus precios x3 · x6 · x12 se activan con <b>${esc(PLAN_NOMBRE.pro)}</b>. Mientras tanto, tu tienda muestra un solo precio por unidad.</p><button type="button" class="btn btn-s btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
+  if (!escOk) return `<div class="aj-may" id="aj-may"${m === 'minorista' ? ' hidden' : ''}><p class="hint">Tus precios x3 · x6 · x12 se activan con el plan <b>${esc(PLAN_NOMBRE.pro)}</b>. Mientras tanto, tu tienda muestra un solo precio por unidad.</p><button type="button" class="btn btn-s btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
   const marg = `<div class="fg"><label class="flabel">Márgenes por cantidad % (de mayor a menor)</label><div class="aj-m3">${[3, 6, 12].map(n => `<label><small>x${n}${n === 12 ? ' o más' : ''}</small><input class="fi" name="m${n}" type="number" min="0" max="900" step="1" value="${pc(n)}" aria-label="Margen x${n}"></label>`).join('')}</div></div>`;
   const eg = 'escala_grupo' in t ? `<div class="fg"><label class="flabel" for="aj-eg">Cómo se suman las unidades para x3 · x6 · x12</label><select class="fi" id="aj-eg" name="escala_grupo">${[['producto', 'Por producto (cada producto por separado)'], ['categoria', 'Por categoría (se suman los productos de la misma categoría)'], ['carrito', 'Todo el carrito (se suma cualquier producto)']].map(([k, n]) => `<option value="${k}" ${(t.escala_grupo || 'producto') === k ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="hint">Ej. por categoría: 2 sérums + 4 cremas de “Cuidado facial” = 6 unidades, y los 6 pasan al precio x6. Los productos con precio único no suman.</div></div>` : '';
   const priv = `<div class="fg"><input type="hidden" name="pxm_priv_campo" value="1"><label class="chk"><input type="checkbox" name="pxm_privada" id="aj-priv" data-change="aj-priv" ${m === 'hibrido' ? 'checked' : ''}><span><b>👥 Lista aparte para revendedores</b><br><small class="muted">El público ve tu precio por unidad (con tus promos) y tus revendedores tocan “Soy revendedor” para ver los precios por mayor.</small></span></label>
@@ -189,7 +189,7 @@ export function vistaAjustes() {
   const lock = f => can(f) ? '' : ' disabled';
   // v2.39: el plan en una tarjeta corta; la comparación completa está en "Ver planes y comparar"
   const plan = `<div class="cc aj-plan"><div class="aj-plan-h"><div><small class="muted">Tu plan</small><h3>📦 ${esc(PLAN_NOMBRE[dias > 0 ? t.plan : ef] || PLAN_NOMBRE[t.plan])}</h3></div><button class="btn btn-p btn-sm" data-act="p-planes">Ver planes y comparar</button></div>${dias > 0 ? `<p class="ok-box">${pruebaFrase(t)}</p>` : ''}
-  <p class="hint">0% de comisión por venta en todos los planes. ${esc(PLAN_NOMBRE.base)} publica hasta ${LIMITE_GRATIS} productos, gratis para siempre.</p></div>${datosHtml()}`;
+  <p class="hint">0% de comisión por venta en todos los planes. ${esc(PLAN_NOMBRE.base)} publica hasta ${limiteDe(P.t)} productos, gratis para siempre.</p></div>${datosHtml()}`;
   const cod = `<form data-submit="p-codigo" class="aj-mas-b" id="aj-cod" data-asistente="ajustes"${m !== 'hibrido' && !t.codigo_hash ? ' hidden' : ''}><h3>🔑 Código de acceso mayorista</h3><p class="hint" style="margin:4px 0 8px">Para la lista aparte de revendedores: lo ingresan para ver los precios por mayor. Sin código, entran con un toque. Se guarda protegido (no se puede leer ni desde el panel).</p><div id="cod-m"></div><input class="fi" name="codigo" placeholder="Nuevo código (mín. 6 letras/números)" autocomplete="off" style="margin-bottom:8px" aria-label="Código de acceso mayorista"><button class="btn btn-s" type="submit">${t.codigo_hash ? 'Cambiar código' : 'Activar código'}</button>${t.codigo_hash ? '<button type="button" class="btn btn-s" style="margin-top:8px" data-act="p-codigo-off">Quitar código</button>' : ''}</form>`;
   const mas = `<details class="cc aj-mas"${!vistaSimple() && m === 'hibrido' ? ' open' : ''}><summary><b>⚙️ Opciones avanzadas</b> <small class="muted">Código de acceso mayorista y tienda demo</small></summary><div class="aj-mas-in">${cod}${demoCard(t)}</div></details>`;
   return `<div id="aj-m">${msgs()}</div><div class="grid2"><form data-submit="p-guardar" class="cc" id="aj" data-asistente="ajustes">

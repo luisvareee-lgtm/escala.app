@@ -35,10 +35,7 @@ export async function cargarCupos() {
     const c = await api.cupos(); if (!c) return;
     // los días de la prueba común salen de la configuración (Administración → Programa Fundadores)
     if (+c.prueba_dias > 0) document.querySelectorAll('.dias-prueba').forEach(s => { s.textContent = +c.prueba_dias; });
-    if (!el || !(c.quedan > 0)) return;
-    const meses = Math.round(c.dias / 30);
-    el.innerHTML = `⭐ <b>Programa Fundadores:</b> quedan <b>${c.quedan} de ${c.total}</b> lugares con <b>${meses >= 2 ? meses + ' meses' : c.dias + ' días'} gratis</b> y todo desbloqueado.`;
-    el.hidden = false;
+    // v2.40: el Programa Fundadores ya no se ofrece en la portada ni en el registro (el plan Gratis es la puerta de entrada)
   } catch (e) { }   // base sin la v2.17: no se muestra nada
 }
 
@@ -200,12 +197,12 @@ function planForm(x) {
   const f = AD.pf || {}, plan = f.plan || (x.plan !== 'base' ? x.plan : 'pro'), meses = f.meses != null ? f.meses : 1, h = hastaPrevio(x, plan, meses), s = esc(x.slug);
   const op = (v, t, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`;
   return `<form class="adm-cfg adm-plan" data-submit="ad-plan" data-s="${s}"><b>💳 Activar o renovar el plan de ${esc(x.nombre)}</b>
-    <label>Plan<select class="fi" name="plan" data-change="ad-pf" data-k="plan">${op('pro', 'Mayorista Pro', plan)}${op('api', 'Mayorista IA', plan)}${op('base', 'Gratis (hasta 100 productos, sin cobro)', plan)}</select></label>
+    <label>Plan<select class="fi" name="plan" data-change="ad-pf" data-k="plan">${op('pro', 'Pro', plan)}${op('api', 'Eskala IA', plan)}${op('base', 'Gratis (sin cobro)', plan)}</select></label>
     <label>Período<select class="fi" name="meses" data-change="ad-pf" data-k="meses">${op(1, '1 mes', meses)}${op(3, '3 meses', meses)}${op(6, '6 meses', meses)}${op(12, ANUAL ? `12 meses (anual: paga ${ANUAL})` : '12 meses', meses)}${op(0, 'Sin vencimiento', meses)}</select></label>
     <label>Monto cobrado ($)<input class="fi" name="monto" type="number" min="0" step="1" value="${Math.round(montoDe(plan, meses))}" required></label>
     <label>Medio<select class="fi" name="medio">${op('transferencia', 'Transferencia', 'transferencia')}${op('efectivo', 'Efectivo', '')}${op('mercadopago', 'Mercado Pago', '')}${op('otro', 'Otro', '')}</select></label>
     <label>Nota (opcional)<input class="fi" name="nota" maxlength="200" placeholder="Ej: comprobante del 12/11"></label>
-    <p class="hint" style="width:100%;margin:0">${plan === 'base' ? 'Pasa al plan Gratis: publica hasta 100 productos y no se anota ningún cobro.' : h ? `Queda pago hasta el <b>${esc(h.toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' }))}</b>. Después tiene 3 días de tolerancia y, si no renueva, pasa sola a Gratis.` : 'Queda activo sin fecha de vencimiento.'}</p>
+    <p class="hint" style="width:100%;margin:0">${plan === 'base' ? `Pasa al plan Gratis: publica hasta ${(AD.tiendas || []).find(y => y.slug === x.slug)?.limite_gratis || 50} productos y no se anota ningún cobro.` : h ? `Queda pago hasta el <b>${esc(h.toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' }))}</b>. Después tiene 3 días de tolerancia y, si no renueva, pasa sola a Gratis.` : 'Queda activo sin fecha de vencimiento.'}</p>
     <button class="btn btn-p btn-sm" type="submit">Anotar pago y activar</button><button class="btn btn-s btn-sm" type="button" data-act="ad-plan-x">Cancelar</button></form>`;
 }
 function filaTienda(x) {
@@ -215,6 +212,7 @@ function filaTienda(x) {
     <div class="adm-h"><b>${esc(x.nombre)}</b>${x.es_demo ? '<span class="tag warn">🧪 Demo interna</span>' : ''}${x.fundador ? '<span class="tag ok">⭐ Fundador</span>' : ''}<span class="tag ${tono}">${esc(est)}</span>${x.estado !== 'activo' ? '<span class="tag warn">Suspendida</span>' : ''}${x.sugerencias ? `<span class="tag">💡 ${x.sugerencias}</span>` : ''}${demoTag(x)}</div>
     <div class="adm-m"><a href="${esc(urlTiendaDe(x.slug))}" target="_blank" rel="noopener">/${s}</a> · <span class="sel">${x.es_demo ? 'cuenta interna de la demo' : esc(x.email || 'sin email')}</span>${wsp ? ` · <a href="${esc(wsp)}" target="_blank" rel="noopener">WhatsApp</a>` : ''} · alta ${esc(fechaCorta(x.created_at))} · ${esc(x.rubro || '')} · ${esc(x.modalidad || '')}</div>
     ${x.ultimo_pago ? `<div class="adm-m">💳 Último pago: ${fmt(x.ultimo_pago.monto)} (${esc(PLAN_NOMBRE[x.ultimo_pago.plan] || x.ultimo_pago.plan)}, ${x.ultimo_pago.meses ? x.ultimo_pago.meses + (x.ultimo_pago.meses === 1 ? ' mes' : ' meses') : 'sin vencimiento'}) el ${esc(fechaCorta(x.ultimo_pago.fecha))}${x.plan_hasta ? ` · pago hasta ${esc(fechaCorta(x.plan_hasta))}` : ''}</div>` : x.plan_hasta ? `<div class="adm-m">💳 Pago hasta ${esc(fechaCorta(x.plan_hasta))}</div>` : ''}
+    ${x.limite_gratis != null ? `<div class="adm-m adm-lim">📦 En Gratis publica hasta <select class="fi fi-sm" data-change="ad-lim" data-s="${s}" aria-label="Límite del plan Gratis de ${esc(x.nombre)}">${[...new Set([50, 100, 200, 500, +x.limite_gratis])].sort((a, b) => a - b).map(n => `<option value="${n}" ${+x.limite_gratis === n ? 'selected' : ''}>${n}</option>`).join('')}</select> productos · hoy publica ${x.publicados}</div>` : ''}
     <div class="adm-u">📦 ${x.productos} productos · 🧾 ${x.pedidos} pedidos (${x.pedidos_30d} en 30 días) · 🕒 entró ${esc(hace(x.ultimo_ingreso))}${x.ultimo_pedido ? ` · último pedido ${esc(hace(x.ultimo_pedido))}` : ''}</div>
     <div class="adm-acc">
       <button class="btn btn-s btn-sm" data-act="ad-prueba" data-s="${s}" data-a="sumar" data-n="30">+30 días</button>
@@ -290,6 +288,12 @@ on('ad-nd-crear', async (d, f) => {
     await api.adminCrearDemo({ nombre: String(fd.get('nombre')).trim(), slug, rubro: fd.get('rubro'), whatsapp: String(fd.get('whatsapp') || '').replace(/\D/g, ''), modalidad: fd.get('mayor') === 'on' ? 'mayorista' : 'minorista' });
     toast('🧪 Demo creada: ' + urlTiendaDe(slug)); AD.nd = false; SLN.tocado = false; AD.f = 'demos';
   } catch (e) { ndMsg(false, /admin-demo|404|Failed/i.test(e.message) ? 'Falta subir functions/api/admin-demo.js o correr la migración 35.' : e.message); b.disabled = false; b.textContent = 'Crear demo'; return; }
+  await recargarTiendas();
+});
+// v2.40 · límite del plan Gratis de una tienda (las de antes de la v2.40 quedaron con 100; las nuevas, 50)
+on('ad-lim', async (d, el) => {
+  el.disabled = true;
+  try { await api.adminLimiteGratis(d.s, Number(el.value)); toast(`✓ En Gratis publica hasta ${el.value}`); } catch (e) { toast(/admin_limite_gratis|schema cache/i.test(e.message) ? 'Falta correr la migración 36 (v2.40) en Supabase.' : e.message); }
   await recargarTiendas();
 });
 on('ad-demo-borrar', async (d, b) => {

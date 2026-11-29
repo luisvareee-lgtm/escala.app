@@ -2,7 +2,7 @@
 // texto pegado, revisión producto por producto y cómo publicar (margen, unidad de venta, precio único o con escala, visible).
 import { api } from './api.js';
 import { $, esc, fmt, on, toast, copiar, waLink } from './util.js';
-import { P, can, precioArs, pausarFueraDeCupo, LIMITE_GRATIS } from './state.js';
+import { P, can, precioArs, pausarFueraDeCupo, limiteDe } from './state.js';
 import { urlTiendaDe } from './marca.js';
 import { parsearLista, detectarTabla, tablaAProductos, leerArchivo, cruzar, CAMPOS, clave, deTextoDeFoto, nombreDeArchivo, deArchivoNombre, nombreCreible, ocr, usarTasas, infoOcr } from './importer.js';
 import { redimensionar } from './img.js';
@@ -268,7 +268,7 @@ function vistaBloqueada() {
 // Lo que se pega se reconoce solo (ver el evento 'paste' más abajo).
 const SOLO_TABLAS = /\.(csv|tsv|xlsx|xlsm|xls|ods)$/i;
 function vistaPegado() {
-  if (!can('ocr')) return '<p class="hint imp-solo" id="pegar-box">En el plan Gratis cargás desde Excel o CSV. Leer fotos, PDF y chats de WhatsApp es parte de Mayorista Pro.</p>';
+  if (!can('ocr')) return '<p class="hint imp-solo" id="pegar-box">En el plan Gratis cargás desde Excel o CSV. Leer fotos, PDF y chats de WhatsApp es parte del plan Pro.</p>';
   return `<div class="pegar-box" id="pegar-box"><label class="flabel" for="imp-t">📋 Pegar una lista</label>
     <textarea class="fi" id="imp-t" rows="3" data-asis="w-pegar" data-input="i-texto" placeholder="Pegá acá el texto de la lista que te mandó tu proveedor (uno por renglón: Perfume X 100ml $12.500)">${esc(I.texto)}</textarea>
     <p class="hint pegar-que">Texto de WhatsApp, mail o Excel: un producto por renglón, con su precio.</p>
@@ -380,10 +380,10 @@ async function esCaptura(f) {
 async function cargar(lista) {
   AV.texto = ''; AV.resumen = '';
   let files = [...(lista || [])]; if (!files.length) return;
-  // v2.33: en Gratis se importa desde Excel o CSV; fotos, PDF y chats (OCR) desde Mayorista Pro.
+  // v2.33: en Gratis se importa desde Excel o CSV; fotos, PDF y chats (OCR) desde el plan Pro.
   if (!can('ocr')) {
     const fuera = files.filter(f => !SOLO_TABLAS.test(f.name)); files = files.filter(f => SOLO_TABLAS.test(f.name));
-    if (fuera.length) { I.err = `En el plan Gratis cargás desde Excel o CSV. Leer fotos, PDF y chats está en Mayorista Pro (${fuera.length === 1 ? fuera[0].name : fuera.length + ' archivos'} no se leyó).`; if (!files.length) { refrescar(); return; } }
+    if (fuera.length) { I.err = `En el plan Gratis cargás desde Excel o CSV. Leer fotos, PDF y chats está en el plan Pro (${fuera.length === 1 ? fuera[0].name : fuera.length + ' archivos'} no se leyó).`; if (!files.length) { refrescar(); return; } }
   }
   I.busy = true; I.err = ''; refrescar();
   const errores = []; let n = 0;
@@ -734,7 +734,7 @@ on('i-ok', async () => {
       const filas = nuevos.map(x => ({ tenant_id: t.id, nombre: x.nombre.trim().slice(0, 160), categoria: ((x.categoria && x.categoria !== 'General' ? x.categoria : u.categoria.trim()) || 'General').slice(0, 60), marca: x.marca || null, sku: x.sku || null, descripcion: x.descripcion || null, costo_usd: x.costo_usd, variantes: x.variantes || [], imagen_url: x.imagen_url || null, stock: x.stock != null ? x.stock : (x.agotado ? 0 : null), activo: u.visible && x.activo !== false, emoji: '📦', margen_override: mOvr, unidad: u.unidad, contenido: cont, precio_unico: !!u.unico }));
       const vistos = new Set(); filas.forEach(f => { if (!f.sku) return; const k = clave(f.sku); if (vistos.has(k) || P.prods.some(p => p.sku && clave(p.sku) === k)) f.sku = null; else vistos.add(k); });
       progreso('Guardando productos…');
-      const fueraCupo = pausarFueraDeCupo(filas);   // v2.33: plan Gratis, hasta 100 publicados
+      const fueraCupo = pausarFueraDeCupo(filas);   // v2.33: plan Gratis, hasta 50 publicados (100 las tiendas de antes de la v2.40)
       if (filas.length) await api.insertarProductos(filas);
       for (let i = 0; i < upd.length; i += 6) await Promise.all(upd.slice(i, i + 6).map(x => { const c = { costo_usd: x.costo_usd }; if (x.stock != null) c.stock = x.stock; else if (x.agotado) c.stock = 0; if (x.imagen_url && !x.existente.imagen_url) c.imagen_url = x.imagen_url; return api.guardarProducto(x.existente.id, c); }));
       for (let i = 0; i < ocultar.length; i += 6) await Promise.all(ocultar.slice(i, i + 6).map(p => api.guardarProducto(p.id, { activo: false })));
@@ -742,7 +742,7 @@ on('i-ok', async () => {
       AV.nuevos = filas.filter(f => f.activo).map(f => f.nombre); AV.bajan = DF.bajan.map(x => x.existente.id);
       AV.texto = armarAviso(DF, m); AV.resumen = AV.texto ? `${DF.suben.length} subieron, ${DF.bajan.length} bajaron, ${DF.nuevos.length} nuevos${ocultar.length ? ', ' + ocultar.length + ' ocultos' : ''}.` : '';
       const sinFoto = nuevos.filter(x => x.errorFoto).length;
-      I.msg = `Listo: ${filas.length} productos nuevos${u.visible ? '' : ' (ocultos, para revisar)'} y ${upd.length} actualizados${ocultar.length ? ' · ' + ocultar.length + ' ocultos' : ''}.${fueraCupo ? ` ${fueraCupo} quedaron pausados porque el plan Gratis publica hasta ${LIMITE_GRATIS}: pasate a un plan pago para mostrarlos todos.` : ''}${sinFoto ? ' ' + sinFoto + ' fotos no se pudieron subir: agregalas desde cada producto.' : ''}${fallasWeb ? ' ' + fallasWeb + (fallasWeb === 1 ? ' foto quedó' : ' fotos quedaron') + ' con el enlace del proveedor (no se pudieron copiar).' : ''}`;
+      I.msg = `Listo: ${filas.length} productos nuevos${u.visible ? '' : ' (ocultos, para revisar)'} y ${upd.length} actualizados${ocultar.length ? ' · ' + ocultar.length + ' ocultos' : ''}.${fueraCupo ? ` ${fueraCupo} quedaron pausados porque el plan Gratis publica hasta ${limiteDe(P.t)}: pasate a un plan pago para mostrarlos todos.` : ''}${sinFoto ? ' ' + sinFoto + ' fotos no se pudieron subir: agregalas desde cada producto.' : ''}${fallasWeb ? ' ' + fallasWeb + (fallasWeb === 1 ? ' foto quedó' : ' fotos quedaron') + ' con el enlace del proveedor (no se pudieron copiar).' : ''}`;
     } else {
       const items = ok.filter(x => x.existente);
       for (let i = 0; i < items.length; i += 1000) {

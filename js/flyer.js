@@ -276,7 +276,7 @@ on('fl-av', (d, el) => { F.av = !el.parentElement.open; });
 /* ---------- v2.37/v2.38 · foto con IA ---------- */
 function iaHtml() {
   const c = F.iaCfg, ocupado = F.iaEstado === 'creando';
-  if (!c.foto) return `<div class="fl-iabox"><button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia">✨ Transformar foto con IA <span class="tag warn">🔒 Mayorista IA</span></button>${F.iaErr ? `<p class="hint">${esc(F.iaErr)}</p>` : ''}</div>`;
+  if (!c.foto) return `<div class="fl-iabox"><button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia">✨ Transformar foto con IA <span class="tag warn">🔒 Pro</span></button>${F.iaErr ? `<p class="hint">${esc(F.iaErr)}</p>` : ''}</div>`;
   if (F.items.length > 1) return `<div class="fl-iabox"><p class="hint">✨ La foto con IA se hace de a un producto: armá el flyer con uno solo.</p></div>`;
   const subir = F.iaSubir ? `<label class="btn btn-s btn-sm fl-subir">📤 Subir foto para esta escena<input type="file" accept="image/*" hidden data-change="fl-ia-subir"></label>` : '';
   return `<div class="fl-iabox">
@@ -296,7 +296,7 @@ function fotoParaIA(im) {
 }
 on('fl-ia', async () => {
   if (!F.iaCfg || F.iaEstado === 'creando') return;
-  if (!F.iaCfg.foto) { F.iaErr = 'Transformar fotos con IA es del plan Mayorista IA: escenas de estudio con tu producto real, listas para Estados y anuncios.'; pintar(); return; }
+  if (!F.iaCfg.foto) { F.iaErr = 'Transformar fotos con IA es desde el plan Pro (5 por mes; con Eskala IA, 5 por día): escenas de estudio con tu producto real, listas para Estados y anuncios.'; pintar(); return; }
   const it = F.items[0], im = F.fotoSubida || await cargar(it.img); let foto = '';
   try { if (!im) throw 0; foto = fotoParaIA(im); }
   catch (e) { F.iaSubir = true; F.iaErr = it.img || F.fotoSubida ? 'Esta foto está guardada en el sitio del proveedor y el navegador no la deja usar. Subí la foto acá abajo y la transformamos (no cambia la foto del producto).' : 'El producto no tiene foto: subila acá abajo y la transformamos.'; pintar(); return; }
@@ -331,7 +331,7 @@ function videoHtml(chips) {
       ${F.ia && F.items.length === 1 ? '<p class="hint fl-iaok">✨ Usa tu foto transformada con IA, a pantalla completa.</p>' : c.foto && F.items.length === 1 ? '<p class="hint">Tip: con <b>✨ Transformar foto con IA</b> (pestaña Flyer) el video usa la escena a pantalla completa.</p>' : ''}
       ${V.err ? `<div class="err-box">${esc(V.err)}</div>` : ''}
       ${V.res ? `<div class="ok-box fl-vok">🎬 Video listo (${V.seg} s, .${V.res.ext}).</div>` : ''}
-      <div class="stack">${!c.video ? `<p class="hint">Crear el video es del plan <b>Mayorista IA</b>. <span class="tag warn">🔒</span></p>`
+      <div class="stack">${!c.video ? `<p class="hint">Crear el video es del plan <b>Eskala IA</b>. <span class="tag warn">🔒</span></p>`
         : !fmtOk ? '<p class="hint">Este navegador no puede crear videos. Probá con Chrome actualizado.</p>'
         : V.res ? `<button class="btn btn-wa" data-act="fl-vcomp">📲 Compartir el video</button><button class="btn btn-s" data-act="fl-vbajar">⬇️ Descargar video</button><button class="btn btn-s" data-act="fl-vgrabar">🎬 Crear de nuevo</button>`
         : `<button class="btn btn-p" data-act="fl-vgrabar" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Grabando…' : `🎬 Crear video (tarda ${V.seg} s)`}</button>`}

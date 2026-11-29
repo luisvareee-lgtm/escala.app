@@ -7,7 +7,7 @@
 //     SOPORTE_WSP: '5491123456789',
 //     TITULAR: 'Tu nombre o razón social', CUIT: '20-12345678-9',
 //     DOMINIO: 'tumarca.com.ar',
-//     PLANES: { base: { link: 'https://...' }, pro: { mp_plan_id: '2c93...' }, api: { precio: 49900 } }
+//     PLANES: { base: { link: 'https://...' }, pro: { mp_plan_id: '2c93...' }, api: { precio: 59900 } }
 //   };
 import * as cfg from './config.js';   // se carga antes para que window.CONFIG_MARCA ya exista
 
@@ -40,18 +40,18 @@ const MARCA_BASE = {
   FECHA_LEGALES: '8 de noviembre de 2026'
 };
 
-// Precios de lanzamiento en pesos por mes (los ves en la portada y en el panel). Cambiá los números y listo.
+// Precios en pesos por mes (los ves en la portada y en el panel). El anual cobra ANUAL_MESES meses por 12 (10 = 2 meses gratis).
 // link o mp_plan_id (opcionales, se cargan en config.js): enlace de suscripción de Mercado Pago de ese plan, o el id del
 // plan de suscripción (preapproval_plan_id). Si no hay ninguno, “Quiero este plan” abre tu WhatsApp de soporte con el pedido armado.
 // v2.33: tres planes. Los ids (base, pro, api) no cambian: base es el plan Gratis.
 // Un ítem que termina en " · Próximamente" se muestra con esa etiqueta.
 const PLANES_BASE = [
   { id: 'base', link: '', nombre: 'Gratis', precio: 0, badge: 'Para siempre', para: 'Para empezar a vender por WhatsApp, sin pagar',
-    incluye: ['Hasta 100 productos publicados', '1 precio por producto (sin escalas x3 · x6 · x12)', 'Carga rápida desde Excel o CSV', 'Pedidos por WhatsApp, 0% comisión', 'Señas y saldo en cada pedido', 'Ayuda con IA adentro del panel', '3 flyers de prueba por mes', 'Estadísticas básicas en vivo (visitas y productos más vistos)', 'Firma discreta “Creado gratis con Eskalapp” en el pie de la tienda'] },
-  { id: 'pro', link: '', nombre: 'Mayorista Pro', precio: 29900, destacado: true, badge: 'Recomendado', para: 'Para escalar tus ventas sin tope de productos',
-    incluye: ['Productos y pedidos ilimitados', 'Precios por volumen x1 · x3 · x6 · x12 (con los nombres que quieras)', 'Importador inteligente (fotos, chats de WhatsApp, PDF, Excel y CSV)', 'Minorista + mayorista con código de acceso (modo híbrido)', 'Tienda en dólares o USDT: tus precios en US$ con tu cotización y cobro por transferencia en dólares o USDT', 'Presupuestos por WhatsApp, caja diaria (efectivo y transferencia) y pedidos por etapas', 'Dashboard completo: ganancia real, cobranzas, reposición inteligente, ventas en dólares y stock automático', 'Estadísticas completas (origen de visitas y embudo) + Meta Pixel y Google Analytics 4', 'Flyers ilimitados, catálogo PDF para revendedores y sin marca Eskalapp'] },
-  { id: 'api', link: '', nombre: 'Mayorista IA', precio: 49900, para: 'Para importadores, equipos y automatización total',
-    incluye: ['Todo lo de Mayorista Pro', 'Tu equipo: hasta 5 usuarios con roles (Ventas, Depósito y Administración); cada uno ve solo lo suyo', 'Auditor Comercial 24/7: detecta productos muy vistos que no venden, márgenes bajos, stock parado y lo que se agota, con resumen al celular los lunes', 'Fichas comerciales con IA en 1 clic: la descripción de cada producto, en criollo y sin inventar datos', 'Flyers con foto IA y Shorts 9:16 (5, 10 o 15 s) para Estados, Reels y Grupos, con estilos según tu rubro', 'Dominio propio (tutienda.com.ar) · Próximamente', 'Mercado Pago en el carrito (la plata va directo a tu cuenta), aviso por email y webhooks firmados (n8n, Make o CRM)'] }
+    incluye: ['Hasta 50 productos publicados (borradores y ocultos sin límite)', '1 precio por producto (sin escalas x3 · x6 · x12)', 'Carga rápida desde Excel o CSV', 'Pedidos por WhatsApp, 0% comisión', 'Señas y saldo en cada pedido', 'Ayuda con IA adentro del panel', '3 flyers de prueba por mes', 'Estadísticas básicas en vivo (visitas y productos más vistos)', 'Firma discreta “Creado gratis con Eskalapp” en el pie de la tienda'] },
+  { id: 'pro', link: '', nombre: 'Pro', precio: 34900, destacado: true, badge: 'Recomendado', para: 'Para escalar tus ventas sin tope de productos',
+    incluye: ['Productos y pedidos ilimitados', 'Precios por mayor x3 · x6 · x12: elegís el margen y el nombre de cada nivel', 'Cantidades a medida por producto o categoría (x2, x5, x10…) · Próximamente', 'Importador inteligente (fotos, chats de WhatsApp, PDF, Excel y CSV)', 'Precios por mayor con un toque, y lista aparte para revendedores (con código, si querés)', '5 fotos con IA por mes para tus flyers', 'Tienda en dólares o USDT: tus precios en US$ con tu cotización y cobro por transferencia en dólares o USDT', 'Presupuestos por WhatsApp, caja diaria (efectivo y transferencia) y pedidos por etapas', 'Dashboard completo: ganancia real, cobranzas, reposición inteligente, ventas en dólares y stock automático', 'Estadísticas completas (origen de visitas y embudo) + Meta Pixel y Google Analytics 4', 'Flyers ilimitados, catálogo PDF para revendedores y sin marca Eskalapp'] },
+  { id: 'api', link: '', nombre: 'Eskala IA', precio: 59900, para: 'Para importadores, equipos y automatización total',
+    incluye: ['Todo lo del plan Pro', 'Tu equipo: hasta 5 usuarios con roles (Ventas, Depósito y Administración); cada uno ve solo lo suyo', 'Auditor Comercial 24/7: detecta productos muy vistos que no venden, márgenes bajos, stock parado y lo que se agota, con resumen al celular los lunes', 'Fichas comerciales con IA en 1 clic: la descripción de cada producto, clara y sin inventar datos', 'Flyers con foto IA (5 por día, hasta 50 por mes) y Shorts 9:16 (5, 10 o 15 s) para Estados, Reels y Grupos, con estilos según tu rubro', 'Dominio propio (tutienda.com.ar) · Próximamente', 'Mercado Pago en el carrito (la plata va directo a tu cuenta), aviso por email y webhooks firmados (n8n, Make o CRM)'] }
 ];
 // Ítem de plan en HTML (escapado), con la etiqueta "Próximamente" si corresponde.
 export const itemPlan = (txt, esc) => { const m = /^(.*) · Próximamente$/.exec(txt); return m ? `${esc(m[1])} <span class="tag prox">Próximamente</span>` : esc(txt); };
@@ -91,6 +91,7 @@ export const PLANES = PLANES_BASE.map(p => {
   // base es el plan Gratis: siempre $0, sin cobro ni suscripción, aunque config.js tenga un precio o un enlace viejo de "Base".
   if (p.id === 'base') { m.precio = 0; m.link = ''; m.mp_plan_id = ''; m.nombre = p.nombre; m.para = p.para; m.incluye = p.incluye; m.badge = p.badge; }
   if (p.id === 'api' && /automatizaci/i.test(String(m.nombre))) m.nombre = p.nombre;   // nombre viejo en config.js
+  if (/^Mayorista (Pro|IA)$/i.test(String(m.nombre))) m.nombre = p.nombre;   // v2.40: nombres de antes en config.js → Pro / Eskala IA
   m.auto = !!m.link;
   return m;
 });

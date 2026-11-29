@@ -60,7 +60,7 @@ const otros = n => n > 0 ? `<p class="hint">${n === 1 ? 'Hay 1 dispositivo' : `H
 export function avisosHtml(donde) {
   if (S.estado === null) { revisar(); return ''; }
   const e = S.estado, enPed = donde === 'pedidos';
-  if (!can('push') && e !== 'on') return '';   // v2.33: desde Mayorista Pro (en Gratis no se muestra: sin candados a la vista)
+  if (!can('push') && e !== 'on') return '';   // v2.33: desde el plan Pro (en Gratis no se muestra: sin candados a la vista)
   if (e === 'on') return enPed
     ? `<div class="av-linea" id="av-card"><span>🔔 Te avisamos al celular de cada pedido.</span><button class="btn btn-s btn-sm" data-act="av-probar">Probar</button></div>`
     : `<div class="cc" id="av-card"><h3>🔔 Avisos de pedidos: activados en este dispositivo</h3><p class="hint" style="margin-bottom:8px">Cuando entra un pedido te llega un aviso con el total y el cliente, aunque tengas el panel cerrado. Lo tocás y se abre ese pedido.</p>${otros(S.cuantos)}

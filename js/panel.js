@@ -2,7 +2,7 @@
 import { api, modoEquipo } from './api.js';
 import { usuariosHtml, resetUsuarios, catalogoEquipo, deRol, rolNombre, sinAccesoHtml, ROLES } from './usuarios.js';
 import { $, esc, fmt, on, toast, copiar, normWsp, waLink, store, confirmar } from './util.js';
-import { P, can, aviso, bloqueo, usarFlyer, flyersUsados, FLYERS_GRATIS, planEf, PLAN_NOMBRE, precioArs, limiteProductos, idsEnCupo, pausarFueraDeCupo, LIMITE_GRATIS } from './state.js';
+import { P, can, aviso, bloqueo, usarFlyer, flyersUsados, FLYERS_GRATIS, planEf, PLAN_NOMBRE, precioArs, limiteProductos, idsEnCupo, pausarFueraDeCupo, limiteDe } from './state.js';
 import { vistaResumen, refrescarStats } from './dash.js';
 import { vistaImportar, resetImp } from './imp_ui.js';
 import { vistaCatalogo } from './catalogo.js';
@@ -150,7 +150,7 @@ on('dm-cargar', async (d, b) => {
     b.textContent = 'Cargando…';
     const f = await filasDemo(P.t, (bl, n) => api.subirFoto(P.t.id, bl, n)), oc = f.filter(x => x.activo === false).length, fz = pausarFueraDeCupo(f); if (f.length) await api.insertarProductos(f);
     descartarDemo(); P.prods = await api.misProductos();
-    toast(f.length + ' productos cargados' + (oc ? ` · ${oc} ocultos para completar` : '') + (fz ? ` · ${fz} pausados (plan Gratis: hasta ${LIMITE_GRATIS})` : '')); P.tab = 'productos'; pintar();
+    toast(f.length + ' productos cargados' + (oc ? ` · ${oc} ocultos para completar` : '') + (fz ? ` · ${fz} pausados (plan Gratis: hasta ${limiteDe(P.t)})` : '')); P.tab = 'productos'; pintar();
   }
   catch (e) { b.disabled = false; toast(e.message); }
 });
@@ -195,7 +195,7 @@ function filaProd(p, extra) {
   const sel = Q.fly && Q.fly.includes(p.id), fuera = CUPO && p.activo && !CUPO.has(p.id);
   return `<div class="prow${p.activo ? '' : ' off'}${fuera ? ' fuera' : ''}${sel ? ' sel' : ''}" data-act="${Q.fly ? 'pf-sel' : 'p-editar'}" data-id="${p.id}" role="button" tabindex="0" aria-label="${Q.fly ? 'Elegir' : 'Editar'} ${esc(p.nombre)}"${Q.fly ? ` aria-pressed="${!!sel}"` : ''}>
     ${Q.fly ? `<span class="pf-chk" aria-hidden="true">${sel ? '✓' : ''}</span>` : ''}<span class="th">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : esc(p.emoji)}</span>
-    <span style="min-width:0"><div class="nm">${esc(p.nombre)}</div><div class="ds">${fuera ? '<span class="tag warn">No se ve: plan Gratis (hasta 100)</span> ' : ''}${esc(det)}</div>${extra || ''}</span>
+    <span style="min-width:0"><div class="nm">${esc(p.nombre)}</div><div class="ds">${fuera ? `<span class="tag warn">No se ve: plan Gratis (hasta ${limiteDe(P.t)})</span> ` : ''}${esc(det)}</div>${extra || ''}</span>
     <span class="pr">${fmt(P.t.modalidad === 'mayorista' ? pr[1] : pr.min)}${may && can('escalas') ? `<small>x12: ${fmt(pr[12])}</small>` : ''}</span></div>`;
 }
 /* ---------- flyers del comercio (con su marca) ---------- */
@@ -212,7 +212,7 @@ function flyerDe(ids, badge) {
   const t = P.t;
   abrirFlyer({ modo: 'comercio', items: L.map(itemFlyer), badge: badge || (L.every(p => ofertaVig(p)) ? '⚡ Oferta' : L.every(encargoP) ? '📦 Por Encargo' : '🔥 En Stock'),
     marca: { nombre: t.nombre, logo: t.logo_url || '', color: t.color, url: urlTienda().replace(/^https?:\/\//, '').replace(/\/$/, ''), wsp: '+' + t.whatsapp },
-    // v2.37: estética según el rubro; foto con IA y Shorts en Mayorista IA (el dueño)
+    // v2.37: estética según el rubro; foto con IA y Shorts en Eskala IA (el dueño)
     rubro: rubroDe(t, P.prods), ia: P.miembro ? null : { foto: can('flyerIA'), video: can('shorts'), crear: d => api.flyerIA(d) } });
 }
 on('pf-modo', () => { Q.fly = Q.fly ? null : []; pintar(); });
@@ -225,7 +225,7 @@ on('pf-crear', () => {
 });
 
 function carritos() {
-  if (!can('carritos')) return '<div class="locked"><b>🛒 Carritos abandonados</b><p style="margin:6px 0">Recontactá por WhatsApp a quienes dejaron productos sin comprar.</p><span class="tag warn">🔒 Plan Mayorista Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>';
+  if (!can('carritos')) return '<div class="locked"><b>🛒 Carritos abandonados</b><p style="margin:6px 0">Recontactá por WhatsApp a quienes dejaron productos sin comprar.</p><span class="tag warn">🔒 Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>';
   return `<div class="card">${P.carritos.map(c => { const it = (c.items || []).map(i => `${esc(i.q)}× ${esc(i.n)}`).join(', '); const msg = `Hola ${c.nombre}, vimos que dejaste productos en tu carrito en ${P.t.nombre}. ¿Querés que te ayudemos a cerrar el pedido?`;
     return `<div class="srow" style="align-items:flex-start"><span>${esc(c.nombre)} · ${fmt(c.total_ars)}${c.recontactado ? ' <span class="tag ok">contactado</span>' : ''}<br><small class="muted">${it}</small></span><span style="display:flex;gap:6px"><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-act="p-recont" data-id="${c.id}" href="${esc(waLink(normWsp(c.whatsapp), msg))}">WhatsApp</a><button class="btn btn-s btn-sm" data-act="p-delcar" data-id="${c.id}" aria-label="Descartar">✕</button></span></div>`; }).join('') || '<p class="muted">Sin carritos pendientes.</p>'}</div>`;
 }
@@ -256,7 +256,7 @@ function modal() {
     ${P.t.modalidad !== 'minorista' && can('escalas') ? `<div class="fg"><label class="flabel"><input type="checkbox" name="precio_unico" ${p.precio_unico ? 'checked' : ''}> Precio único (sin descuento por cantidad x3 · x6 · x12)</label></div>` : p.precio_unico ? '<input type="hidden" name="precio_unico" value="on">' : ''}
     <div class="fg tl-box"><label class="flabel" for="p-vars">${esc(campoVar().campo)} (separados por coma)</label><input class="fi" id="p-vars" name="variantes" value="${esc(m.vars.join(', '))}" data-input="p-vars" placeholder="${esc(campoVar().ej)}"><div id="p-pre">${presetsHtml(m.vars)}</div><div id="p-tl">${tallesHtml(m)}</div></div>
     <div class="fg"><span class="flabel">Foto</span><div id="foto-box">${fotoHtml(foto)}</div></div>
-    <div class="row2"><div class="fg"><label class="flabel">Emoji (si no hay foto)</label><input class="fi" name="emoji" value="${esc(p.emoji || '📦')}" maxlength="4"></div><div class="fg"><label class="flabel">Stock (vacío = sin control)${can('stock') ? '' : ' <small class="muted">· se descuenta solo desde Mayorista Pro</small>'}</label><input class="fi" name="stock" type="number" min="0" value="${p.stock != null ? p.stock : ''}"${(m.combo || []).length ? ' disabled title="El stock de un combo sale de lo que trae"' : porT ? ' disabled title="Se calcula solo: es la suma de los talles"' : ''}></div></div>
+    <div class="row2"><div class="fg"><label class="flabel">Emoji (si no hay foto)</label><input class="fi" name="emoji" value="${esc(p.emoji || '📦')}" maxlength="4"></div><div class="fg"><label class="flabel">Stock (vacío = sin control)${can('stock') ? '' : ' <small class="muted">· se descuenta solo desde el plan Pro</small>'}</label><input class="fi" name="stock" type="number" min="0" value="${p.stock != null ? p.stock : ''}"${(m.combo || []).length ? ' disabled title="El stock de un combo sale de lo que trae"' : porT ? ' disabled title="Se calcula solo: es la suma de los talles"' : ''}></div></div>
     <div class="fg"><label class="flabel">Margen propio % para este producto (vacío = el general)</label><input class="fi" name="margen_propio" type="number" min="0" max="900" step="any" value="${p.margen_override != null ? Math.round(Number(p.margen_override) * 10000) / 100 : ''}" data-input="p-prev" placeholder="General: ${Math.round(Number(P.t.margen_1) * 100)}%"></div>
     ${(P.t.modo_stock || 'stock') !== 'stock' ? `<div class="fg">${P.t.modo_stock === 'mixto' ? `<label class="flabel"><input type="checkbox" name="a_pedido" ${p.a_pedido ? 'checked' : ''}> Por encargo (no lo tengo en stock: lo compro cuando me lo piden)</label>` : '<div class="hint">Tu tienda trabaja por encargo: este producto se vende aunque no tengas stock.</div>'}
       <label class="flabel" for="p-dem" style="margin-top:6px">Demora propia en días (vacío = ${Number(P.t.demora_encargo || 7)})</label><input class="fi" id="p-dem" name="demora_dias" type="number" min="1" max="120" value="${p.demora_dias || ''}"></div>` : ''}
@@ -384,12 +384,12 @@ on('p-wtraer', async (d, b) => {
   } catch (e) { mm(e.message); }
   if (b.isConnected) { b.disabled = false; b.textContent = t0; }
 });
-// v2.36 · Fichas comerciales con IA (Mayorista IA): escribe la descripción con lo que ya está en el formulario.
-const fichaBtn = () => `<div class="ficha-ia"><button type="button" class="btn btn-s btn-sm" data-act="p-ficha">✨ Escribir la ficha con IA${can('fichas') ? '' : ' <span class="tag warn">🔒 Mayorista IA</span>'}</button>${can('fichas') ? '<span class="hint">Usa el nombre, la marca, las opciones y lo que ya escribiste. La revisás antes de guardar.</span>' : ''}</div>`;
+// v2.36 · Fichas comerciales con IA (Eskala IA): escribe la descripción con lo que ya está en el formulario.
+const fichaBtn = () => `<div class="ficha-ia"><button type="button" class="btn btn-s btn-sm" data-act="p-ficha">✨ Escribir la ficha con IA${can('fichas') ? '' : ' <span class="tag warn">🔒 Eskala IA</span>'}</button>${can('fichas') ? '<span class="hint">Usa el nombre, la marca, las opciones y lo que ya escribiste. La revisás antes de guardar.</span>' : ''}</div>`;
 const fichaPrev = t => `<div class="ficha-prev"><div class="ficha-tx">${esc(t)}</div><div class="ficha-bts"><button type="button" class="btn btn-p btn-sm" data-act="p-ficha-usar">Usar esta</button><button type="button" class="btn btn-s btn-sm" data-act="p-ficha" data-otra="1">🔄 Otra versión</button><button type="button" class="btn btn-s btn-sm" data-act="p-ficha-no">Descartar</button></div><p class="hint">Revisala antes de guardar: la IA usa solo los datos que cargaste, pero el producto lo conocés vos.</p></div>`;
 on('p-ficha', async (d, b) => {
   const f = formProd(), box = $('#p-ficha'); if (!f || !box) return;
-  if (!can('fichas')) { box.innerHTML = `<div class="locked" style="margin-top:8px"><b>✨ Fichas comerciales con IA</b><p style="margin:6px 0">Escribe la descripción de cada producto en un toque, en criollo y sin inventar datos.</p><span class="tag warn">🔒 Plan Mayorista IA</span><br><button type="button" class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="api">Ver planes y activar</button></div>`; return; }
+  if (!can('fichas')) { box.innerHTML = `<div class="locked" style="margin-top:8px"><b>✨ Fichas comerciales con IA</b><p style="margin:6px 0">Escribe la descripción de cada producto en un toque, en criollo y sin inventar datos.</p><span class="tag warn">🔒 Plan Eskala IA</span><br><button type="button" class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="api">Ver planes y activar</button></div>`; return; }
   const nombre = f.nombre.value.trim(); if (nombre.length < 3) { mm('Escribí primero el nombre del producto.'); return; }
   const u = f.unidad, cont = $('#p-cont');
   const datos = { nombre, marca: f.marca.value.trim(), categoria: f.categoria.value.trim(), variantes: parseVars(f.variantes.value), unidad: u ? u.options[u.selectedIndex].text : '',
@@ -442,7 +442,7 @@ on('p-prod', async (d, f) => {
     const id = p0.id; if (!id) datos.tenant_id = P.t.id;
     const g = await api.guardarProducto(id, datos), pid = id || (g && g.id), antes = id ? propiaDe(p0) : null;
     if (conPromo && pid && JSON.stringify(antes ? antes.regla : null) !== JSON.stringify(promoNueva)) { await api.promoProducto(pid, promoNueva); P.promos = await api.misPromos(); }
-    P.prods = await api.misProductos(); auditorViejo(); P.modal = null; pintar(); toast(g && datos.activo && g.activo === false ? `Se guardó pausado: el plan Gratis publica hasta ${LIMITE_GRATIS} productos` : 'Producto guardado');
+    P.prods = await api.misProductos(); auditorViejo(); P.modal = null; pintar(); toast(g && datos.activo && g.activo === false ? `Se guardó pausado: el plan Gratis publica hasta ${limiteDe(P.t)} productos` : 'Producto guardado');
   } catch (e) { mm(/stock_talles/.test(e.message) ? 'Para guardar el stock por talle falta correr la migración v2.24 en Supabase.' : /promo/.test(e.message) ? 'Revisá la promo por cantidad (o corré la migración v2.25 en Supabase).' : e.message); }
 });
 on('p-borrar', async (d, b) => { if (!confirmar(b, '¿Eliminar? Tocá de nuevo para confirmar')) return; try { await api.borrarProducto(d.id); P.prods = await api.misProductos(); auditorViejo(); P.modal = null; pintar(); toast('Eliminado'); } catch (e) { mm(e.message); } });

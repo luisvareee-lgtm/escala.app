@@ -1,4 +1,4 @@
-// v2.36 · Auditor comercial (plan Mayorista IA): revisa la tienda por vos con las visitas y las ventas de los últimos
+// v2.36 · Auditor comercial (plan Eskala IA): revisa la tienda por vos con las visitas y las ventas de los últimos
 // 30 días (60 para el stock parado). Lo calcula la base de datos (auditor_comercial), que también decide quién lo ve:
 // el dueño y Administración. Si está programado, los lunes a las 9 llega el resumen al celular.
 import { api } from './api.js';

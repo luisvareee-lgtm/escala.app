@@ -70,11 +70,11 @@ function pulsoHtml(s) {
     ${top.length ? `<h4 class="est-h4">👀 Lo más visto</h4><ol class="est-top">${top.map(x => `<li><span>${esc(x.nombre)}</span><b>${nn(x.vistas)}</b></li>`).join('')}</ol>` : ''}
     <p class="hint">${desdeTxt(s)}No cuentan tus propias visitas.</p></div>`;
 }
-// Anticipo (uno de los 3 momentos en que el plan Gratis ve Mayorista Pro): con sus datos reales, sin esconder la pestaña.
+// Anticipo (uno de los 3 momentos en que el plan Gratis ve Pro): con sus datos reales, sin esconder la pestaña.
 const anticipoHtml = s => { const c = Number(s.carritos_sin_cerrar) || 0;
   return `<div class="cc locked est-lock" id="est-lock"><b>🔒 Descubrí cuántas vinieron de Instagram, WhatsApp o Google${c ? ` y recuperá ${c} ${plural(c, 'carrito abandonado', 'carritos abandonados')}` : ' y recuperá los carritos abandonados'}</b>
-    <p style="margin:6px 0">Disponible en Mayorista Pro: el origen de cada visita, el embudo hasta el pedido, Meta Pixel y Google Analytics 4.</p>
-    <button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver Mayorista Pro</button></div>`; };
+    <p style="margin:6px 0">Disponible en el plan Pro: el origen de cada visita, el embudo hasta el pedido, Meta Pixel y Google Analytics 4.</p>
+    <button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver el plan Pro</button></div>`; };
 const PASOS = [['visitas', '👥 Entraron'], ['vieron', '👀 Miraron productos'], ['carrito', '🛒 Agregaron al carrito'], ['pedido', '✅ Mandaron el pedido']];
 function statsProHtml(s, urlTienda) {
   const e = s.embudo || {}, base = Number(e.visitas) || 0;
