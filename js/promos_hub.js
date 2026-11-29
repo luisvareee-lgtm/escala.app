@@ -20,7 +20,7 @@ const TARJETAS = {
   pct: ['🔢', '% off llevando varias', '"Llevando 3: 15 % off en cada una".', { tipo: 'pct', desde: 3, valor: 15 }],
   montou: ['➖', '$ menos llevando varias', '"Llevando 2: $5.000 menos cada una".', { tipo: 'monto', desde: 2, valor: 5000 }],
   oferta: ['🏷️', 'Oferta con fechas', 'Un % off por producto hasta una fecha: se pone en Productos.'],
-  envio: ['🚚', 'Envío gratis desde $', 'Se configura en 🚚 Envíos y pagos.'],
+  envio: ['🚚', 'Envío gratis desde $', 'Se configura en 💳 Cobros y envíos.'],
 };
 const hoyISO = () => new Date().toLocaleDateString('sv');
 const finDia = v => v ? new Date(v + 'T23:59:59').toISOString() : null, inicioDia = v => v ? new Date(v + 'T00:00:00').toISOString() : null;
@@ -56,9 +56,9 @@ const SUGERIDAS = {
 };
 // tienda mayorista: las promos por cantidad y la barra de descuento por monto son para vender al público (híbrida)
 const candado = () => `<div class="ph-lock"><p><b>🔒 3x2, 2x1, 2da al 50 %, "2 x $" y la barra de descuento por monto</b> son para vender al público. Tu tienda es mayorista: tu descuento ya son los precios x1 · x3 · x6 · x12.</p>
-  <p>Si también le vendés al público, pasala a <b>Híbrida</b>: el público ve tu precio minorista con todas estas promos y tus revendedores entran con su código a la lista mayorista (con tu mínimo de compra).</p>
-  <button type="button" class="btn btn-s btn-sm" data-act="ph-a-ajustes">Cambiar la modalidad en Ajustes</button></div>`;
-on('ph-a-ajustes', () => { P.tab = 'ajustes'; P.modal = null; P.repintar(); setTimeout(() => { const s = document.querySelector('#aj [name=modalidad]'); if (s) { s.scrollIntoView({ block: 'center' }); s.focus(); } }, 60); });
+  <p>Si también le vendés al público, pasala a <b>Híbrida</b> (lista aparte para revendedores): el público ve tu precio minorista con todas estas promos y tus revendedores entran con su código a la lista mayorista (con tu mínimo de compra).</p>
+  <button type="button" class="btn btn-s btn-sm" data-act="ph-a-ajustes">Activar la lista aparte en Ajustes</button></div>`;
+on('ph-a-ajustes', () => { P.tab = 'ajustes'; P.modal = null; P.repintar(); setTimeout(() => { const s = document.querySelector('#aj-priv'); if (s) { const dd = s.closest('details'); if (dd) dd.open = true; s.scrollIntoView({ block: 'center' }); s.focus(); } }, 60); });
 
 export function vistaPromos() {
   if (!Array.isArray(P.promos)) return `<div class="tt-uno"><div class="cc"><h3>🎁 Promociones</h3><div class="err-box">Para usar Promociones falta correr la migración v2.26 (21-migracion_v2.26.sql) en Supabase.</div></div></div>`;

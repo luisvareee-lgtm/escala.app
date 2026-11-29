@@ -85,6 +85,7 @@ async function leerIA(r, que) {
 export const api = {
   // ---- público (comprador)
   tienda: async slug => ok(await sb.from('v_tiendas_publicas').select('*').eq('slug', slug).maybeSingle()),
+  slugActual: async slug => { try { return ok(await sb.rpc('slug_actual', { p_slug: slug })) || null; } catch (e) { return null; } },   // v2.39: enlace viejo → nuevo
   productos: slug => todo(() => sb.from('v_productos_publicos').select('*').eq('tienda', slug).order('categoria').order('nombre').order('id')),
   // carruseles "nuevos" / "más vendidos" (solo el orden) y medición de visitas / al carrito
   vitrinaIds: async (slug, modo) => (ok(await sb.rpc('vitrina_ids', { p_slug: slug, p_modo: modo })) || []).map(r => r.producto || r),
@@ -161,6 +162,11 @@ export const api = {
   adminConfig: async (cupos, dias, prueba) => ok(await sb.rpc('admin_config', { p_cupos: cupos, p_dias: dias, p_prueba: prueba })),
   // cobros de planes (v2.23)
   adminPlan: async (slug, plan, meses, monto, medio, nota) => ok(await sb.rpc('admin_plan', { p_slug: slug, p_plan: plan, p_meses: meses, p_monto: monto, p_medio: medio, p_nota: nota })),
+  adminTransferir: async (slug, email, reiniciar, whatsapp) => ok(await sb.rpc('admin_transferir', { p_slug: slug, p_email: email, p_reiniciar_prueba: !!reiniciar, p_whatsapp: whatsapp || null })),   // v2.39
+  // v2.39 · cambiar el enlace (slug): la dueña mientras no tenga pedidos; el admin, siempre. El viejo sigue llevando a la tienda.
+  slugDisponible: async (slug, de) => ok(await sb.rpc('slug_disponible', de ? { p_slug: slug, p_de: de } : { p_slug: slug })) || { ok: false },
+  cambiarSlug: async slug => ok(await sb.rpc('cambiar_slug', { p_slug: slug })),
+  adminCambiarSlug: async (slug, nuevo) => ok(await sb.rpc('admin_cambiar_slug', { p_slug: slug, p_nuevo: nuevo })),
   adminEstado: async (slug, activa) => ok(await sb.rpc('admin_estado', { p_slug: slug, p_activa: activa })),
   adminPagos: async () => ok(await sb.rpc('admin_pagos')) || [],
   // v2.31 · Demos con tiendas reales (con permiso de la dueña; la portada la elige el admin)

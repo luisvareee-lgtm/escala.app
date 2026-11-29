@@ -1,4 +1,4 @@
-// Pestaña Tienda (v2.26): una sección a la vez (Estilo · Portada · Secciones · Promociones · Envíos y pagos · Cierre),
+// Pestaña Tienda (v2.26): una sección a la vez (Estilo · Portada · Secciones · Promociones · Cobros y envíos · Cierre),
 // cada una con una frase de qué es y una ayuda corta, y la vista previa de la tienda real al costado (o con
 // "👁 Ver cómo queda" en el celular). "📋 Todo junto" muestra todo como antes.
 import { api } from './api.js';
@@ -17,7 +17,7 @@ export const SECS = [
   ['portada', '🏠', 'Portada', 'Lo primero que ven al entrar: anuncios, banners, rubros y carruseles.', ['Escribí un anuncio corto (envíos, horarios o una promo).', 'Subí 1 o 2 banners con una frase y a dónde lleva el botón.', 'Si tenés muchas categorías, agrupalas en rubros.']],
   ['secciones', '🧩', 'Secciones', 'Bloques que dan confianza: beneficios, cómo comprar, preguntas, opiniones y la ventana de bienvenida.', ['Poné 3 o 4 beneficios (envíos, cambios, pagos).', 'Cargá las preguntas sugeridas y ajustalas a tu negocio.', 'Si querés, una ventana de bienvenida con un cupón.']],
   ['promos', '🎁', 'Promociones', 'Descuentos que tu tienda aplica sola: 3x2, 2da al 50 %, precio fijo, cupones y descuento por monto.', ['Elegí una tarjeta (por ejemplo “2da unidad con descuento”).', 'Decí a qué productos se aplica y hasta cuándo.', 'Mirá el ejemplo “Cómo lo ve tu cliente” y creala: queda prendida.']],
-  ['envios', '🚚', 'Envíos y pagos', 'Cómo recibe el pedido, cómo paga, qué datos le pedís y desde cuánto el envío es gratis.', ['Agregá cómo entregás (retiro, moto, correo).', 'Tildá los medios de pago que aceptás.', 'Si querés, “Envío gratis desde $”: el carrito le muestra cuánto le falta.']],
+  ['envios', '💳', 'Cobros y envíos', 'Cómo paga (con tu alias / CBU), cómo recibe el pedido, qué datos le pedís y desde cuánto el envío es gratis.', ['Agregá cómo entregás (retiro, moto, correo).', 'Tildá los medios de pago que aceptás y cargá tu alias / CBU.', 'Si querés, “Envío gratis desde $”: el carrito le muestra cuánto le falta.']],
   ['cierre', '⏰', 'Cierre de pedidos', 'Si trabajás por tandas: hasta cuándo se puede pedir y qué pasa después.', ['Elegí el día y la hora de cierre.', 'Decidí si al cerrar se pausa o sigue para la próxima tanda.', 'Tus clientes ven la cuenta regresiva arriba de la tienda.']],
 ];
 // a dónde va la vista previa al abrir cada sección

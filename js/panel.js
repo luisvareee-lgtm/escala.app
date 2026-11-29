@@ -8,7 +8,7 @@ import { vistaImportar, resetImp } from './imp_ui.js';
 import { vistaCatalogo } from './catalogo.js';
 import { vistaPrecios } from './precios.js';
 import { vistaEquipo } from './equipo.js';
-import { vistaAjustes, resetAj, NIV_DEF } from './ajustes.js';
+import { vistaAjustes, resetAj, NIV_DEF, modoDe } from './ajustes.js';
 import { redimensionar } from './img.js';
 import { fichaDesdeEnlace, promptFoto, limpiarNombre } from './webprov.js';
 import { vistaPedidos, modalPedido, resetPed } from './pedidos.js';
@@ -444,8 +444,16 @@ on('p-prod', async (d, f) => {
 on('p-borrar', async (d, b) => { if (!confirmar(b, '¿Eliminar? Tocá de nuevo para confirmar')) return; try { await api.borrarProducto(d.id); P.prods = await api.misProductos(); auditorViejo(); P.modal = null; pintar(); toast('Eliminado'); } catch (e) { mm(e.message); } });
 on('p-guardar', async (d, f) => {
   const fd = new FormData(f), b = $('#aj-go'); b.disabled = true;
-  const m = n => Number(fd.get('m' + n)) / 100;
-  const c = { whatsapp: String(fd.get('whatsapp')).replace(/\D/g, ''), modalidad: fd.get('modalidad'), cotizacion_usd: Number(fd.get('cotizacion_usd')), compra_minima: Number(fd.get('compra_minima') || 0), gastos_fijos: Number(fd.get('gastos_fijos') || 0), margen_piso: Number(fd.get('margen_piso') || 0) / 100, alias_cobro: fd.get('alias_cobro').trim() || null, margen_1: m(1), margen_3: m(3), margen_6: m(6), margen_12: m(12) };
+  const m = n => { const x = fd.get('m' + n); return x === null || String(x).trim() === '' ? Number(P.t['margen_' + n]) : Number(x) / 100; };   // vacío = el que ya tenía
+  const c = { whatsapp: String(fd.get('whatsapp')).replace(/\D/g, ''), cotizacion_usd: Number(fd.get('cotizacion_usd')), compra_minima: Math.max(0, Math.round(Number(fd.get('compra_minima')) || 0)), margen_1: m(1), margen_3: m(3), margen_6: m(6), margen_12: m(12) };
+  // v2.39: "Precios por mayor" (prendido/apagado) + "Lista aparte para revendedores" = la modalidad de siempre
+  if (fd.has('pxm_campo')) { const on = fd.get('pxm') === 'on', priv = fd.has('pxm_priv_campo') ? fd.get('pxm_privada') === 'on' : P.t.modalidad === 'hibrido'; c.modalidad = modoDe(on, priv); }
+  else if (fd.get('modalidad')) c.modalidad = fd.get('modalidad');
+  if (fd.has('compra_minima_unidades')) { c.compra_minima_unidades = Math.max(0, Math.min(100000, Math.floor(Number(fd.get('compra_minima_unidades')) || 0))); c.compra_minima_modo = fd.get('compra_minima_modo') === 'ambos' ? 'ambos' : 'cualquiera'; }
+  if (fd.has('nombre')) { const n = String(fd.get('nombre')).trim(); if (n.length >= 2) c.nombre = n.slice(0, 60); }   // v2.39: el nombre también se cambia desde Ajustes
+  if (fd.has('gastos_fijos')) c.gastos_fijos = Number(fd.get('gastos_fijos') || 0);
+  if (fd.has('margen_piso')) c.margen_piso = Number(fd.get('margen_piso') || 0) / 100;
+  if (fd.has('alias_cobro')) c.alias_cobro = String(fd.get('alias_cobro')).trim() || null;   // v2.39: el alias pasó a Tienda → Cobros y envíos
   if (RUBROS[fd.get('rubro')]) c.rubro = fd.get('rubro');
   if (fd.has('escala_grupo')) c.escala_grupo = ['categoria', 'carrito'].includes(fd.get('escala_grupo')) ? fd.get('escala_grupo') : 'producto';
   if (fd.has('niv0')) {   // v2.33: nombres de los niveles (vacíos o iguales a los de siempre = se quitan)

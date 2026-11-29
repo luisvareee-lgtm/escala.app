@@ -15,7 +15,7 @@ const S = { ref: null, slug: '', tienda: null, prods: [], cart: [], may: null, c
 // el panel le pasa lo que se está editando y le pide ir a una pantalla o resaltar una parte.
 const PREVIA = (() => { try { return new URLSearchParams(location.search).get('vista') === 'previa' && window.parent !== window; } catch (e) { return false; } })();
 const pagoUi = k => (k === 'link' && S.tienda.mp_activo ? ['💳', 'Mercado Pago', 'Tarjeta, débito o dinero en cuenta · pagás online ahora'] : PAGO[k]);
-// medios de pago que la tienda tiene prendidos (panel: Tienda → Envíos y entregas → Medios de pago); si la base es vieja, los tres
+// medios de pago que la tienda tiene prendidos (panel: Tienda → Cobros y envíos → Medios de pago); si la base es vieja, los tres
 const pagos = () => { const a = S.tienda && Array.isArray(S.tienda.pagos_activos) && S.tienda.pagos_activos.length ? S.tienda.pagos_activos : null; return Object.keys(PAGO).filter(k => !a || a.includes(k)); };
 // v2.34 · tienda en dólares o USDT. La vista pública trae usd_modo / usd_cot / usd_medios (ya filtrados por plan);
 // la vista previa del panel, las columnas que el comercio está editando.
@@ -121,7 +121,24 @@ const envioSel = () => envios().find(e => e.id === S.env) || null;
 // mismo criterio que el servidor (el servidor recalcula y es el que cobra)
 const costoEnvio = (e, total) => !e ? 0 : S.cupon && S.cupon.ok && S.cupon.tipo === 'envio' && !(totales().cuponFalta > 0) ? 0 : e.tipo !== 'retiro' && +S.tienda.envio_gratis_desde > 0 && total >= +S.tienda.envio_gratis_desde ? 0 : +e.costo || 0;
 const ENV_ICO = { retiro: '🏪', envio: '🚚', moto: '🛵', correo: '📮', acordar: '💬' };
-const minimo = () => (vista() === 'may' ? +S.tienda.compra_minima || 0 : 0);
+// v2.39 · compra mínima por monto y/o unidades (mismo criterio que el servidor, minimo_falta). En híbrido, solo para la
+// lista mayorista (como siempre); en minorista y mayorista, para todo pedido. Con los dos cargados alcanza con uno, salvo "los dos".
+const minimoCfg = () => {
+  if (!(vista() === 'may' || S.tienda.modalidad === 'minorista')) return null;
+  const m = Math.max(0, +S.tienda.compra_minima || 0), u = Math.max(0, Math.floor(+S.tienda.compra_minima_unidades || 0));
+  return m > 0 || u > 0 ? { m, u, ambos: S.tienda.compra_minima_modo === 'ambos' && m > 0 && u > 0 } : null;
+};
+const uTxt = n => n + (n === 1 ? ' unidad' : ' unidades');
+function minimoDe(T) {
+  const c = minimoCfg(); if (!c) return null;
+  const fm = c.m ? Math.max(0, c.m - T.total) : 0, fu = c.u ? Math.max(0, c.u - T.n) : 0, dos = c.m > 0 && c.u > 0;
+  const ok = dos ? (c.ambos ? !fm && !fu : !fm || !fu) : !fm && !fu;
+  const pm = c.m ? T.total / c.m * 100 : 0, pu = c.u ? T.n / c.u * 100 : 0;
+  return { ok, req: dos ? `${fmt(c.m)} ${c.ambos ? 'y' : 'o'} ${uTxt(c.u)}` : c.m ? fmt(c.m) : uTxt(c.u),
+    falta: [fm ? fmt(fm) : '', fu ? uTxt(fu) : ''].filter(Boolean).join(c.ambos ? ' y ' : ' o '),
+    pct: Math.min(100, Math.round(dos ? (c.ambos ? Math.min(pm, pu) : Math.max(pm, pu)) : pm || pu)) };
+}
+const minimoChip = () => { const c = minimoCfg(); return !c ? '' : c.m && c.u ? `mínimo ${fmt(c.m)} ${c.ambos ? 'y' : 'o'} ${uTxt(c.u)}` : c.m ? 'mínimo ' + fmt(c.m) : 'mínimo ' + uTxt(c.u); };
 function pista() {
   if (vista() !== 'may' || !S.tienda.escalas_activas) return null;
   let mejor = null; const visto = {};
@@ -271,11 +288,22 @@ function etapa(e) {
 const verProd = id => { marcarAct('v', id); const p = prod(id); if (p) evento('ViewContent', { content_name: p.nombre, content_ids: [p.id] }); };
 
 /* ---------- entrada ---------- */
+// v2.39 · Enlace viejo de una tienda que cambió el suyo: mismo camino, con el enlace nuevo (subdominio, /t/… o ?t=…)
+async function aEnlaceNuevo(slug) {
+  const n = await api.slugActual(slug); if (!n || n === slug) return false;
+  const u = new URL(location.href), h = u.hostname.split('.');
+  if (u.searchParams.get('t') === slug) u.searchParams.set('t', n);
+  else if (u.pathname.startsWith('/t/' + slug)) u.pathname = '/t/' + n + u.pathname.slice(3 + slug.length);
+  else if (h[0] === slug && h.length > 2) { h[0] = n; u.hostname = h.join('.'); }
+  else return false;
+  location.replace(u.toString()); return true;
+}
 export async function mostrarTienda(slug, app) {
   app.innerHTML = '<div class="page center" style="padding-top:80px"><span class="spin"></span></div>';
   S.slug = slug;
   try {
     S.tienda = await api.tienda(slug);
+    if (!S.tienda && await aEnlaceNuevo(slug)) return;   // v2.39: la tienda cambió de enlace → se va sola al nuevo
     if (!S.tienda) { app.innerHTML = '<div class="page center"><h2>Esta tienda no existe o está pausada</h2><p class="muted" style="margin:10px 0 18px">Revisá el enlace que te pasaron.</p><a class="btn btn-p btn-sm" href="/">Ir al inicio</a></div>'; return; }
     S.prods = await api.productos(slug);
     // carruseles "Nuevos ingresos" / "Más vendidos": el orden lo da el servidor (si la base todavía no lo tiene, quedan automáticos)
@@ -534,8 +562,8 @@ window.addEventListener('popstate', () => { if (S.tienda && S.vista === 'cat' &&
 function banner() {
   const aviso = S.avisoPago ? `<div class="ok-box" role="status" style="margin:12px 16px">${esc(S.avisoPago)}</div>` : '';
   const t = S.tienda, m = vista();
-  let chips = m === 'min' ? '<span class="chip">🛍️ Comprás desde 1 unidad · sin mínimo</span>'
-    : `<span class="chip">📦 ${t.escalas_activas ? 'Precios por volumen x1 · x3 · x6 · x12' + (grupoModo() === 'categoria' ? ' · sumando la misma categoría' : grupoModo() === 'carrito' ? ' · sumando todo el carrito' : '') : 'Lista mayorista'}${minimo() ? ' · mínimo ' + fmt(minimo()) : ''}</span>`;
+  let chips = m === 'min' ? `<span class="chip">🛍️ ${minimoChip() ? 'Compra ' + minimoChip() : 'Comprás desde 1 unidad · sin mínimo'}</span>`
+    : `<span class="chip">📦 ${t.escalas_activas ? 'Precios por volumen x1 · x3 · x6 · x12' + (grupoModo() === 'categoria' ? ' · sumando la misma categoría' : grupoModo() === 'carrito' ? ' · sumando todo el carrito' : '') : 'Lista mayorista'}${minimoChip() ? ' · ' + minimoChip() : ''}</span>`;
   if (t.modalidad === 'hibrido') chips += S.may ? '<button class="chip" data-act="may-salir">✓ Lista mayorista activa · Salir</button>' : '<button class="chip" data-act="may-abrir">💼 Acceso Mayorista</button>';
   const caja = S.pedirCodigo && !S.may ? `<form data-submit="may-codigo" id="gremio-box"><input class="fi" name="codigo" placeholder="Código de revendedor" autocomplete="off" aria-label="Código de revendedor" required><button class="btn btn-p btn-sm" type="submit">Activar</button></form><div class="ferr" id="may-err" hidden></div>` : '';
   if (t.modo_stock === 'encargo') chips += `<span class="chip">📦 Por encargo · llega en ${+t.demora_encargo || 7} días</span>`;
@@ -607,16 +635,16 @@ function pintarGrid() {
     const precio = (limpio ? `${porUnidad(p)}<div class="price-clean"><div class="pc-l">Precio supermayorista</div><div class="pc-p">${fmt(t[12])} <small>c/u</small></div><div class="pc-q">llevando 12 o más</div><div class="pc-1">Precio por 1 unidad: ${fmt(t[1])}</div>${hoy ? `<div class="pc-hoy">✓ En tu pedido hoy: ${fmt(unidad(p, qe))} c/u</div>` : ''}</div>`
       : m === 'min' || !t ? `<div><span class="retail-price">${fmt(p.precio_1)}</span>${tachado(p, p.precio_1)}${porUnidad(p)}${usd(+p.precio_1)}</div>`
       : t.unico ? `<div><span class="retail-price">${fmt(t[1])}</span>${m === 'may' && S.tienda.modalidad === 'mayorista' ? tachado(p, t[1]) : ''}${porUnidad(p)}<div class="flat-note">precio mayorista único</div>${usd(t[1])}</div>`
-      : esc_ ? `${porUnidad(p)}<div class="ptiers">${[1, 3, 6, 12].map(n => `<div class="ptier ${hl(n)}"><div class="ptier-q">x${n}${n === 12 ? '+' : ''}</div><div class="ptier-p">${fmt(t[n])}</div>${n > 1 && t[1] ? `<div class="ptier-s">-${Math.round((1 - t[n] / t[1]) * 100)}%</div>` : ''}</div>`).join('')}</div>`
+      : esc_ ? `<div><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}${usd(t[1])}${desdeMay(p, t, qe)}</div>`
       : `<div><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}<div class="flat-note">precio mayorista</div>${usd(t[1])}</div>`) + ofertaNota(p);
     const enFly = S.fly.includes(p.id);
     const ctrl = p.agotado ? '<button class="qadd" disabled>Agotado</button>' : qty > 0
       ? `<button class="qbtn" data-act="st-dec" data-id="${p.id}" aria-label="Quitar uno">−</button><span class="qnum">${qty}</span>${L.limpia ? '<span class="q-en">en pedido</span>' : ''}<button class="qbtn" data-act="st-add" data-id="${p.id}" aria-label="Agregar uno">+</button>`
       : `<button class="qadd" data-act="st-add" data-id="${p.id}">${L.limpia ? '+ Agregar al pedido' : '+ Agregar'}</button>`;
     const rv = fxOn() && typeof IntersectionObserver !== 'undefined' && !(S.vistos && S.vistos.has(p.id)) ? ' rv' : '';
-    const flyIco = flyOn() && L.limpia ? `<button type="button" class="fly-ico${enFly ? ' on' : ''}" data-act="fly-sel" data-id="${p.id}" aria-pressed="${enFly}" aria-label="${enFly ? 'Quitar del flyer' : 'Elegir para un flyer para vender'}" title="Flyer para vender">${enFly ? '✓' : '📲'}</button>` : '';
+    const flyIco = '';   // v2.39: el flyer para revender va en la ficha del producto y al terminar el pedido
     return `${div}<div class="pcard${qty ? ' in-cart' : ''}${rv}${L.limpia ? ' limpia' : ''}" data-id="${p.id}"><div class="pimg${p.imagen_url ? ' con-img' : ' noimg'}" data-act="st-ver" data-id="${p.id}" role="button" tabindex="0" aria-label="Ver ${esc(p.nombre)}" style="cursor:pointer;${p.imagen_url ? cssImg(p.imagen_url) : 'background:linear-gradient(145deg,var(--acs),transparent 70%),var(--bg2)'}">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}" loading="lazy">` : ''}${comboTxt(p) ? '<span class="badge badge-cat badge-cb">🧩 Combo</span>' : verCat ? `<span class="badge badge-cat">${esc(p.categoria)}</span>` : ''}${ofPct(p) ? `<span class="badge badge-of">-${ofPct(p)}%</span>` : ''}${qty ? `<span class="badge badge-qty">${qty} u</span>` : ''}${p.agotado ? '<span class="badge badge-out">Sin stock</span>' : p.a_pedido && S.tienda.modo_stock === 'mixto' ? `<span class="badge badge-enc">Por encargo · llega en ${+p.demora_dias} días</span>` : p.ultimas ? `<span class="badge badge-low">¡Últimas ${+p.ultimas}!</span>` : ''}${p.imagen_url ? '' : `<div class="pimg-emoji">${esc(p.emoji)}</div>`}${flyIco}</div>
-      <div class="pbody"><div class="pname" data-act="st-ver" data-id="${p.id}">${esc(p.nombre)}</div>${vars.length ? `<div class="vars" role="group" aria-label="Variante">${chipsVar(p, vi)}</div>` : ''}${vars.length > 1 && !p.agotado ? `<button class="mx-link" data-act="st-ver" data-id="${p.id}" data-mx="1">▦ Cargar varias opciones a la vez</button>` : ''}${precio}${gamiOn() ? '' : escalaHtml(p, true)}${ganHtml(p)}<div class="pqty">${ctrl}</div>${flyOn() && !L.limpia ? `<button class="fly-btn${enFly ? ' on' : ''}" data-act="fly-sel" data-id="${p.id}" aria-pressed="${enFly}">${enFly ? '✓ En tu flyer' : '📸 Crear Flyer para Vender'}</button>` : ''}</div></div>`;
+      <div class="pbody"><div class="pname" data-act="st-ver" data-id="${p.id}">${esc(p.nombre)}</div>${vars.length ? `<div class="vars" role="group" aria-label="Variante">${chipsVar(p, vi)}</div>` : ''}${vars.length > 1 && !p.agotado ? `<button class="mx-link" data-act="st-ver" data-id="${p.id}" data-mx="1">▦ Cargar varias opciones a la vez</button>` : ''}${precio}${gamiOn() ? '' : escalaHtml(p, true)}${ganHtml(p)}<div class="pqty">${ctrl}</div></div></div>`;
   }).join('');
   $('#mas').innerHTML = lista.length > S.limite ? `<div class="more"><button class="btn btn-s" data-act="st-mas">Ver más (${lista.length - S.limite} restantes)</button></div>` : '';
   revelar();
@@ -626,7 +654,7 @@ function filaTabla(p) {
   const t = tramos(p), vars = p.variantes || [], vi = selVar(p), vr = vars[vi] || '', qv = vr ? qtyVar(p.id, vr) : qtyDe(p.id), tot = qtyDe(p.id);
   const escalas = S.tienda.escalas_activas && t && !t.unico && t[12] < t[1];
   const pr = escalas ? `<b>${fmt(t[12])}</b><small>c/u x12+ · x1 ${fmt(t[1])}</small>` : `<b>${fmt(t ? t[1] : p.precio_1)}</b><small>${t && t.unico ? 'precio único' : 'c/u'}</small>`;
-  const img = p.imagen_url ? `<span class="tr-img" style="${cssImg(p.imagen_url)}"></span>` : `<span class="tr-img tr-em">${esc(p.emoji || '📦')}</span>`;
+  const img = p.imagen_url ? `<span class="tr-img"><img src="${esc(p.imagen_url)}" alt="" loading="lazy" decoding="async"></span>` : `<span class="tr-img tr-em">${esc(p.emoji || '📦')}</span>`;
   const sel = vars.length ? `<select class="tr-var" data-change="st-tvar" data-id="${p.id}" aria-label="${esc(palP(p).w)} de ${esc(p.nombre)}">${vars.map((v, i) => `<option value="${i}" ${i === vi ? 'selected' : ''} ${varAgot(p, v) ? 'disabled' : ''}>${esc(v)}${varAgot(p, v) ? ' · sin stock' : ''}</option>`).join('')}</select>` : '';
   const q = p.agotado ? '<span class="tr-agot">Agotado</span>' : pideTalles(p) ? `<button type="button" class="btn btn-s btn-sm" data-act="st-ver" data-id="${p.id}">Elegir</button>`
     : `<div class="tr-q"><button type="button" class="qbtn" data-act="st-tq" data-id="${p.id}" data-d="-1" aria-label="Quitar uno de ${esc(p.nombre)}" ${qv ? '' : 'disabled'}>−</button><input class="tr-in" type="number" inputmode="numeric" min="0" max="9999" value="${qv || ''}" placeholder="0" data-change="st-tqin" data-id="${p.id}" aria-label="Cantidad de ${esc(p.nombre)}${vr ? ' ' + esc(vr) : ''}"><button type="button" class="qbtn" data-act="st-tq" data-id="${p.id}" data-d="1" aria-label="Sumar uno de ${esc(p.nombre)}">+</button></div>`;
@@ -735,7 +763,7 @@ function celebrar(cb, nivel) {
   cb.classList.remove('gb-shake'); void cb.offsetWidth; cb.classList.add('gb-shake');
 }
 function pintarGami(cb, T) {
-  const mc = minimo(), f = focoEsc(), mini = !!store.get('gbmini:' + S.slug, false);
+  const me = minimoDe(T), f = focoEsc(), mini = !!store.get('gbmini:' + S.slug, false);
   // niveles ya alcanzados al entrar (no se festejan de nuevo)
   if (!S.niveles) { S.niveles = {}; S.cart.forEach(l => { const p = prod(l.id), e = p && escala(p); if (e) S.niveles[grupoDe(p)] = nivelDe(e.q); }); }
   let msg, track = '', nivel = -1, subio = false;
@@ -745,11 +773,11 @@ function pintarGami(cb, T) {
     msg = e.nx ? `Sumá <b>${e.falta} u.</b> más ${esc(deGrupo(p))} y desbloqueá el precio ${esc(niveles()[nivel + 1][1])} · <b>${fmt(e.pn)} c/u</b>`
       : `🏆 ¡Desbloqueaste el precio ${esc(niveles()[3][1].replace(/^🏆\s*/u, ''))}!${e.ahorro > 0 ? ` · ahorrás <b>${fmt(e.ahorro)}</b>` : ''} ${esc(deGrupo(p).replace(/^de /, 'en '))}`;
     track = `<div class="gb-track" aria-hidden="true"><div class="gb-rail"><i style="width:${posNivel(e.q).toFixed(1)}%"></i></div>${niveles().map(([n, nm], i) => `<span class="gb-cp${e.q >= n ? ' ok' : ''}${subio && i === nivel ? ' pop' : ''}" style="left:${[0, 33.33, 66.67, 100][i]}%"><b></b><small>${n}u${n === 12 ? '+' : ''} · ${esc(nm)}</small></span>`).join('')}</div>`;
-  } else msg = mc && T.total < mc ? `Te faltan <b>${fmt(mc - T.total)}</b> para desbloquear la compra mayorista` : 'Tu pedido está listo para enviar';
-  const mcTxt = mc ? (T.total >= mc ? '✓ Mínimo cubierto' : `Faltan ${fmt(mc - T.total)} para el mínimo`) : '';
+  } else msg = me && !me.ok ? `Te faltan <b>${me.falta}</b> para la compra mínima` : 'Tu pedido está listo para enviar';
+  const mcTxt = me ? (me.ok ? '✓ Mínimo cubierto' : `Faltan ${me.falta} para el mínimo`) : '';
   cb.className = `gami lvl${Math.max(0, nivel)}${mini ? ' mini' : ''}`;
   cb.innerHTML = `<div class="gb-top"><div class="gb-msg" role="status">${msg}</div><button type="button" class="gb-tg" data-act="gb-min" aria-expanded="${!mini}">${mini ? '▴ Ver escala' : '▾ Minimizar'}</button></div>${track}
-    <div class="gb-foot"><span class="gb-tot"><b>${T.n} u.</b> · ${fmt(T.total)}</span>${mcTxt ? `<span class="gb-mc${T.total >= mc ? ' ok' : ''}">${mcTxt}</span>` : ''}<span class="gb-go">Ver pedido →</span></div>${subio ? '<span class="gb-pill" role="status">¡Nivel desbloqueado!</span>' : ''}`;
+    <div class="gb-foot"><span class="gb-tot"><b>${T.n} u.</b> · ${fmt(T.total)}</span>${mcTxt ? `<span class="gb-mc${me.ok ? ' ok' : ''}">${mcTxt}</span>` : ''}<span class="gb-go">Ver pedido →</span></div>${subio ? '<span class="gb-pill" role="status">¡Nivel desbloqueado!</span>' : ''}`;
   if (subio) celebrar(cb, nivel);
 }
 on('gb-min', () => { store.set('gbmini:' + S.slug, !store.get('gbmini:' + S.slug, false)); pintarBarra(); });
@@ -757,11 +785,11 @@ function pintarBarra() {
   const T = totales(), cb = $('#cartbar'); if (!cb) return;
   cb.hidden = T.n === 0; const app = $('#app'), gami = !!T.n && gamiOn(); if (app) app.classList.toggle('gb-on', gami);
   if (!T.n) return;
-  const h = pista(), mc = minimo();
+  const h = pista(), me = minimoDe(T);
   cb.setAttribute('data-act', 'st-ir'); cb.dataset.v = 'cart';
   if (gami) return pintarGami(cb, T);
   cb.className = '';
-  cb.innerHTML = `<div class="cb-main"><div class="cb-t">${T.n} u. · ${fmt(T.total)}</div><div class="cb-h">${h ? `Sumá ${h.falta} u. más${grupoModo() === 'producto' ? '' : ' ' + esc(h.de)} y ahorrá ${fmt(h.ahorro)}` : (mc && T.total < mc ? `Faltan ${fmt(mc - T.total)} para el mínimo` : 'Listo para finalizar')}</div></div><div class="cb-go">Ver carrito →</div>`;
+  cb.innerHTML = `<div class="cb-main"><div class="cb-t">${T.n} u. · ${fmt(T.total)}</div><div class="cb-h">${h ? `Sumá ${h.falta} u. más${grupoModo() === 'producto' ? '' : ' ' + esc(h.de)} y ahorrá ${fmt(h.ahorro)}` : (me && !me.ok ? `Faltan ${me.falta} para el mínimo` : 'Listo para finalizar')}</div></div><div class="cb-go">Ver carrito →</div>`;
 }
 function pintarFlybar() {
   const fb = $('#flybar'); if (!fb) return;
@@ -774,6 +802,8 @@ on('fly-sel', d => {
   pintarGrid(); pintarFlybar();
 });
 on('fly-crear', () => crearFlyer(S.fly));
+// v2.39: después de un pedido mayorista, el flyer marca blanca con lo que compró (hasta 4 productos)
+on('fly-pedido', () => { const u = S.ultimo; if (u && u.fly && u.fly.length) crearFlyer(u.fly); });
 on('fly-uno', d => { S.det = null; pintarDet(); crearFlyer([d.id]); });
 on('fly-limpiar', () => { S.fly = []; pintarGrid(); pintarFlybar(); });
 const pctTxt = v => String(Math.round(+v * 100) / 100).replace('.', ',');
@@ -792,15 +822,15 @@ function barrasDesc(T) {
   return h;
 }
 function bloquesProgreso(T) {
-  let h = barrasDesc(T); const th = pista(), mc = minimo();
+  let h = barrasDesc(T); const th = pista(), me = minimoDe(T);
   if (th) { const base = { 3: 0, 6: 3, 12: 6 }[th.nx], pct = Math.min(100, Math.round((th.q - base) / (th.nx - base) * 100)); h += `<div class="prog"><div class="prog-t">Sumá <span>${th.falta} u. más</span> ${esc(th.de)} y ahorrá <span>${fmt(th.ahorro)}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`; }
-  if (mc) { const ok = T.total >= mc; h += `<div class="prog ${ok ? '' : 'warn'}"><div class="prog-t">${ok ? '✓ Superaste el mínimo de compra (' + fmt(mc) + ')' : 'Compra mínima ' + fmt(mc) + ' · te faltan <span>' + fmt(mc - T.total) + '</span>'}</div><div class="bar"><i style="width:${Math.min(100, Math.round(T.total / mc * 100))}%"></i></div></div>`; }
+  if (me) h += `<div class="prog prog-min ${me.ok ? 'ok' : 'warn'}"><div class="prog-t">${me.ok ? '✓ Superaste la compra mínima (' + me.req + ')' : 'Compra mínima ' + me.req + ' · te faltan <span>' + me.falta + '</span>'}</div><div class="bar"><i style="width:${me.pct}%"></i></div></div>`;
   return h;
 }
 function pantallaCarrito() {
   const L = lineas();
   if (!L.length) { const U = S.previa ? [] : ultDisp(); return `<div class="page"><button class="back" data-act="st-ir" data-v="cat">← Seguir comprando</button><div class="empty"><div class="ico">🛒</div><p>Todavía no agregaste productos.</p>${U.length ? `<button type="button" class="btn btn-s btn-sm" style="margin-top:12px" data-act="st-repetir">🔁 Repetir mi último pedido (${U.length} ${U.length === 1 ? 'producto' : 'productos'})</button>` : ''}</div></div>`; }
-  const T = totales(), mc = minimo(), bloq = mc && T.total < mc, pau = pausado(), visto = {};
+  const T = totales(), me = minimoDe(T), bloq = me && !me.ok, pau = pausado(), visto = {};
   // barra de escala una vez por grupo (producto, categoría o carrito) y ganancia una vez por producto
   const extra = l => { const k = grupoDe(l.p), bar = visto[k] ? '' : escalaHtml(l.p, true); visto[k] = 1; if (visto['g' + l.p.id]) return bar; visto['g' + l.p.id] = 1; return bar + ganQty(l.p); };
   const ult = new Map(); L.forEach((l, k) => ult.set(l.p.id, k));
@@ -809,10 +839,10 @@ function pantallaCarrito() {
     return x.d > 0 ? `<div class="cpromo"><span>🎁 ${esc(promoTxt(l.p.promo))}${x.falta ? `<small>Sumá ${x.falta} más${masTalles} y ahorrás todavía más</small>` : ''}</span><b>−${fmt(x.d)}</b></div>`
       : x.falta ? `<div class="cpromo off"><span>🎁 Sumá ${x.falta} más${masTalles}: ${esc(promoTxt(l.p.promo))}</span></div>` : ''; };
   return `<div class="page"><button class="back" data-act="st-ir" data-v="cat">← Seguir comprando</button><div class="view-title">🛒 Mi carrito</div>${bloquesProgreso(T)}
-    ${L.map((l, k) => `${extra(l)}<div class="citem"><div class="citem-em">${esc(l.p.emoji)}</div><div class="citem-inf"><div class="citem-nm">${esc(l.p.nombre)}${l.vr ? ' · ' + esc(l.vr) : ''}</div><div class="citem-pr">${fmt(l.pu)} c/u · <b>${fmt(l.sub)}</b></div></div><div class="citem-ctrl"><button class="qbtn" data-act="st-lq" data-i="${l.i}" data-d="-1" aria-label="Quitar uno">−</button><span class="qnum">${l.qty}</span><button class="qbtn" data-act="st-lq" data-i="${l.i}" data-d="1" aria-label="Agregar uno">+</button><button type="button" class="cdel" data-act="st-lx" data-i="${l.i}" aria-label="Sacar ${esc(l.p.nombre)} del pedido" title="Sacar del pedido">🗑</button></div></div>${prRow(l, k)}`).join('')}
+    ${L.map((l, k) => `${extra(l)}<div class="citem">${l.p.imagen_url ? `<img class="citem-img" src="${esc(l.p.imagen_url)}" alt="" loading="lazy" decoding="async">` : `<div class="citem-em">${esc(l.p.emoji || '📦')}</div>`}<div class="citem-inf"><div class="citem-nm">${esc(l.p.nombre)}${l.vr ? ' · ' + esc(l.vr) : ''}</div><div class="citem-pr">${fmt(l.pu)} c/u · <b>${fmt(l.sub)}</b></div></div><div class="citem-ctrl"><button class="qbtn" data-act="st-lq" data-i="${l.i}" data-d="-1" aria-label="Quitar uno">−</button><span class="qnum">${l.qty}</span><button class="qbtn" data-act="st-lq" data-i="${l.i}" data-d="1" aria-label="Agregar uno">+</button><button type="button" class="cdel" data-act="st-lx" data-i="${l.i}" aria-label="Sacar ${esc(l.p.nombre)} del pedido" title="Sacar del pedido">🗑</button></div></div>${prRow(l, k)}`).join('')}
     <button type="button" class="c-mas" data-act="st-ir" data-v="cat">＋ Agregar más productos</button>
     <div class="card"><div class="srow"><span>Unidades</span><span class="v">${T.n}</span></div>${T.ahorro > 0 ? `<div class="srow"><span>Ahorro por volumen</span><span class="v save">-${fmt(T.ahorro)}</span></div>` : ''}${T.promo > 0 ? `<div class="srow"><span>🎁 Promos</span><span class="v save">-${fmt(T.promo)}</span></div>` : ''}${descRows(T)}<div class="srow tot"><span>Total productos</span><span class="v">${fmt(T.final)}</span></div>${envios().length ? '<div class="hint" style="margin-top:6px">El envío lo elegís en el próximo paso.</div>' : ''}</div>${ganCarrito()}
-    <button class="btn btn-p" ${bloq || pau ? 'disabled' : ''} data-act="st-ir" data-v="co">${pau ? '🔒 Pedidos cerrados por ahora' : bloq ? 'Faltan ' + fmt(mc - T.total) + ' para el mínimo' : 'Continuar →'}</button></div>`;
+    <button class="btn btn-p" ${bloq || pau ? 'disabled' : ''} data-act="st-ir" data-v="co">${pau ? '🔒 Pedidos cerrados por ahora' : bloq ? 'Faltan ' + me.falta + ' para el mínimo' : 'Continuar →'}</button></div>`;
 }
 // "¿Tenés un cupón?" (v2.26): se valida al tocar Aplicar y de nuevo al confirmar el pedido
 function cuponMsg(T) {
@@ -846,7 +876,7 @@ function pantallaCheckout() {
       <div class="fg"><label class="flabel" for="co-nom">Nombre completo</label><input class="fi" id="co-nom" name="nombre" data-input="st-contacto" maxlength="80" required></div>
       <div class="fg"><label class="flabel" for="co-wsp">Tu WhatsApp</label><input class="fi" id="co-wsp" name="whatsapp" type="tel" inputmode="tel" placeholder="11 2345-6789" data-input="st-contacto" required></div>
       ${camposExtra()}
-      ${envioUi()}
+      ${envioUi()}${direccionUi()}
       ${S.usd ? `<div class="fg"><label class="flabel">Cómo pagás en dólares</label>${mu.map(k => { const [i, n, d] = pagoUsdUi(k); return `<button type="button" class="opt ${S.payUsd === k ? 'on' : ''}" data-act="st-payusd" data-p="${k}"><span class="opt-ico">${i}</span><span class="opt-tx"><div class="opt-nm">${n}</div><div class="opt-ds">${d}</div></span><span class="radio"></span></button>`; }).join('')}
         <p class="hint usd-aviso">El total en dólares sale de la cotización que fijó la tienda (US$ 1 = ${fmtArs(usdCfg().cot)}). Las cotizaciones cambian: este precio vale para este pedido.</p></div>`
       : `<div class="fg"><label class="flabel">Medio de pago</label>${pagos().map(k => { const [i, n, d] = pagoUi(k); return `<button type="button" class="opt ${S.pay === k ? 'on' : ''}" data-act="st-pay" data-p="${k}"><span class="opt-ico">${i}</span><span class="opt-tx"><div class="opt-nm">${n}</div><div class="opt-ds">${d}</div></span><span class="radio"></span></button>`; }).join('')}</div>`}
@@ -856,10 +886,30 @@ function pantallaCheckout() {
 }
 const PROVINCIAS = ['Buenos Aires', 'CABA', 'Catamarca', 'Chaco', 'Chubut', 'Córdoba', 'Corrientes', 'Entre Ríos', 'Formosa', 'Jujuy', 'La Pampa', 'La Rioja', 'Mendoza', 'Misiones', 'Neuquén', 'Río Negro', 'Salta', 'San Juan', 'San Luis', 'Santa Cruz', 'Santa Fe', 'Santiago del Estero', 'Tierra del Fuego', 'Tucumán'];
 const pide = k => { const c = S.tienda.datos_checkout || { localidad: 'opcional' }; return c[k] || 'no'; };
+// v2.39 · 📍 Dirección por partes. Aparece sola cuando el cliente elige un envío (no con retiro) o si la tienda la pide
+// siempre: 'oblig' = hay que completarla · 'opc' = a coordinar, opcional · null = no se muestra.
+function dirModo() {
+  if (S.tienda.pedir_direccion_siempre) return 'oblig';
+  const e = envios().length ? envioSel() : null;
+  return !e || e.tipo === 'retiro' ? null : e.tipo === 'acordar' ? 'opc' : 'oblig';
+}
+function direccionUi() {
+  const m = dirModo(); if (!m) return '';
+  const ob = m === 'oblig', e = envioSel(), correo = !!(e && e.tipo === 'correo' && ob), op = ' <small class="muted">(opcional)</small>';
+  const nec = k => pide(k) === 'obligatorio' || (correo && (k === 'provincia' || k === 'cp'));   // el correo necesita provincia y CP
+  return `<fieldset class="co-dir" id="co-dirb"><legend>📍 Dirección de entrega${ob ? '' : op}</legend>
+    <div class="fg"><label class="flabel" for="co-calle">Calle y altura</label><input class="fi" id="co-calle" name="calle" maxlength="120" autocomplete="address-line1" placeholder="Ej: Av. Mitre 1234" ${ob ? 'required minlength="5"' : ''}></div>
+    <div class="row2"><div class="fg"><label class="flabel" for="co-piso">Piso / depto${op}</label><input class="fi" id="co-piso" name="piso" maxlength="40" autocomplete="address-line2" placeholder="Ej: 3° B"></div>
+      <div class="fg"><label class="flabel" for="co-loc">Localidad${ob ? '' : op}</label><input class="fi" id="co-loc" name="localidad" maxlength="80" autocomplete="address-level2" placeholder="Barrio / ciudad" ${ob ? 'required' : ''}></div></div>
+    <div class="row2"><div class="fg"><label class="flabel" for="co-prov">Provincia${nec('provincia') ? '' : op}</label><select class="fi" id="co-prov" name="provincia" autocomplete="address-level1" ${nec('provincia') ? 'required' : ''}><option value="">Elegí…</option>${PROVINCIAS.map(p => `<option>${p}</option>`).join('')}</select></div>
+      <div class="fg"><label class="flabel" for="co-cp">Cód. postal${nec('cp') ? '' : op}</label><input class="fi" id="co-cp" name="cp" maxlength="8" placeholder="Ej: 1846" autocomplete="postal-code" ${nec('cp') ? 'required' : ''}></div></div>
+    <div class="fg"><label class="flabel" for="co-ref">Referencias${op}</label><input class="fi" id="co-ref" name="referencias" maxlength="160" placeholder="Entre calles, timbre, horario para recibir"></div></fieldset>`;
+}
 function camposExtra() {
   const lab = (k, t) => `${t}${pide(k) === 'opcional' ? ' <small class="muted">(opcional)</small>' : ''}`, req = k => pide(k) === 'obligatorio' ? 'required' : '';
   let h = '';
   if (pide('dni') !== 'no') h += `<div class="fg"><label class="flabel" for="co-dni">${lab('dni', 'DNI / CUIT')}</label><input class="fi" id="co-dni" name="dni" inputmode="numeric" maxlength="14" placeholder="Solo números" ${req('dni')}></div>`;
+  if (dirModo()) return h;   // localidad, provincia y CP van dentro de la dirección
   if (pide('localidad') !== 'no') h += `<div class="fg"><label class="flabel" for="co-loc">${lab('localidad', 'Localidad')}</label><input class="fi" id="co-loc" name="localidad" maxlength="80" placeholder="Barrio / ciudad" ${req('localidad')}></div>`;
   if (pide('provincia') !== 'no' || pide('cp') !== 'no') {
     h += '<div class="row2">';
@@ -881,8 +931,7 @@ function envioUi() {
   if (!envioSel()) S.env = L.length === 1 ? L[0].id : null;
   const T = totales(), e = envioSel();
   return `<div class="fg"><span class="flabel" id="env-lbl">¿Cómo lo recibís?</span><div role="radiogroup" aria-labelledby="env-lbl">${L.map(x => { const c = costoEnvio(x, T.final); return `<button type="button" role="radio" aria-checked="${S.env === x.id}" class="opt ${S.env === x.id ? 'on' : ''}" data-act="st-env" data-e="${esc(x.id)}"><span class="opt-ico">${ENV_ICO[x.tipo] || '🚚'}</span><span class="opt-tx"><div class="opt-nm">${esc(x.nombre)}</div><div class="opt-ds">${(x.tipo === 'acordar' || x.tipo === 'correo') && !c && !(+S.tienda.envio_gratis_desde > 0 && totales().final >= +S.tienda.envio_gratis_desde) ? 'Costo a coordinar' : c ? fmt(c) : x.tipo === 'retiro' ? 'Sin cargo' : 'Gratis'}${x.detalle ? ' · ' + esc(x.detalle) : ''}</div></span><span class="radio"></span></button>`; }).join('')}</div></div>
-    ${e && e.tipo === 'acordar' ? `<div class="fg"><label class="flabel" for="co-dir">Dirección o zona <small class="muted">(opcional)</small></label><input class="fi" id="co-dir" name="direccion" maxlength="160" placeholder="Para coordinar la entrega (barrio, calle…)"></div>`
-      : e && e.tipo !== 'retiro' ? `<div class="fg"><label class="flabel" for="co-dir">Dirección de entrega</label><input class="fi" id="co-dir" name="direccion" maxlength="160" required minlength="5" placeholder="Calle, número, piso / referencia"></div>` : ''}`;
+`;
 }
 const descRows = T => `${T.dm > 0 ? `<div class="srow"><span>🎁 Descuento por monto</span><span class="v save">-${fmt(T.dm)}</span></div>` : ''}${T.dc > 0 ? `<div class="srow"><span>🎟️ Cupón ${esc(T.cupon.codigo)}</span><span class="v save">-${fmt(T.dc)}</span></div>` : ''}`;
 function resumenCo() {
@@ -893,9 +942,10 @@ function resumenCo() {
 const cp0 = i => { const p = prod(i.producto_id); return !!(p && Array.isArray(i.talles) && i.talles.length); };
 const ctTxt = i => { const L = []; (i.talles || []).forEach(x => { const q = prod(x.id), n = q ? q.nombre : 'Producto', o = L.find(y => y.n === n); const v = x.v + (+x.n > 1 ? ' x' + x.n : ''); o ? o.v.push(v) : L.push({ n, v: [v] }); }); return L.map(o => o.n + ' ' + o.v.join(', ')).join(' · '); };
 const totalTk = r => r.moneda === 'USD' && r.total_usd != null ? fmtUsd(r.total_usd) : fmt(r.total);
+export const dirTexto = c => !c.calle ? '' : [c.calle + (c.piso ? ', ' + c.piso : ''), c.localidad, c.provincia, c.cp ? 'CP ' + c.cp : ''].filter(Boolean).join(' · ') + (c.referencias ? ' · Ref.: ' + c.referencias : '');
 function ticket(r, cliente) {
-  const ubic = [cliente.localidad, cliente.provincia, cliente.cp ? 'CP ' + cliente.cp : ''].filter(Boolean).join(' · ');
-  let t = `*PEDIDO N° ${r.numero}* · ${r.tienda}\nCliente: ${cliente.nombre}${cliente.dni ? '\nDNI/CUIT: ' + cliente.dni : ''}\nWhatsApp: ${cliente.whatsapp}\n${ubic ? 'Ubicación: ' + ubic + '\n' : ''}${S.tienda.modalidad === 'minorista' ? '' : 'Modalidad: ' + (r.modo === 'mayorista' ? 'Mayorista' : 'Minorista') + '\n'}\nDetalle:\n`;
+  const ubic = [cliente.localidad, cliente.provincia, cliente.cp ? 'CP ' + cliente.cp : ''].filter(Boolean).join(' · '), dir = dirTexto(cliente);
+  let t = `*PEDIDO N° ${r.numero}* · ${r.tienda}\nCliente: ${cliente.nombre}${cliente.dni ? '\nDNI/CUIT: ' + cliente.dni : ''}\nWhatsApp: ${cliente.whatsapp}\n${dir ? '📍 Dirección: ' + dir + '\n' : ubic ? 'Ubicación: ' + ubic + '\n' : ''}${S.tienda.modalidad === 'minorista' ? '' : 'Modalidad: ' + (r.modo === 'mayorista' ? 'Mayorista' : 'Minorista') + '\n'}\nDetalle:\n`;
   r.items.forEach(i => { const u = unidadTxt(i.unidad, i.contenido); t += `• ${i.cantidad} × ${i.nombre}${i.variante ? ' (' + i.variante + ')' : i.talles && cp0(i) ? ' (' + ctTxt(i) + ')' : ''}${u ? ' [' + u + ']' : ''} · ${fmt(i.precio_unitario)} c/${u || 'u'} = ${fmt(+i.subtotal + (+i.descuento || 0))}\n`; const cp = prod(i.producto_id), ct = cp ? comboTxt(cp) : ''; if (ct) t += `   ↳ trae: ${ct.replace(/ · /g, ', ')}\n`; });
   promosDelPedido(r.items, i => i.nombre).forEach(x => { t += `🎁 ${promoTxt(x.promo) || 'Promo'} · ${x.nombre}: -${fmt(x.d)}\n`; });
   if (+r.descuento_monto > 0) t += `🎁 Descuento por monto: -${fmt(r.descuento_monto)}\n`;
@@ -927,7 +977,7 @@ function pantallaOk() {
     <div class="stack"><a class="btn btn-p" href="${esc(urlRegistro())}">Crear mi tienda gratis</a><button class="btn btn-s" data-act="st-ir" data-v="cat">Seguir mirando la demo</button></div></div>`;
   return `<div class="page"><div class="center"><div class="ok-ring">✅</div><h2 style="font-size:1.4rem">¡Pedido registrado!</h2><p class="muted" style="margin:6px 0 18px">N° <b>${esc(u.r.numero)}</b> · ${totalTk(u.r)}. Falta un paso: enviá el ticket por WhatsApp para que ${esc(S.tienda.nombre)} lo confirme.</p>${u.r.proxima_tanda ? '<p class="enc-note enc-co" id="ok-tanda">📦 Tu pedido entra en la próxima tanda.</p>' : ''}</div>
     <div class="stack">${u.mp ? `<a class="btn btn-p" id="mp-pagar" href="${esc(u.mp)}" rel="noopener">💳 Pagar ahora con Mercado Pago</a>` : ''}${u.mpError ? `<div class="err-box">${esc(u.mpError)} Podés coordinar el pago por WhatsApp.</div>` : ''}<a class="btn btn-wa" href="${esc(u.link)}" target="_blank" rel="noopener">📲 Enviar ticket por WhatsApp</a><pre class="ticket">${esc(u.tk)}</pre>
-    <button class="btn btn-s" data-act="st-copiar">Copiar ticket</button><button class="btn btn-s" data-act="st-ir" data-v="cat">Seguir comprando</button></div>
+    <button class="btn btn-s" data-act="st-copiar">Copiar ticket</button>${u.fly && u.fly.length ? `<button class="btn btn-s" data-act="fly-pedido">📸 Flyer para revender ${u.fly.length === 1 ? 'este producto' : 'estos productos'}</button>` : ''}<button class="btn btn-s" data-act="st-ir" data-v="cat">Seguir comprando</button></div>
     ${pagoUsdBox(u.r)}
     <p class="hint center" style="margin-top:12px">Si WhatsApp no se abrió solo, tu navegador bloqueó la ventana: usá el botón verde.</p></div>`;
 }
@@ -986,22 +1036,46 @@ on('st-lq', d => { const l = S.cart[+d.i]; if (!l) return; l.qty += +d.d; if (l.
 function refrescar() { const T = totales(); const f = $('#cart-fab'); if (f) f.innerHTML = fabHtml(T); const sn = $('#sr-n'); if (sn) sn.textContent = T.n || ''; pintarGrid(); pintarBarra(); pintarDet(); pintarVitrina(); }
 // en el carrusel solo se actualiza el "N u" (así no salta de lugar mientras la persona agrega)
 function pintarVitrina() { document.querySelectorAll('section.vt .vt-card').forEach(c => { const q = qtyDe(c.dataset.id), b = c.querySelector('.vt-q'); c.classList.toggle('in-cart', !!q); if (b) { b.hidden = !q; b.textContent = q + ' u'; } }); }
+// v2.39 · "Desde $X llevando 12 o más": el mejor precio por cantidad, sutil, debajo del precio por unidad (nunca "-0%")
+function desdeMay(p, t, qe) {
+  if (!t || t.unico || !S.tienda.escalas_activas || !(t[12] < t[1])) return '';
+  const hoy = qe >= 3 && unidad(p, qe) < t[1] ? `<div class="desde-hoy">✓ En tu pedido: ${fmt(unidad(p, qe))} c/u</div>` : '';
+  return `<div class="desde-may">Desde <b>${fmt(t[12])}</b> c/u llevando 12 o más</div>${hoy}`;
+}
+// v2.39 · descripción editorial: párrafos, viñetas, "Dato: valor" como ficha técnica y notas de perfume (Salida · Corazón · Fondo)
+const NOTAS = /^(notas?\s+de\s+)?(salida|corazón|corazon|fondo|top|heart|base)\b/i;
+export function descripcionHtml(txt) {
+  const L = String(txt || '').replace(/\r/g, '').split('\n').map(x => x.trim()).filter(Boolean); if (!L.length) return '';
+  const notas = [], specs = [], prosa = []; let lista = [];
+  const cerrar = () => { if (lista.length) { prosa.push(`<ul class="pd-ul">${lista.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`); lista = []; } };
+  L.forEach(l => {
+    const m = /^([^:]{2,28}):\s*(.+)$/.exec(l.replace(/^[•·\-*]\s*/, ''));
+    if (m && NOTAS.test(m[1].trim())) { cerrar(); notas.push([m[1].trim().replace(/^notas?\s+de\s+/i, ''), m[2]]); return; }
+    if (/^[•·\-*✓✔]\s*/.test(l)) { const x = l.replace(/^[•·\-*✓✔]\s*/, ''); const k = /^([^:]{2,28}):\s*(.+)$/.exec(x); if (k && !/[.!?]$/.test(k[1])) { cerrar(); specs.push([k[1], k[2]]); } else lista.push(x); return; }
+    if (m && l.length < 90 && !/[.!?]\s/.test(m[1])) { cerrar(); specs.push([m[1].trim(), m[2]]); return; }
+    cerrar(); prosa.push(`<p>${esc(l)}</p>`);
+  });
+  cerrar();
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  return `<div class="pdet-desc">${prosa.join('')}${notas.length ? `<div class="pd-notas">${notas.map(([k, v]) => `<div><small>${esc(cap(k))}</small><span>${esc(v)}</span></div>`).join('')}</div>` : ''}${specs.length ? `<dl class="pd-specs">${specs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}</div>`;
+}
 /* ---------- ficha de producto (foto grande, descripción, variantes y escalas) ---------- */
 function pintarDet() {
   const r = $('#pdet-root'); if (!r) return;
   const p = S.det && prod(S.det); if (!p) { r.innerHTML = ''; return; }
   const t = tramos(p), qty = qtyDe(p.id), qe = qtyEsc(p), vi = selVar(p), vars = p.variantes || [], matriz = vars.length > 1 && !p.agotado;
-  const precios = t && S.tienda.escalas_activas && !t.unico ? `${porUnidad(p)}<div class="ptiers" style="margin:10px 0">${[1, 3, 6, 12].map(n => `<div class="ptier"><div class="ptier-q">x${n}${n === 12 ? '+' : ''}</div><div class="ptier-p">${fmt(t[n])}</div>${n > 1 && t[1] ? `<div class="ptier-s">-${Math.round((1 - t[n] / t[1]) * 100)}%</div>` : ''}</div>`).join('')}</div>${escNota(p)}` : `<div class="retail-price" style="margin:8px 0">${fmt(t ? t[1] : p.precio_1)}</div>${porUnidad(p)}${t && t.unico ? '<div class="flat-note">precio mayorista único: el mismo para cualquier cantidad</div>' : ''}`;
+  // v2.39: el precio por unidad manda; la tabla x1 · x3 · x6 · x12 queda en la barra, el carrito y "Cómo comprar"
+  const precios = t && S.tienda.escalas_activas && !t.unico ? `<div class="pdet-precio"><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}${desdeMay(p, t, qe)}${escNota(p)}</div>` : `<div class="retail-price" style="margin:8px 0">${fmt(t ? t[1] : p.precio_1)}</div>${porUnidad(p)}${t && t.unico ? '<div class="flat-note">precio mayorista único: el mismo para cualquier cantidad</div>' : ''}`;
   r.innerHTML = `<div class="modal-bg" data-act="st-det-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(p.nombre)}">
     <div class="pdet-img${p.imagen_url ? ' con-img' : ' noimg'}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}>${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}">` : esc(p.emoji)}</div>
     <div class="view-title" style="margin-bottom:2px">${esc(p.nombre)}</div><div class="muted" style="font-size:.8rem">${esc([p.categoria, p.marca, p.sku ? 'Cód. ' + p.sku : ''].filter(Boolean).join(' · '))}</div>
-    ${p.descripcion ? `<div class="pdet-desc">${esc(p.descripcion)}</div>` : ''}
+    ${p.descripcion ? descripcionHtml(p.descripcion) : ''}
     ${precios}${p.precio_lista && (!t || t.unico || vista() === 'min') ? `<div class="was-l">Antes ${comboTxt(p) ? '(comprando cada uno por separado)' : ''} <s>${fmt(p.precio_lista)}</s></div>` : ''}${ofertaNota(p)}${promoBox(p)}${p.a_pedido ? `<div class="enc-note">📦 Por encargo: llega en ${+p.demora_dias} días desde que confirmás el pedido.</div>` : ''}
     ${matriz ? `<div class="flabel" style="margin-top:10px">Elegí cuántas de cada una${tramos(p) && !tramos(p).unico ? ' <small class="muted">(todas suman para el precio por cantidad)</small>' : ''}</div><div class="mx" id="mx">${vars.map((v, i) => { const n = qtyVar(p.id, v); if (varAgot(p, v) && !n) return `<div class="mx-row agot"><span class="mx-n">${esc(v)}</span><span class="mx-sin">Sin stock</span></div>`; return `<div class="mx-row${n ? ' on' : ''}"><span class="mx-n">${esc(v)}</span><button class="qbtn" data-act="st-vq" data-id="${p.id}" data-i="${i}" data-d="-1" aria-label="Quitar uno de ${esc(v)}" ${n ? '' : 'disabled'}>−</button><input class="fi mx-q" inputmode="numeric" data-change="st-vset" data-id="${p.id}" data-i="${i}" value="${n}" aria-label="Cantidad de ${esc(v)}"><button class="qbtn" data-act="st-vq" data-id="${p.id}" data-i="${i}" data-d="1" aria-label="Agregar uno de ${esc(v)}">+</button></div>`; }).join('')}</div><div class="mx-tot">${qty ? `<b>${qty} u.</b> en total · ${fmt(unidad(p, qe))} c/u · <b>${fmt(unidad(p, qe) * qty)}</b>` : 'Todavía no sumaste ninguna.'}</div>`
       : vars.length ? `<div class="flabel" style="margin-top:10px">Elegí una opción</div><div class="vars">${chipsVar(p, vi)}</div>` : ''}${guiaHtml(p)}${pideTalles(p) && !p.agotado ? ctHtml(p) : ''}
     ${escalaHtml(p)}${ganQty(p) || ganHtml(p)}
     ${p.agotado ? '<button class="btn btn-s" disabled>Sin stock</button>' : matriz ? '' : pideTalles(p) ? ctBtn(p, qty) : `<div style="display:flex;gap:8px;align-items:center">${qty ? `<button class="qbtn" data-act="st-dec" data-id="${p.id}" aria-label="Quitar uno">−</button><span class="qnum">${qty}</span>` : ''}<button class="btn btn-p" style="flex:1" data-act="st-add" data-id="${p.id}">${qty ? '+ Agregar otro' : '+ Agregar al carrito'}</button></div>`}
-    ${flyOn() ? `<button class="btn btn-s" style="margin-top:8px" data-act="fly-uno" data-id="${p.id}">📸 Crear Flyer para Vender</button>` : ''}
+    ${flyOn() ? `<button class="linkb pdet-fly" data-act="fly-uno" data-id="${p.id}">📸 Flyer para revender</button>` : ''}
     ${qty ? `<button class="btn btn-s" style="margin-top:8px" data-act="st-ir" data-v="cart">Ver carrito (${totales().n} u.)</button>` : ''}
     <button class="btn btn-s" style="margin-top:8px" data-act="st-det-cerrar">Seguir mirando</button></div></div>`;
 }
@@ -1034,12 +1108,13 @@ on('st-vset', (d, el) => setVar(d.id, d.i, String(el.value).replace(/\D/g, '')))
 on('st-det-cerrar', () => { S.det = null; pintarDet(); });
 on('st-det-bg', (d, b, e) => { if (e.target === b) { S.det = null; pintarDet(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.det) { S.det = null; pintarDet(); } });
-const CAMPOS = ['nombre', 'whatsapp', 'localidad', 'direccion', 'dni', 'provincia', 'cp', 'nota'];
-function repintarCo() { const v = CAMPOS.map(n => { const e = document.querySelector(`#co-form [name=${n}]`); return e ? e.value : ''; }); pintar(); CAMPOS.forEach((n, i) => { const e = document.querySelector(`#co-form [name=${n}]`); if (e && v[i]) e.value = v[i]; }); }
+const CAMPOS = ['nombre', 'whatsapp', 'localidad', 'direccion', 'dni', 'provincia', 'cp', 'nota', 'calle', 'piso', 'referencias'];
+// Lo escrito se recuerda aunque el campo se oculte (v2.39: elegir retiro esconde la dirección y volver a envío la trae)
+function repintarCo() { const v = S.coMemo || (S.coMemo = {}); CAMPOS.forEach(n => { const e = document.querySelector(`#co-form [name=${n}]`); if (e) v[n] = e.value; }); pintar(); CAMPOS.forEach(n => { const e = document.querySelector(`#co-form [name=${n}]`); if (e && v[n]) e.value = v[n]; }); }
 on('st-pay', d => { S.pay = d.p; repintarCo(); });
 on('st-payusd', d => { S.payUsd = d.p; repintarCo(); });
 on('st-mon', d => { S.usd = d.m === 'usd'; store.set('usd:' + S.slug, S.usd); pintar(); toast(S.usd ? '💵 Precios en dólares' : 'Precios en pesos'); });
-on('st-env', d => { S.env = d.e; repintarCo(); const e = $('#co-dir'); if (e && e.required && !e.value) e.focus(); });
+on('st-env', d => { S.env = d.e; repintarCo(); });
 
 on('may-abrir', async () => { if (S.demo) { try { const lista = await api.listaMayoristaDemo(S.slug); S.may = new Map(lista.map(r => [r.producto_id, r])); pintar(); toast('💼 Lista mayorista activada'); } catch (e) { toast(e.message); } return; }
   if (S.tienda.requiere_codigo) { S.pedirCodigo = true; pintar(); const i = document.querySelector('#gremio-box input'); if (i) i.focus(); } else await activarMay(null); });
@@ -1062,10 +1137,10 @@ on('st-pedir', async (d, f) => {
   if (S.enviando) return;
   const val = n => f[n] ? String(f[n].value || '').trim() : '';
   const cliente = { nombre: val('nombre'), whatsapp: val('whatsapp'), localidad: val('localidad') };
-  ['dni', 'provincia', 'cp', 'nota'].forEach(k => { if (val(k)) cliente[k] = val(k); });
+  ['dni', 'provincia', 'cp', 'nota', 'calle', 'piso', 'referencias'].forEach(k => { if (val(k)) cliente[k] = val(k); });   // v2.39: dirección por partes
   if (envios().length) {
     if (!envioSel()) { $('#co-err').innerHTML = '<div class="err-box">Elegí cómo querés recibir el pedido.</div>'; window.scrollTo(0, 0); return; }
-    cliente.envio = S.env; if (f.direccion) cliente.direccion = f.direccion.value.trim();
+    cliente.envio = S.env;
   }
   const items = S.cart.map(l => l.ct ? { producto_id: l.id, variante: '', cantidad: l.qty, talles: l.ct } : { producto_id: l.id, variante: l.vr, cantidad: l.qty });
   if (S.cupon && S.cupon.ok) cliente.cupon = S.cupon.codigo;
@@ -1077,7 +1152,8 @@ on('st-pedir', async (d, f) => {
       : await api.crearPedido(S.slug, cliente, items, vista() === 'may' ? 'mayorista' : 'minorista', S.codigo, S.pay, S.ref);
     const tk = ticket(r, cliente), link = waLink(normWsp(r.whatsapp), tk);
     if (!S.previa) { const u = { at: Date.now(), items: S.cart.map(l => JSON.parse(JSON.stringify(l))) }; store.set('ult:' + S.slug, u); S.ult = u; }
-    S.ultimo = { r, tk, link }; S.cart = []; S.cupon = null; S.cuponPend = ''; S.cupAuto = false; guardarCarrito(); evento('Purchase', r.moneda === 'USD' ? { value: r.total_usd, currency: 'USD', transaction_id: r.numero || r.id } : { value: r.total, currency: 'ARS', transaction_id: r.numero || r.id });
+    S.coMemo = {};
+    S.ultimo = { r, tk, link, fly: flyOn() ? [...new Set(S.cart.map(l => l.id))].filter(id => prod(id)).slice(0, 4) : [] }; S.cart = []; S.cupon = null; S.cuponPend = ''; S.cupAuto = false; guardarCarrito(); evento('Purchase', r.moneda === 'USD' ? { value: r.total_usd, currency: 'USD', transaction_id: r.numero || r.id } : { value: r.total, currency: 'ARS', transaction_id: r.numero || r.id });
     if (!S.usd && S.pay === 'link' && S.tienda.mp_activo) {   // link de pago de Mercado Pago (el monto lo calcula el servidor)
       try { S.ultimo.mp = (await api.mpPreferencia(S.slug, r.id)).init_point; } catch (e) { S.ultimo.mpError = e.message; }
     }

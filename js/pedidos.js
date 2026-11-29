@@ -97,7 +97,7 @@ export function modalPedido(m) {
   return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Pedido ${o.numero}"><div class="view-title">Pedido #${o.numero} ${badgeEtapa(o)} ${badgeCobro(o)}${o.proxima_tanda ? ' <span class="tag warn">Próxima tanda</span>' : ''}</div>${semHtml(o) ? `<p style="margin:-4px 0 6px">${semHtml(o)}</p>` : ''}<div id="mm"></div>
   <ol class="ped-pasos${canc ? ' canc' : ''}">${pasos}</ol>
   <p><b>${esc(o.cliente_nombre)}</b> · <span class="muted">+${esc(o.cliente_whatsapp)}${o.cliente_dni ? ' · DNI/CUIT ' + esc(o.cliente_dni) : ''}</span><br><span class="muted">${esc(o.modalidad_precio)} · pago: ${esc(o.medio_pago)} · ${hora(o.created_at)}</span>
-  ${o.envio_nombre ? `<br>🚚 ${esc(o.envio_nombre)}${o.direccion ? ' · ' + esc(o.direccion) : ''}` : ''}${ubic(o) ? `<br>📍 ${esc(ubic(o))}` : ''}
+  ${o.envio_nombre ? `<br>🚚 ${esc(o.envio_nombre)}${o.direccion ? ' · ' + esc(o.direccion) : ''}` : o.direccion ? `<br>🏠 ${esc(o.direccion)}` : ''}${ubic(o) ? `<br>📍 ${esc(ubic(o))}` : ''}${o.entrega_referencias ? `<br>🔎 ${esc(o.entrega_referencias)}` : ''}
   ${o.nota_cliente ? `<br>💬 <i>${esc(o.nota_cliente)}</i>` : ''}
   ${rv ? `<br><span class="tag">Vendió: ${esc(rv.nombre)} · comisión ${fmt(o.comision_ars)}</span>` : ''}</p>
   <div class="card" style="margin-top:8px">${it.map(i => `<div class="srow"><span>${i.cantidad} × ${esc(i.nombre_snapshot)}${i.variante ? ' (' + esc(i.variante) + ')' : ''}${i.recibido_at ? ' <span class="tag ok">llegó</span>' : ''}</span><span class="v">${fmt(bruto(i))}</span></div>`).join('')}
@@ -129,7 +129,7 @@ function remito(o, it) {
   return `<div class="catp remito" style="--pc:${esc(t.color)}"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><h1>${esc(t.nombre)}</h1><div>WhatsApp +${esc(t.whatsapp)}</div></div>
   <div style="text-align:right"><b style="font-size:16px">REMITO · Pedido #${o.numero}</b><div>${hora(o.created_at)}</div><div>${ETAPA[etapaDe(o)][1]} · ${o.estado === 'cobrado' ? 'Cobrado' : o.estado === 'pendiente' ? 'Pendiente de cobro' : 'Cancelado'}</div></div></div>
   <h2>Cliente</h2><div><b>${esc(o.cliente_nombre)}</b> · +${esc(o.cliente_whatsapp)}${o.cliente_dni ? ' · DNI/CUIT ' + esc(o.cliente_dni) : ''}${ubic(o) ? ' · ' + esc(ubic(o)) : ''}</div>${o.nota_cliente ? `<div>Aclaraciones: ${esc(o.nota_cliente)}</div>` : ''}
-  ${o.envio_nombre ? `<div>Entrega: ${esc(o.envio_nombre)}${o.direccion ? ' · ' + esc(o.direccion) : ''}${o.seguimiento ? ' · Seguimiento: ' + esc(o.seguimiento) : ''}</div>` : ''}
+  ${o.envio_nombre ? `<div>Entrega: ${esc(o.envio_nombre)}${o.direccion ? ' · ' + esc(o.direccion) : ''}${o.seguimiento ? ' · Seguimiento: ' + esc(o.seguimiento) : ''}</div>` : o.direccion ? `<div>Dirección: ${esc(o.direccion)}</div>` : ''}${o.entrega_referencias ? `<div>Referencias: ${esc(o.entrega_referencias)}</div>` : ''}
   <h2>Detalle</h2><table><thead><tr><th>Cant.</th><th>Producto</th><th class="r">Unitario</th><th class="r">Subtotal</th></tr></thead><tbody>
   ${it.map(i => `<tr><td>${i.cantidad}</td><td>${esc(i.nombre_snapshot)}${i.variante ? ' (' + esc(i.variante) + ')' : ''}</td><td class="r">${fmt(i.precio_unitario)}</td><td class="r">${fmt(bruto(i))}</td></tr>`).join('')}
   ${promoFilas(it, (a, b) => `<tr><td></td><td>${a}</td><td></td><td class="r">${b}</td></tr>`)}${descFilas(o, (a, b) => `<tr><td></td><td>${a}</td><td></td><td class="r">${b}</td></tr>`)}

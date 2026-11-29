@@ -6,7 +6,8 @@ import { $, esc, on, toast, slugify, soloDigitos, normWsp, store } from './util.
 import { asisSwitch } from './asistente.js';
 import { cuposHtml, cargarCupos } from './fundadores.js';
 // si probó la demo de la portada, el alta arranca con la forma de vender que eligió ahí
-const modoDemo = () => { const d = store.get('demo:prods', null), m = d && d.modo; return m === 'menor' ? 'minorista' : m === 'mayor' ? 'mayorista' : 'hibrido'; };
+// v2.39: las tiendas nuevas arrancan vendiendo al público (los precios por mayor se prenden en Ajustes con un toque)
+const modoDemo = () => { const d = store.get('demo:prods', null), m = d && d.modo; return m === 'mayor' ? 'mayorista' : m === 'dos' ? 'hibrido' : 'minorista'; };
 
 import { RUBROS, queAdapta } from './rubro.js';
 // v2.33: con dominio propio configurado, el enlace se ve como subdominio (bazar-luna.eskalapp.com), no como /t/…
@@ -60,7 +61,7 @@ export function pantallaNuevaTienda(app) {
     <div class="fg"><label class="flabel" for="s">Tu enlace</label><input class="fi" id="s" name="slug" maxlength="30" minlength="3" required><div class="hint" id="sl">${dominioTienda() ? `<span id="slv">tu-negocio</span>.${esc(dominioTienda())}` : '/t/<span id="slv">tu-negocio</span>'}</div></div>
     <div class="fg"><label class="flabel" for="w">WhatsApp donde recibís pedidos</label><input class="fi" id="w" name="whatsapp" type="tel" inputmode="tel" placeholder="11 2345-6789" required></div>
     <div class="fg"><label class="flabel" for="r">Rubro (cargamos 4 productos de ejemplo)</label><select class="fi" id="r" name="rubro" data-change="a-rubro">${Object.entries(RUBROS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><div class="hint rub-que" id="r-que">${esc(queAdapta(Object.keys(RUBROS)[0]))}</div></div>
-    <div class="fg"><label class="flabel" for="mo">¿Cómo vendés?</label><select class="fi" id="mo" name="modalidad">${[['hibrido', 'Híbrido (minorista + mayorista)'], ['mayorista', 'Solo mayorista'], ['minorista', 'Solo minorista']].map(([v, t]) => `<option value="${v}" ${v === modoDemo() ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div class="fg"><label class="flabel" for="mo">¿Cómo vendés?</label><select class="fi" id="mo" name="modalidad">${[['minorista', 'Al público (un precio por unidad)'], ['mayorista', 'Por mayor (más barato llevando 3, 6 o 12)'], ['hibrido', 'Las dos: público + lista para revendedores']].map(([v, t]) => `<option value="${v}" ${v === modoDemo() ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <fieldset class="fg modo-st"><legend class="flabel">¿Cómo trabajás con la mercadería?</legend>
       <label><input type="radio" name="modo_stock" value="stock" checked><span><b>Tengo stock</b><small>Vendo lo que tengo en el depósito.</small></span></label>
       <label><input type="radio" name="modo_stock" value="encargo"><span><b>Por encargo</b><small>Junto los pedidos y después le compro al proveedor.</small></span></label>

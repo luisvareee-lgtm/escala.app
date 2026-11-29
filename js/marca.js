@@ -97,7 +97,7 @@ export const PLANES = PLANES_BASE.map(p => {
 export const REFERENCIA = fusionar(REFERENCIA_BASE, _ref);
 
 // Subdominios que nunca son tiendas.
-export const RESERVADOS = ['admin', 'api', 'app', 'www', 'demo', 'login', 'registro', 'soporte', 'panel', 'escala', 'static', 'assets', 'mail', 'ayuda', 'blog'];
+export const RESERVADOS = ['admin', 'api', 'app', 'www', 'demo', 'login', 'registro', 'soporte', 'panel', 'escala', 'eskala', 'eskalapp', 'static', 'assets', 'mail', 'webmail', 'smtp', 'ftp', 'cdn', 'ayuda', 'blog', 'status', 't'];   // = slug_reservado() en la base (v2.39)
 // Enlace público de una tienda (con subdominio si está configurado). extra: '?r=token', etc.
 export const urlTiendaDe = (slug, extra = '') => MARCA.DOMINIO ? `https://${slug}.${MARCA.DOMINIO}/${extra}` : `${location.origin}/t/${slug}${extra}`;
 // Si la página se abrió desde  slug.tu-dominio, devuelve el slug.

@@ -11,14 +11,14 @@ import { previaSync } from './vista_previa.js';
 
 const TIPOS = [['retiro', '🏪 Retiro en el local'], ['envio', '🚚 Envío a domicilio'], ['moto', '🛵 Moto / cadete'], ['correo', '📮 Correo / transporte'], ['acordar', '💬 A coordinar']];
 const DATOS = [['dni', 'DNI / CUIT'], ['localidad', 'Localidad'], ['provincia', 'Provincia'], ['cp', 'Código postal'], ['nota', 'Aclaraciones del cliente']];
-const E = { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, msg: '', err: '' };
+const E = { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, alias: null, pds: null, msg: '', err: '' };
 const D = { d: null, disp: 'cel', msg: '', err: '', subiendo: null, vtq: {}, subRb: null, color: null, tema: null };
-export const resetDis = () => { Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, msg: '', err: '' }); Object.assign(D, { d: null, disp: 'cel', msg: '', err: '', subiendo: null, vtq: {}, subRb: null, color: null, tema: null }); };
+export const resetDis = () => { Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, alias: null, pds: null, msg: '', err: '' }); Object.assign(D, { d: null, disp: 'cel', msg: '', err: '', subiendo: null, vtq: {}, subRb: null, color: null, tema: null }); };
 const clon = x => JSON.parse(JSON.stringify(x));
 const lista = () => (E.lista = E.lista || clon(Array.isArray(P.t.envios) ? P.t.envios : []));
 const datos = () => (E.datos = E.datos || Object.assign({}, P.t.datos_checkout || { localidad: 'opcional' }));
 // medios de pago (solo si la base ya tiene la columna; si no, la sección no aparece y la tienda ofrece los tres)
-const PAGOS = [['transferencia', '🏦', 'Transferencia bancaria', 'El ticket muestra tu alias / CBU (se carga en Ajustes).'], ['efectivo', '💵', 'Efectivo / contra entrega', 'Lo coordinan por WhatsApp.'], ['link', '💳', 'Link de pago / Mercado Pago', 'Si conectaste Mercado Pago, el cliente paga online al confirmar; si no, le mandás el link por WhatsApp.']];
+const PAGOS = [['transferencia', '🏦', 'Transferencia bancaria', 'El ticket muestra tu alias / CBU (lo cargás acá abajo).'], ['efectivo', '💵', 'Efectivo / contra entrega', 'Lo coordinan por WhatsApp.'], ['link', '💳', 'Link de pago / Mercado Pago', 'Si conectaste Mercado Pago, el cliente paga online al confirmar; si no, le mandás el link por WhatsApp.']];
 const hayPagos = () => Array.isArray(P.t.pagos_activos);
 const pagos = () => (E.pagos = E.pagos || PAGOS.map(p => p[0]).filter(k => !hayPagos() || !P.t.pagos_activos.length || P.t.pagos_activos.includes(k)));
 const nuevaVitrina = v => { const x = Object.assign({ activo: true, titulo: '', modo: 'auto', ids: [], categoria: '', pos: 'arriba' }, v || {}); if (!Array.isArray(x.ids)) x.ids = []; return x; };
@@ -61,11 +61,12 @@ function usdHtml() {
   const u = usdB(), cot = u.cot > 0 ? u.cot : Number(P.t.cotizacion_usd) || 0, c = usdCampos();
   const medios = (c.usd_cuenta ? 1 : 0) + (c.usdt_wallet ? 1 : 0) + (c.usd_efectivo ? 1 : 0);
   const ej = 24900, MODOS = [['no', 'Solo pesos'], ['boton', 'Pesos y dólares'], ['solo', 'Solo dólares']];
-  return tit + `<p class="hint" style="margin-bottom:8px">En el panel todo sigue en pesos. La tienda muestra cada precio dividido por <b>tu cotización</b>. Mercado Pago cobra solo en pesos, así que en dólares se paga por transferencia a una cuenta en dólares, en USDT o en efectivo.</p>
+  return tit + `<p class="hint" style="margin-bottom:8px">En el panel todo sigue en pesos. La tienda muestra cada precio dividido por la cotización del dólar. Mercado Pago cobra solo en pesos, así que en dólares se paga por transferencia a una cuenta en dólares, en USDT o en efectivo.</p>
   <div class="seg" role="group" aria-label="Moneda de la tienda">${MODOS.map(([k, n]) => `<button type="button" class="${u.modo === k ? 'on' : ''}" data-act="us-modo" data-k="${k}" aria-pressed="${u.modo === k}">${n}</button>`).join('')}</div>
   <p class="hint" style="margin:6px 0 10px">${u.modo === 'boton' ? 'Tu cliente ve los precios en pesos y con un botón ($ / US$) los pasa a dólares.' : u.modo === 'solo' ? 'Tu cliente ve y paga todo en dólares.' : 'La tienda vende en pesos, como siempre.'}</p>
-  ${u.modo === 'no' ? '' : `<div class="fg"><label class="flabel" for="us-cot">Tu cotización: cuántos pesos vale US$ 1</label><input class="fi" id="us-cot" type="number" min="1" step="0.01" inputmode="decimal" value="${u.cot > 0 ? u.cot : ''}" placeholder="${Number(P.t.cotizacion_usd) || ''}" data-input="us-set" data-k="cot">
-    <p class="hint">Usá la que elijas: oficial, MEP, blue o cripto. Las cotizaciones cambian todos los días: actualizala cuando cambie (cada pedido guarda la que tenía). ${u.cot > 0 ? '' : `Vacía, se usa la de tus precios (${fmt(P.t.cotizacion_usd)}). `}${cot > 0 ? `Ejemplo: un producto de ${fmt(ej)} se ve a <b>US$ ${(ej / cot).toFixed(2).replace('.', ',')}</b>.` : ''}</p></div>
+  ${u.modo === 'no' ? '' : `<p class="hint us-cot-h">Se usa la cotización del dólar de Ajustes (${fmt(P.t.cotizacion_usd)})${u.cot > 0 ? `, salvo la tuya de abajo (${fmt(u.cot)})` : ''}. ${cot > 0 ? `Ejemplo: un producto de ${fmt(ej)} se ve a <b>US$ ${(ej / cot).toFixed(2).replace('.', ',')}</b>.` : ''}</p>
+  <details class="aj-avz us-cot-av"${u.cot > 0 ? ' open' : ''}><summary>Otra cotización para el público (opcional)</summary><div class="fg"><label class="flabel" for="us-cot">Cuántos pesos vale US$ 1 para tus clientes</label><input class="fi" id="us-cot" type="number" min="1" step="0.01" inputmode="decimal" value="${u.cot > 0 ? u.cot : ''}" placeholder="${Number(P.t.cotizacion_usd) || ''}" data-input="us-set" data-k="cot">
+    <p class="hint">Solo si a tus clientes les cobrás a otro valor (MEP, blue o cripto). Vacía, se usa la de Ajustes. Cada pedido guarda la que tenía.</p></div></details>
   <div class="fg"><label class="flabel" for="us-cta">🏦 Cuenta en dólares (para transferencias)</label><textarea class="fi" id="us-cta" rows="2" maxlength="300" data-input="us-set" data-k="cuenta" placeholder="Banco, caja de ahorro en dólares, CBU o alias y titular">${esc(u.cuenta || '')}</textarea><p class="hint">Vacío = no aceptás transferencias en dólares. Se le muestra al cliente solo después de confirmar el pedido.</p></div>
   <div class="row2"><div class="fg"><label class="flabel" for="us-red">🪙 USDT · red</label><select class="fi" id="us-red" data-change="us-set" data-k="red">${RED_USDT.map(([k, n]) => `<option value="${k}" ${u.red === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fg"><label class="flabel" for="us-w">Tu billetera (dirección)</label><input class="fi" id="us-w" maxlength="120" autocomplete="off" spellcheck="false" value="${esc(u.wallet || '')}" data-input="us-set" data-k="wallet" placeholder="Ej: TX9a…"></div></div>
@@ -81,9 +82,23 @@ on('us-ef', (d, el) => { usdB().ef = el.checked; P.repintar(); previaSync(); });
 export const vistaEnviosSec = () => vistaEnvios();
 export const vistaDisenoSec = sec => vistaDiseno(sec);
 
+// v2.39 · Cobros y envíos juntos: el alias / CBU se carga acá (antes estaba en Ajustes) y Mercado Pago se conecta en Integraciones
+const aliasV = () => E.alias != null ? E.alias : (P.t.alias_cobro || '');
+function aliasHtml() {
+  const tr = !hayPagos() || pagos().includes('transferencia'), mp = !hayPagos() || pagos().includes('link');
+  return (tr ? `<div class="fg"><label class="flabel" for="en-alias">🏦 Alias / CBU para transferencias</label><input class="fi" id="en-alias" name="alias_cobro" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(aliasV())}" data-input="en-alias" placeholder="Ej: bazar.luna.mp"><p class="hint">Aparece en el ticket cuando tu cliente elige transferencia. Vacío: el ticket dice “pasámelo por acá” y se lo mandás vos.</p></div>` : '')
+    + (mp ? `<p class="hint en-mp">💳 Para que paguen con Mercado Pago dentro del carrito, conectalo en <button type="button" class="linkb" data-act="en-ir-mp">Ajustes → 🔌 Integraciones</button>.</p>` : '');
+}
+on('en-alias', (d, el) => { E.alias = el.value; });
+// v2.39 · 📍 "Pedir siempre la dirección" (aunque elija retiro): si la base todavía no tiene la migración 33, no aparece
+const pdsV = () => E.pds != null ? E.pds : !!P.t.pedir_direccion_siempre;
+on('en-pds', (d, el) => { E.pds = el.checked; previaSync(); });
+on('en-ir-mp', () => { P.tab = 'ajustes'; P.modal = null; P.repintar(); setTimeout(() => { const g = document.querySelector('#integ-box, #integ'); if (!g) return; const dd = g.closest('details') || (g.tagName === 'DETAILS' ? g : null); if (dd) dd.open = true; g.scrollIntoView({ block: 'start' }); }, 80); });
+const minimoTxt = t => { const m = Number(t.compra_minima) || 0, u = Number(t.compra_minima_unidades) || 0, un = u === 1 ? '1 unidad' : u + ' unidades';
+  return m > 0 && u > 0 ? `${fmt(m)} ${t.compra_minima_modo === 'ambos' ? 'y' : 'o'} ${un}` : m > 0 ? fmt(m) : u > 0 ? un : 'sin mínimo'; };
 function vistaEnvios() {
   const L = lista(), t = P.t, dc = datos();
-  return `<div class="tt-uno"><div class="cc" id="envios" data-asistente="envios" data-prev="envios"><h3>🚚 Envíos y entregas</h3>${asisSwitch()}${box(E.msg, E.err)}
+  return `<div class="tt-uno"><div class="cc" id="envios" data-asistente="envios" data-prev="envios"><h3>💳 Cobros y envíos</h3>${asisSwitch()}${box(E.msg, E.err)}
   <p class="hint" style="margin-bottom:8px">Tu cliente elige uno al confirmar el pedido. El costo lo suma el sistema (no lo puede cambiar el comprador). Si no cargás ninguno, se coordina por WhatsApp.</p>
   ${L.map((x, i) => `<div class="env-row${x.activo === false ? ' off' : ''}">
     <div class="row2"><div class="fg"><label class="flabel" for="en-n${i}">Nombre</label><input class="fi" id="en-n${i}" maxlength="60" value="${esc(x.nombre)}" data-input="en-set" data-i="${i}" data-k="nombre" placeholder="Ej: Vía Cargo a sucursal"></div>
@@ -95,16 +110,18 @@ function vistaEnvios() {
   ${hayPagos() ? `<h3 style="margin-top:6px">💳 Medios de pago</h3>
   <p class="hint" style="margin-bottom:2px">Tildá los que aceptás. Tu cliente elige uno al confirmar; tiene que quedar al menos uno.</p>
   <div class="pg-list">${PAGOS.map(([k, i, n, d]) => `<label class="chk"><input type="checkbox" data-change="en-pago" data-k="${k}" ${pagos().includes(k) ? 'checked' : ''}><span><b>${i} ${n}</b><br><small class="muted">${d}</small></span></label>`).join('')}</div>` : ''}
+  ${aliasHtml()}
   ${usdHtml()}
   <h3 style="margin-top:6px">🧾 Datos que le pedís al cliente</h3>
-  <p class="hint" style="margin-bottom:6px">Nombre y WhatsApp se piden siempre; la dirección, cuando elige un envío (no retiro).</p>
+  <p class="hint" style="margin-bottom:6px">Nombre y WhatsApp se piden siempre. La dirección (calle y altura, piso/depto, localidad, provincia, código postal y referencias) aparece sola cuando elige un envío.</p>
+  ${'pedir_direccion_siempre' in t ? `<label class="chk en-pds"><input type="checkbox" data-change="en-pds" ${pdsV() ? 'checked' : ''}><span><b>📍 Pedir siempre la dirección</b><br><small class="muted">Aunque elija retiro en el local (por ejemplo, para facturar o para tener la dirección de tus clientes).</small></span></label>` : ''}
   <div class="dc-grid">${DATOS.map(([k, n]) => `<label class="flabel" for="dc-${k}">${n}</label><select class="fi" id="dc-${k}" data-change="dc-set" data-k="${k}">${[['no', 'No pedir'], ['opcional', 'Opcional'], ['obligatorio', 'Obligatorio']].map(([v, l]) => `<option value="${v}" ${(dc[k] || 'no') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`).join('')}</div>
   <h3 style="margin-top:12px">📏 Reglas de compra</h3>
   <div class="fg"><label class="flabel" for="en-gr">Envío gratis desde $ (0 = nunca)</label><input class="fi" id="en-gr" type="number" min="0" value="${E.gratis != null ? E.gratis : Number(t.envio_gratis_desde || 0)}" data-input="en-gr"></div>
   ${can('stock') ? `<div class="fg"><label class="flabel" for="en-av">Mostrar “¡Últimas N!” cuando quedan (0 = no mostrar)</label><input class="fi" id="en-av" type="number" min="0" max="1000" value="${E.aviso != null ? E.aviso : Number(t.aviso_stock || 0)}" data-input="en-av"></div>` : ''}
   ${t.modalidad !== 'minorista' ? `<div class="fg"><label class="flabel"><input type="checkbox" data-change="en-rev" ${(E.rev != null ? E.rev : t.reventa_activa) ? 'checked' : ''}> 💰 Mostrar “Tu ganancia”: a cuánto puede revender cada producto y cuánto gana</label>
     <div class="row2" style="align-items:end"><div class="fg"><label class="flabel" for="en-revm">Recargo sugerido para la reventa %</label><input class="fi" id="en-revm" type="number" min="5" max="500" value="${E.revM != null ? E.revM : Math.round(Number(t.reventa_margen || 0.6) * 100)}" data-input="en-revm"></div><p class="hint">Sobre tu precio x1. Si un producto tiene su “precio sugerido” cargado, se usa ese.</p></div></div>` : ''}
-  <p class="hint">Compra mínima mayorista: <b>${Number(t.compra_minima) ? fmt(t.compra_minima) : 'sin mínimo'}</b> (se cambia en Ajustes). La tienda la muestra arriba y en el carrito con lo que falta.</p>
+  <p class="hint">Compra mínima${t.modalidad === 'hibrido' ? ' de la lista de revendedores' : ''}: <b>${minimoTxt(t)}</b> (se cambia en Ajustes → Datos y precios). La tienda la muestra arriba y en el carrito con lo que falta.</p>
   <button class="btn btn-p" data-act="en-guardar" style="margin-top:8px">Guardar envíos, pagos, datos y reglas</button></div></div>`;
 }
 
@@ -265,9 +282,10 @@ export function borradorEnvios() {
   const dc = {}; Object.entries(datos()).forEach(([k, v]) => { if (DATOS.some(x => x[0] === k) && v !== 'no') dc[k] = v; });
   const o = { envios: envNorm(lista()), envio_gratis_desde: E.gratis != null ? E.gratis : Number(P.t.envio_gratis_desde || 0), datos_checkout: dc };
   if (hayPagos()) o.pagos_activos = pagos();
+  if ('pedir_direccion_siempre' in P.t) o.pedir_direccion_siempre = pdsV();
   return o;
 }
-export const enviosSucio = () => usdSucio() || E.lista != null && JSON.stringify(borradorEnvios()) !== JSON.stringify({ envios: envNorm(Array.isArray(P.t.envios) ? P.t.envios : []), envio_gratis_desde: Number(P.t.envio_gratis_desde || 0), datos_checkout: Object.fromEntries(Object.entries(P.t.datos_checkout || { localidad: 'opcional' }).filter(([k, v]) => DATOS.some(x => x[0] === k) && v !== 'no')), ...(hayPagos() ? { pagos_activos: PAGOS.map(p => p[0]).filter(k => !P.t.pagos_activos.length || P.t.pagos_activos.includes(k)) } : {}) });
+export const enviosSucio = () => usdSucio() || E.alias != null && (String(E.alias).trim() || null) !== (P.t.alias_cobro || null) || E.lista != null && JSON.stringify(borradorEnvios()) !== JSON.stringify({ envios: envNorm(Array.isArray(P.t.envios) ? P.t.envios : []), envio_gratis_desde: Number(P.t.envio_gratis_desde || 0), datos_checkout: Object.fromEntries(Object.entries(P.t.datos_checkout || { localidad: 'opcional' }).filter(([k, v]) => DATOS.some(x => x[0] === k) && v !== 'no')), ...(hayPagos() ? { pagos_activos: PAGOS.map(p => p[0]).filter(k => !P.t.pagos_activos.length || P.t.pagos_activos.includes(k)) } : {}), ...('pedir_direccion_siempre' in P.t ? { pedir_direccion_siempre: !!P.t.pedir_direccion_siempre } : {}) });
 export const borradorDiseno = () => Object.assign({ diseno: limpio() }, colorTema());
 
 // ---- envíos ----
@@ -293,13 +311,15 @@ on('en-guardar', async () => {
   if (P.t.modalidad !== 'minorista') { c.reventa_activa = E.rev != null ? E.rev : !!P.t.reventa_activa; c.reventa_margen = (E.revM != null ? E.revM : Math.round(Number(P.t.reventa_margen || 0.6) * 100)) / 100; }
   if (can('stock')) c.aviso_stock = E.aviso != null ? E.aviso : Number(P.t.aviso_stock || 0);
   if (hayPagos()) c.pagos_activos = pagos();
+  if (E.alias != null) c.alias_cobro = String(E.alias).trim().slice(0, 80) || null;
+  if ('pedir_direccion_siempre' in P.t) c.pedir_direccion_siempre = pdsV();
   if (E.usd && 'tienda_usd' in P.t && can('usd')) {
     const u = usdCampos();
     if (u.usdt_wallet && !WALLET_RX.test(u.usdt_wallet)) { E.err = 'La billetera USDT tiene que ser una dirección (letras y números, sin espacios). Copiala desde tu billetera o exchange.'; E.msg = ''; return P.repintar(); }
     if (u.tienda_usd !== 'no' && !(u.usd_cotizacion > 0) && !(Number(P.t.cotizacion_usd) > 0)) { E.err = 'Poné tu cotización del dólar para vender en dólares.'; E.msg = ''; return P.repintar(); }
     Object.assign(c, u);
   }
-  try { P.t = await api.guardarTienda(P.t.id, c) || P.t; Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, usd: null, err: '', msg: 'Guardado. Ya lo ven tus clientes.' }); toast('Guardado'); }
+  try { P.t = await api.guardarTienda(P.t.id, c) || P.t; Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, usd: null, alias: null, pds: null, err: '', msg: 'Guardado. Ya lo ven tus clientes.' }); toast('Guardado'); }
   catch (e) { E.err = e.message; E.msg = ''; }
   P.repintar();
 });

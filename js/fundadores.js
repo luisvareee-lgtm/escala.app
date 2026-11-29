@@ -3,7 +3,7 @@
 import { esc, on, toast, waLink, confirmar, fmt } from './util.js';
 import { P, PLAN_NOMBRE, planVencido } from './state.js';
 import { api } from './api.js';
-import { urlTiendaDe, PLANES, MARCA } from './marca.js';
+import { urlTiendaDe, PLANES, MARCA, RESERVADOS } from './marca.js';
 
 /* ---------- la prueba: cuántos días quedan y cómo decirlo ---------- */
 export const SIN_VENC = 3650;   // más de 10 años = "sin vencimiento" (la base guarda una fecha lejana)
@@ -62,7 +62,7 @@ on('sg-enviar', async (d, f) => {
 });
 
 /* ---------- administración de la plataforma ---------- */
-const AD = { tiendas: null, sugs: null, cfg: null, pagos: [], err: '', f: 'todas', q: '', cargando: false, planDe: '', pf: null };
+const AD = { tiendas: null, sugs: null, cfg: null, pagos: [], err: '', f: 'todas', q: '', cargando: false, planDe: '', pf: null, trDe: '', slDe: '' };
 // v2.31: tiendas que prestaron la suya como demo (permiso de la dueña) y cuáles salen en la portada
 const demoDe = x => (AD.demos && AD.demos.get(x.slug)) || null;
 const demoTag = x => { const d = demoDe(x); return !d || !d.demo_activa ? '' : d.demo_portada ? '<span class="tag ok">🎬 En la portada</span>' : '<span class="tag">🎬 Prestó su tienda</span>'; };
@@ -74,7 +74,7 @@ on('ad-demo', async d => {
   try { await api.adminDemoPortada(d.s, d.v === '1', orden); toast(d.v === '1' ? '🎬 Ya aparece en la portada' : 'La sacaste de la portada'); } catch (e) { toast(e.message); }
   await recargarTiendas();
 });
-export const resetAdmin = () => Object.assign(AD, { tiendas: null, sugs: null, cfg: null, pagos: [], err: '', f: 'todas', q: '', cargando: false, planDe: '', pf: null });
+export const resetAdmin = () => Object.assign(AD, { tiendas: null, sugs: null, cfg: null, pagos: [], err: '', f: 'todas', q: '', cargando: false, planDe: '', pf: null, trDe: '' });
 export async function esAdmin() { try { return !!(await api.esAdmin()); } catch (e) { return false; } }
 async function cargarAdmin() {
   AD.cargando = true; AD.err = '';
@@ -222,7 +222,9 @@ function filaTienda(x) {
       <button class="btn btn-p btn-sm" data-act="ad-plan-abrir" data-s="${s}">💳 Activar plan</button>
       ${recordarHtml(x)}${demoBtn(x)}
       <button class="btn btn-s btn-sm" data-act="ad-estado" data-s="${s}" data-v="${x.estado === 'activo' ? '0' : '1'}">${x.estado === 'activo' ? '⏸ Pausar tienda' : '▶️ Reactivar tienda'}</button>
-    </div>${AD.planDe === x.slug ? planForm(x) : ''}</div>`;
+      <button class="btn btn-s btn-sm" data-act="ad-sl-abrir" data-s="${s}">🔗 Enlace</button>
+      <button class="btn btn-s btn-sm" data-act="ad-tr-abrir" data-s="${s}">🤝 Transferir</button>
+    </div>${AD.planDe === x.slug ? planForm(x) : ''}${AD.trDe === x.slug ? trForm(x) : ''}${AD.slDe === x.slug ? slForm(x) : ''}</div>`;
 }
 const ESTADOS_SG = [['nueva', 'Nueva'], ['vista', 'Vista'], ['hecha', 'Hecha']];
 function filaSug(s) {
@@ -248,7 +250,65 @@ on('ad-fund', async (d, b) => {
   try { await api.adminFundador(d.s, d.v === '1'); toast(d.v === '1' ? '⭐ Ahora es fundador' : 'Ya no es fundador'); } catch (e) { toast(e.message); }
   await recargarTiendas();
 });
-on('ad-plan-abrir', d => { AD.planDe = AD.planDe === d.s ? '' : d.s; AD.pf = null; P.repintar(); });
+// v2.39 · 🔗 Cambiar el enlace de una tienda (tenga o no pedidos). El viejo sigue llevando a la tienda.
+const SLV = { t: 0 };
+function slForm(x) {
+  return `<form class="adm-cfg adm-plan adm-sl" data-submit="ad-sl" data-s="${esc(x.slug)}"><b>🔗 Cambiar el enlace de “${esc(x.nombre)}”</b>
+    <label>Enlace nuevo<input class="fi" name="slug" maxlength="30" required autocomplete="off" spellcheck="false" value="${esc(x.slug)}" data-input="ad-sl-ver" data-s="${esc(x.slug)}" aria-describedby="ad-sl-m"></label>
+    <p class="hint" id="ad-sl-m" style="width:100%;margin:0" aria-live="polite">Letras minúsculas, números y guiones. El enlace viejo (/${esc(x.slug)}) va a seguir llevando a la tienda: no se rompen QR ni flyers ya compartidos.</p>
+    <button class="btn btn-p btn-sm" type="submit" id="ad-sl-go" disabled>Cambiar enlace</button><button class="btn btn-s btn-sm" type="button" data-act="ad-sl-x">Cancelar</button></form>`;
+}
+const slLimpio = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-/, '').slice(0, 30);
+on('ad-sl-abrir', d => { AD.slDe = AD.slDe === d.s ? '' : d.s; AD.planDe = ''; AD.trDe = ''; P.repintar(); setTimeout(() => { const i = document.querySelector('.adm-sl [name=slug]'); if (i) { i.focus(); i.select(); } }, 30); });
+on('ad-sl-x', () => { AD.slDe = ''; P.repintar(); });
+on('ad-sl-ver', (d, el) => {
+  const v = slLimpio(el.value); if (v !== el.value) el.value = v;
+  const m = document.getElementById('ad-sl-m'), go = document.getElementById('ad-sl-go'); clearTimeout(SLV.t);
+  const pinta = (okk, txt) => { if (m) { m.textContent = txt; m.className = 'hint ' + (okk ? 'ok-t' : 'err-t'); } if (go) go.disabled = !okk; };
+  if (v === d.s) return pinta(false, 'Es el enlace de hoy.');
+  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(v)) return pinta(false, 'De 3 a 30 letras minúsculas, números o guiones (sin guion al principio ni al final).');
+  if (RESERVADOS.includes(v)) return pinta(false, 'Ese enlace está reservado.');
+  pinta(false, 'Revisando…');
+  SLV.t = setTimeout(async () => { try { const r = await api.slugDisponible(v, d.s); const i = document.querySelector('.adm-sl [name=slug]'); if (!i || i.value !== v) return; pinta(!!r.ok, r.ok ? '✓ Libre: ' + urlTiendaDe(v) : r.motivo || 'No se puede usar.'); } catch (e) { pinta(false, /slug_disponible|schema cache/i.test(e.message) ? 'Falta correr la migración 33 (v2.39) en Supabase.' : e.message); } }, 350);
+});
+on('ad-sl', async (d, f) => {
+  const v = slLimpio(new FormData(f).get('slug')), b = f.querySelector('[type=submit]');
+  if (!v || v === d.s) return;
+  if (!confirmar(b, 'Tocá de nuevo para cambiarlo')) return;
+  b.disabled = true;
+  try { await api.adminCambiarSlug(d.s, v); toast('🔗 Enlace cambiado: ' + urlTiendaDe(v)); AD.slDe = ''; }
+  catch (e) { toast(e.message); b.disabled = false; b.dataset.seguro = ''; b.classList.remove('confirmando'); if (b.dataset.orig) b.textContent = b.dataset.orig; return; }
+  await recargarTiendas();
+});
+
+// v2.39 · 🤝 Transferir: armás una tienda (o una demo) y se la pasás a su dueña. Confirmación en dos toques.
+function trForm(x) {
+  return `<form class="adm-cfg adm-plan adm-tr" data-submit="ad-tr" data-s="${esc(x.slug)}"><b>🤝 Pasar “${esc(x.nombre)}” a otra cuenta</b>
+    <label>Email de la cuenta nueva<input class="fi" name="email" type="email" required maxlength="120" autocomplete="off" spellcheck="false" placeholder="la cuenta que va a ser la dueña"></label>
+    <label>WhatsApp de la dueña <small class="muted">(opcional)</small><input class="fi" name="whatsapp" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="11 2345-6789" value="${esc(x.whatsapp || '')}"></label>
+    <label class="chk" style="width:100%"><input type="checkbox" name="reiniciar" checked><span>Reiniciar la prueba gratis desde hoy</span></label>
+    <p class="hint" style="width:100%;margin:0">La cuenta tiene que existir: pedile que se registre con ese email, sin crear tienda. Se pasan todos los productos, pedidos y ajustes; la cuenta actual deja de verla.</p>
+    <button class="btn btn-p btn-sm" type="submit">Transferir</button><button class="btn btn-s btn-sm" type="button" data-act="ad-tr-x">Cancelar</button></form>`;
+}
+on('ad-tr-abrir', d => { AD.trDe = AD.trDe === d.s ? '' : d.s; AD.planDe = ''; AD.slDe = ''; P.repintar(); setTimeout(() => { const i = document.querySelector('.adm-tr [name=email]'); if (i) i.focus(); }, 30); });
+on('ad-tr-x', () => { AD.trDe = ''; P.repintar(); });
+on('ad-tr', async (d, f) => {
+  const fd = new FormData(f), b = f.querySelector('[type=submit]'), em = String(fd.get('email') || '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { toast('Escribí un email válido'); return; }
+  if (!confirmar(b, 'Tocá de nuevo para transferir')) return;
+  b.disabled = true;
+  try {
+    const w = String(fd.get('whatsapp') || '').replace(/\D/g, ''), r = await api.adminTransferir(d.s, em, fd.get('reiniciar') === 'on', w && w !== String(AD.tiendas.find(x => x.slug === d.s)?.whatsapp || '') ? w : null);
+    toast(`✓ Transferida${r && r.trial_ends_at ? ' · prueba hasta el ' + new Date(r.trial_ends_at).toLocaleDateString('es-AR') : ''}`);
+    AD.trDe = '';
+  } catch (e) {
+    toast(/admin_transferir|schema cache/i.test(e.message) ? 'Falta correr la migración 33 (v2.39) en Supabase.' : e.message);
+    b.disabled = false; b.dataset.seguro = ''; b.classList.remove('confirmando'); if (b.dataset.orig) b.textContent = b.dataset.orig;   // el próximo intento vuelve a pedir confirmación
+    return;
+  }
+  await recargarTiendas();
+});
+on('ad-plan-abrir', d => { AD.planDe = AD.planDe === d.s ? '' : d.s; AD.pf = null; AD.trDe = ''; AD.slDe = ''; P.repintar(); });
 on('ad-plan-x', () => { AD.planDe = ''; AD.pf = null; P.repintar(); });
 on('ad-pf', (d, el) => { AD.pf = Object.assign({}, AD.pf || {}, { [d.k]: d.k === 'meses' ? Number(el.value) : el.value }); if (d.k === 'plan' && !AD.pf.plan) AD.pf.plan = 'pro'; P.repintar(); });
 on('ad-plan', async (d, f) => {

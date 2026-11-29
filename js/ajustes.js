@@ -7,7 +7,7 @@ import { redimensionar } from './img.js';
 import { asisSwitch } from './asistente.js';
 import { pruebaFrase } from './fundadores.js';
 import { vistaSimple, avanzadas } from './vista.js';
-import { MARCA, urlTiendaDe } from './marca.js';
+import { MARCA, urlTiendaDe, RESERVADOS } from './marca.js';
 import { previaSync } from './vista_previa.js';
 import { RUBROS, inferirRubro, queAdapta } from './rubro.js';
 
@@ -82,13 +82,37 @@ on('ig-notif', async (d, f) => {
   P.repintar();
 });
 
-// v2.33 · Los avisos de Mayorista Pro aparecen solo cuando se intenta activar algo que el plan no incluye (escalas, híbrido)
-const upg = que => `<div class="plan-aviso aj-upg" role="status"><span>⭐ ${que} es parte de <b>${esc(PLAN_NOMBRE.pro)}</b>. Lo activás cuando quieras y tus precios de hoy no cambian.</span><button type="button" class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver Mayorista Pro</button></div>`;
-on('aj-escalas', () => { const el = $('#aj-upg-esc'); if (el) el.innerHTML = upg('Vender con precios por cantidad (x3 · x6 · x12: tus clientes ven cuánto les falta para pagar menos y llevan más)'); });
-on('aj-modo', (d, el) => {
+// v2.33 · Los avisos de Mayorista Pro aparecen solo cuando se intenta activar algo que el plan no incluye (escalas, lista aparte)
+const upg = que => `<div class="plan-aviso aj-upg" role="status"><span>⭐ ${que} es parte de <b>${esc(PLAN_NOMBRE.pro)}</b>. Lo activás cuando quieras y tus precios de hoy no cambian.</span><button type="button" class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
+
+// v2.39 · "Precios por mayor" prendido / apagado. Usa la modalidad de siempre, así que no cambia ningún precio:
+// apagado = minorista (un precio por unidad) · prendido = mayorista (x3 · x6 · x12 para todos)
+// · prendido + "lista aparte para revendedores" = híbrido (el público ve el precio por unidad; los revendedores, por mayor).
+export const modoDe = (pxm, priv) => pxm ? (priv ? 'hibrido' : 'mayorista') : 'minorista';
+const PXM_TXT = { minorista: 'Apagado: un solo precio por unidad para todos.', mayorista: 'Prendido: llevando 3, 6 o 12 unidades pagan menos (x3 · x6 · x12).', hibrido: 'Prendido, con lista aparte: el público ve tu precio por unidad y tus revendedores, los precios por mayor.' };
+const CMIN_H = { minorista: 'Se aplica a todos los pedidos. Con 0 en los dos, se compra desde 1 unidad.', mayorista: 'Se aplica a todos los pedidos.', hibrido: 'Se aplica solo a la lista de revendedores: el público compra sin mínimo.' };
+const modoForm = () => { const a = $('#aj-pxm'), b = $('#aj-priv'); return modoDe(!!(a && a.checked), b ? b.checked : P.t.modalidad === 'hibrido'); };
+function pintarModo() {   // muestra u oculta lo de "por mayor" sin repintar (no se pierde lo que ya escribiste)
+  const m = modoForm(), may = $('#aj-may'), h = $('#aj-cmin-h'), x = $('#aj-pxm-txt');
+  if (may) may.hidden = m === 'minorista';
+  if (h) h.textContent = CMIN_H[m];
+  if (x) x.textContent = PXM_TXT[m];
+}
+on('aj-pxm', (d, el) => {
   const box = $('#aj-upg-mod');
-  if (el.value === 'hibrido' && !can('hibrido')) { el.value = d.prev && d.prev !== 'hibrido' ? d.prev : 'minorista'; if (box) box.innerHTML = upg('El modo híbrido (minorista + lista mayorista con código)'); return; }
-  el.dataset.prev = el.value; if (box && can('hibrido')) box.innerHTML = '';
+  if (el.checked && !can('escalas')) { el.checked = false; if (box) box.innerHTML = upg('Vender con precios por mayor (x3 · x6 · x12: tus clientes ven cuánto les falta para pagar menos y llevan más)'); return; }
+  if (box) box.innerHTML = ''; pintarModo();
+});
+on('aj-priv', (d, el) => {
+  const box = $('#aj-upg-priv');
+  if (el.checked && !can('hibrido')) { el.checked = false; if (box) box.innerHTML = upg('La lista aparte para revendedores'); return; }
+  if (box) box.innerHTML = ''; pintarModo();
+});
+on('aj-cmin', () => { const a = Number(($('#aj-cmm') || {}).value) > 0, b = Number(($('#aj-cmu') || {}).value) > 0, x = $('#aj-cmo'); if (x) x.hidden = !(a && b); });
+on('aj-ir-codigo', () => {
+  const f = $('#aj-cod'); if (!f) return;
+  const dd = f.closest('details'); if (dd) dd.open = true; f.hidden = false;
+  f.scrollIntoView({ block: 'center' }); const i = f.querySelector('[name=codigo]'); if (i) i.focus();
 });
 
 // Nombres de los niveles de precio (v2.33): se ven en la barra del pedido de la tienda ("desbloqueá el precio Mayorista").
@@ -100,46 +124,97 @@ const nivelesHtml = t => { const n = nivelesDe(t);
     <p class="hint">Se ven en la barra del pedido de tu tienda: “desbloqueá el precio ${esc(n[1])}”. Rápido: <button type="button" class="linkb" data-act="aj-niv" data-k="may">Inicial · Mayorista · Especial · Super</button> o <button type="button" class="linkb" data-act="aj-niv" data-k="min">Unidad · Pack x3 · Pack x6 · Pack x12</button></p></div>`; };
 on('aj-niv', d => { const n = NIV_PRESETS[d.k]; if (!n) return; n.forEach((v, i) => { const e = document.querySelector(`#aj-niv [name=niv${i}]`); if (e) e.value = v; }); });
 
-// Campos del formulario de precios: en vista simple, los avanzados quedan plegados (v2.23).
+// Lo de "por mayor": márgenes x3 · x6 · x12, nombres de los niveles, lista aparte y cómo se suman las unidades.
+// Queda en el formulario aunque esté apagado (oculto), así al prenderlo ya está todo como lo dejaste.
+function pxmCampos(t, pc) {
+  const m = t.modalidad, escOk = can('escalas');
+  if (!escOk) return `<div class="aj-may" id="aj-may"${m === 'minorista' ? ' hidden' : ''}><p class="hint">Tus precios x3 · x6 · x12 se activan con <b>${esc(PLAN_NOMBRE.pro)}</b>. Mientras tanto, tu tienda muestra un solo precio por unidad.</p><button type="button" class="btn btn-s btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
+  const marg = `<div class="fg"><label class="flabel">Márgenes por cantidad % (de mayor a menor)</label><div class="aj-m3">${[3, 6, 12].map(n => `<label><small>x${n}${n === 12 ? ' o más' : ''}</small><input class="fi" name="m${n}" type="number" min="0" max="900" step="1" value="${pc(n)}" aria-label="Margen x${n}"></label>`).join('')}</div></div>`;
+  const eg = 'escala_grupo' in t ? `<div class="fg"><label class="flabel" for="aj-eg">Cómo se suman las unidades para x3 · x6 · x12</label><select class="fi" id="aj-eg" name="escala_grupo">${[['producto', 'Por producto (cada producto por separado)'], ['categoria', 'Por categoría (se suman los productos de la misma categoría)'], ['carrito', 'Todo el carrito (se suma cualquier producto)']].map(([k, n]) => `<option value="${k}" ${(t.escala_grupo || 'producto') === k ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="hint">Ej. por categoría: 2 sérums + 4 cremas de “Cuidado facial” = 6 unidades, y los 6 pasan al precio x6. Los productos con precio único no suman.</div></div>` : '';
+  const priv = `<div class="fg"><input type="hidden" name="pxm_priv_campo" value="1"><label class="chk"><input type="checkbox" name="pxm_privada" id="aj-priv" data-change="aj-priv" ${m === 'hibrido' ? 'checked' : ''}><span><b>👥 Lista aparte para revendedores</b><br><small class="muted">El público ve tu precio por unidad (con tus promos) y tus revendedores tocan “Soy revendedor” para ver los precios por mayor.</small></span></label>
+    <p class="hint">Si querés que entren solo con tu permiso, poné un <button type="button" class="linkb" data-act="aj-ir-codigo">código de acceso mayorista</button>.</p><div id="aj-upg-priv"></div></div>`;
+  return `<div class="aj-may" id="aj-may"${m === 'minorista' ? ' hidden' : ''}>${marg}${nivelesHtml(t)}${avanzadas(priv + eg, '⚙️ Más opciones: lista aparte para revendedores y cómo se suman las unidades')}</div>`;
+}
+// v2.39 · Compra mínima por monto y/o por unidades (si la base todavía no tiene la migración 33, solo monto)
+function minimoCampos(t) {
+  const u = 'compra_minima_unidades' in t, mm = Number(t.compra_minima) || 0, mu = Number(t.compra_minima_unidades) || 0;
+  return `<div class="fg aj-cmin" id="aj-cmin"><span class="flabel">🧺 Compra mínima <small class="muted">(0 = sin mínimo)</small></span>
+    <div class="row2"><div class="fg"><label class="flabel" for="aj-cmm">Monto ($)</label><input class="fi" id="aj-cmm" name="compra_minima" type="number" min="0" step="1" inputmode="numeric" value="${mm}" data-input="aj-cmin"></div>
+    ${u ? `<div class="fg"><label class="flabel" for="aj-cmu">Unidades</label><input class="fi" id="aj-cmu" name="compra_minima_unidades" type="number" min="0" max="100000" step="1" inputmode="numeric" value="${mu}" data-input="aj-cmin"></div>` : ''}</div>
+    ${u ? `<div class="fg" id="aj-cmo"${mm > 0 && mu > 0 ? '' : ' hidden'}><label class="flabel" for="aj-cmmo">Con monto y unidades cargados</label><select class="fi" id="aj-cmmo" name="compra_minima_modo">${[['cualquiera', 'Alcanza con cumplir uno de los dos'], ['ambos', 'Tiene que cumplir los dos']].map(([k, n]) => `<option value="${k}" ${(t.compra_minima_modo || 'cualquiera') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
+    <p class="hint" id="aj-cmin-h">${CMIN_H[t.modalidad] || CMIN_H.minorista}</p></div>`;
+}
+// Campos que casi nadie toca: en vista simple quedan plegados (v2.23).
 function camposPrecio(t, lock) {
-  const eg = t.modalidad === 'minorista' ? '' : 'escala_grupo' in t ? `<div class="fg"><label class="flabel" for="aj-eg">Cómo se suman las unidades para x3 · x6 · x12</label><select class="fi" id="aj-eg" name="escala_grupo">${[['producto', 'Por producto (cada producto por separado)'], ['categoria', 'Por categoría (se suman los productos de la misma categoría)'], ['carrito', 'Todo el carrito (se suma cualquier producto)']].map(([k, n]) => `<option value="${k}" ${(t.escala_grupo || 'producto') === k ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="hint">Ej. por categoría: 2 sérums + 4 cremas de “Cuidado facial” = 6 unidades, y los 6 pasan al precio x6. Los productos con precio único no suman.</div></div>` : '';
-  const piso = `<div class="fg"><label class="flabel">Margen mínimo que nunca querés perder (%)</label><input class="fi" name="margen_piso" type="number" min="0" max="900" value="${Math.round(Number(t.margen_piso) * 100)}"></div>`, min = `<div class="fg"><label class="flabel">Compra mínima mayorista ($)</label><input class="fi" name="compra_minima" type="number" min="0" value="${Number(t.compra_minima)}"></div>`, gastos = `<div class="fg"><label class="flabel">Gastos fijos mensuales ($) — para el punto de equilibrio</label><input class="fi" name="gastos_fijos" type="number" min="0" value="${Number(t.gastos_fijos)}"></div>`, alias = `<div class="fg"><label class="flabel">Alias / CBU para transferencias</label><input class="fi" name="alias_cobro" value="${esc(t.alias_cobro || '')}" maxlength="80"></div>`, pixel = `<div class="fg"><label class="flabel">Meta Pixel ID${aviso('pixel')}</label><input class="fi" name="pixel_id" value="${esc(t.pixel_id || '')}" inputmode="numeric"${lock('pixel')}></div>`, hook = `<div class="fg"><label class="flabel">Webhook (https://…)${aviso('webhook')}</label><input class="fi" name="webhook_url" value="${esc(t.webhook_url || '')}" type="url"${lock('webhook')}></div>`;
-  const escOk = can('escalas'), niv = t.modalidad === 'minorista' || !escOk ? '' : nivelesHtml(t), eg2 = escOk ? eg : '';
+  const piso = `<div class="fg"><label class="flabel">Margen mínimo que nunca querés perder (%)</label><input class="fi" name="margen_piso" type="number" min="0" max="900" value="${Math.round(Number(t.margen_piso) * 100)}"></div>`, gastos = `<div class="fg"><label class="flabel">Gastos fijos mensuales ($) — para el punto de equilibrio</label><input class="fi" name="gastos_fijos" type="number" min="0" value="${Number(t.gastos_fijos)}"></div>`, pixel = `<div class="fg"><label class="flabel">Meta Pixel ID${aviso('pixel')}</label><input class="fi" name="pixel_id" value="${esc(t.pixel_id || '')}" inputmode="numeric"${lock('pixel')}></div>`, hook = `<div class="fg"><label class="flabel">Webhook (https://…)${aviso('webhook')}</label><input class="fi" name="webhook_url" value="${esc(t.webhook_url || '')}" type="url"${lock('webhook')}></div>`;
   // v2.33: Google Analytics 4 al lado del Meta Pixel (si la base ya tiene la columna)
   const ga4 = 'ga4_id' in t ? `<div class="fg"><label class="flabel" for="aj-ga4">Google Analytics 4 (ID G-…)${aviso('pixel')}</label><input class="fi" id="aj-ga4" name="ga4_id" value="${esc(t.ga4_id || '')}" placeholder="G-AB12CD34EF" autocomplete="off" spellcheck="false" maxlength="18"${lock('pixel')}></div>` : '';
   const tec = pixel + ga4 + hook;
-  if (!vistaSimple()) return eg2 + niv + piso + min + gastos + alias + (can('pixel') ? tec : avanzadas(tec, '⚙️ Integraciones: Meta Pixel, Google Analytics y webhooks', true));
-  const may = t.modalidad !== 'minorista';
-  return (may ? min + niv : '') + alias + avanzadas(eg2 + piso + (may ? '' : min) + gastos + tec);
+  if (!vistaSimple()) return piso + gastos + (can('pixel') ? tec : avanzadas(tec, '⚙️ Integraciones: Meta Pixel, Google Analytics y webhooks', true));
+  return avanzadas(piso + gastos + tec);
 }
 
+// v2.39 · Tu enlace: se cambia desde acá mientras la tienda no tenga pedidos (después, desde Admin). Los enlaces viejos siguen andando.
+const SL = { v: null, ok: null, msg: '', t: 0 };
+const slugLimpio = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-/, '').slice(0, 30);
+function enlaceCard(t) {
+  if (!('slug' in t)) return '';
+  const sinPedidos = !(P.pedidos || []).length, url = urlTiendaDe(t.slug);
+  return `<div class="cc aj-enlace" data-asistente="ajustes"><h3>🔗 Tu enlace</h3><p class="aj-url"><span class="sel">${esc(url)}</span> <button type="button" class="btn btn-s btn-sm" data-act="aj-url-copiar">Copiar</button></p>
+    ${sinPedidos ? `<form data-submit="aj-slug" class="aj-slug-f"><label class="flabel" for="aj-slug">Cambiarlo (mientras no tengas pedidos)</label><div class="aj-slug-in"><input class="fi" id="aj-slug" name="slug" maxlength="30" autocomplete="off" spellcheck="false" value="${esc(t.slug)}" data-input="aj-slug-ver" aria-describedby="aj-slug-m"><button class="btn btn-s btn-sm" type="submit" id="aj-slug-go">Cambiar</button></div>
+      <p class="hint" id="aj-slug-m" aria-live="polite">Letras minúsculas, números y guiones (3 a 30). El enlace viejo te va a seguir llevando al nuevo.</p></form>`
+    : '<p class="hint">Tus clientes ya compran con este enlace. Si necesitás cambiarlo, pedíselo a Eskalapp desde la ayuda: el enlace viejo va a seguir llevando al nuevo.</p>'}</div>`;
+}
+on('aj-url-copiar', () => copiar(urlTiendaDe(P.t.slug)));
+on('aj-slug-ver', (d, el) => {
+  const s = slugLimpio(el.value); if (s !== el.value) el.value = s;
+  const m = $('#aj-slug-m'), go = $('#aj-slug-go'); clearTimeout(SL.t);
+  const pinta = (ok, txt) => { if (m) { m.textContent = txt; m.className = 'hint ' + (ok ? 'ok-t' : 'err-t'); } if (go) go.disabled = !ok; };
+  if (s === P.t.slug) return pinta(true, 'Es tu enlace de hoy.');
+  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(s)) return pinta(false, 'Tiene que tener de 3 a 30 letras minúsculas, números o guiones (sin guion al principio ni al final).');
+  if (RESERVADOS.includes(s)) return pinta(false, 'Ese enlace está reservado. Probá con otro.');
+  pinta(false, 'Revisando…');
+  SL.t = setTimeout(async () => { try { const r = await api.slugDisponible(s); if (($('#aj-slug') || {}).value !== s) return; pinta(!!r.ok, r.ok ? `✓ Libre: ${urlTiendaDe(s)}` : r.motivo || 'Ese enlace ya está usado.'); } catch (e) { pinta(false, e.message); } }, 350);
+});
+on('aj-slug', async (d, f) => {
+  const s = slugLimpio(new FormData(f).get('slug')); if (!s || s === P.t.slug) return;
+  const go = $('#aj-slug-go'); if (go) go.disabled = true;
+  try { await api.cambiarSlug(s); P.t = await api.miTienda() || P.t; toast('🔗 Listo: tu enlace nuevo es ' + urlTiendaDe(P.t.slug)); P.repintar(); }
+  catch (e) { const m = $('#aj-slug-m'); if (m) { m.textContent = e.message; m.className = 'hint err-t'; } if (go) go.disabled = false; }
+});
+
 export function vistaAjustes() {
-  const t = P.t, pc = n => Math.round(Number(t['margen_' + n]) * 100), ef = planEf(t);
+  const t = P.t, pc = n => Math.round(Number(t['margen_' + n]) * 100), ef = planEf(t), m = t.modalidad;
   const dias = t.trial_ends_at ? Math.ceil((new Date(t.trial_ends_at) - Date.now()) / 864e5) : 0;
   const lock = f => can(f) ? '' : ' disabled';
-  const plan = `<div class="cc"><h3>📦 Tu plan: ${esc(PLAN_NOMBRE[dias > 0 ? t.plan : ef] || PLAN_NOMBRE[t.plan])}</h3>${dias > 0 ? `<p class="ok-box">${pruebaFrase(t)}</p>` : ''}
-  <p class="hint">0% de comisión por venta en todos los planes. ${esc(PLAN_NOMBRE.base)} publica hasta ${LIMITE_GRATIS} productos, gratis para siempre; los planes pagos, todos los que quieras.</p><div class="tblw"><table class="tbl"><tr><th>Herramienta</th>${['base', 'pro', 'api'].map(k => `<th>${esc(PLAN_NOMBRE[k])}</th>`).join('')}</tr>${[['Productos publicados', `hasta ${LIMITE_GRATIS}`, 'ilimitados', 'ilimitados'], ['Pedidos por WhatsApp, 0% comisión, carga desde Excel o CSV', 1, 1, 1], ['Flyers', '3 por mes', 'ilimitados', 'ilimitados'], ['Estadísticas', 'visitas y lo más visto', 'origen, embudo, Meta Pixel y GA4', 'origen, embudo, Meta Pixel y GA4'], ['Escalas x1/x3/x6/x12, importador de fotos, chats y PDF, catálogo PDF para revendedores', 0, 1, 1], ['Presupuestos, caja diaria, cobranzas, resultado del negocio y avisos en el celular', 0, 1, 1], ['Dashboard, ventas en dólares, stock automático, reposición, modo híbrido con código, sin marca Eskalapp', 0, 1, 1], ['Mercado Pago en el carrito, webhooks firmados y aviso de pedidos por email', 0, 0, 1]].map(r => `<tr><td>${r[0]}</td>${r.slice(1).map(x => `<td>${typeof x === 'string' ? esc(x) : x ? '✅' : '—'}</td>`).join('')}</tr>`).join('')}</table></div><button class="btn btn-p btn-sm" style="margin-top:10px;width:auto" data-act="p-planes">Ver precios y cambiar de plan</button></div>${datosHtml()}`;
+  // v2.39: el plan en una tarjeta corta; la comparación completa está en "Ver planes y comparar"
+  const plan = `<div class="cc aj-plan"><div class="aj-plan-h"><div><small class="muted">Tu plan</small><h3>📦 ${esc(PLAN_NOMBRE[dias > 0 ? t.plan : ef] || PLAN_NOMBRE[t.plan])}</h3></div><button class="btn btn-p btn-sm" data-act="p-planes">Ver planes y comparar</button></div>${dias > 0 ? `<p class="ok-box">${pruebaFrase(t)}</p>` : ''}
+  <p class="hint">0% de comisión por venta en todos los planes. ${esc(PLAN_NOMBRE.base)} publica hasta ${LIMITE_GRATIS} productos, gratis para siempre.</p></div>${datosHtml()}`;
+  const cod = `<form data-submit="p-codigo" class="aj-mas-b" id="aj-cod" data-asistente="ajustes"${m !== 'hibrido' && !t.codigo_hash ? ' hidden' : ''}><h3>🔑 Código de acceso mayorista</h3><p class="hint" style="margin:4px 0 8px">Para la lista aparte de revendedores: lo ingresan para ver los precios por mayor. Sin código, entran con un toque. Se guarda protegido (no se puede leer ni desde el panel).</p><div id="cod-m"></div><input class="fi" name="codigo" placeholder="Nuevo código (mín. 6 letras/números)" autocomplete="off" style="margin-bottom:8px" aria-label="Código de acceso mayorista"><button class="btn btn-s" type="submit">${t.codigo_hash ? 'Cambiar código' : 'Activar código'}</button>${t.codigo_hash ? '<button type="button" class="btn btn-s" style="margin-top:8px" data-act="p-codigo-off">Quitar código</button>' : ''}</form>`;
+  const mas = `<details class="cc aj-mas"${!vistaSimple() && m === 'hibrido' ? ' open' : ''}><summary><b>⚙️ Opciones avanzadas</b> <small class="muted">Código de acceso mayorista y tienda demo</small></summary><div class="aj-mas-in">${cod}${demoCard(t)}</div></details>`;
   return `<div id="aj-m">${msgs()}</div><div class="grid2"><form data-submit="p-guardar" class="cc" id="aj" data-asistente="ajustes">
   <h3>⚙️ Datos y precios</h3>${asisSwitch()}
+  <div class="fg"><label class="flabel" for="aj-nombre">Nombre de la tienda</label><input class="fi" id="aj-nombre" name="nombre" maxlength="60" required minlength="2" value="${esc(t.nombre || '')}"></div>
   <div class="fg"><label class="flabel">WhatsApp (con 549…)</label><input class="fi" name="whatsapp" value="${esc(t.whatsapp)}" inputmode="numeric" required></div>
   ${rubroCampo(t)}
   <div class="fg"><label class="flabel" for="aj-ms">¿Cómo trabajás con la mercadería?</label><select class="fi" id="aj-ms" name="modo_stock">${[['stock', 'Tengo stock'], ['encargo', 'Por encargo (compro después de recibir el pedido)'], ['mixto', 'Las dos (algunos productos por encargo)']].map(([k, n]) => `<option value="${k}" ${(t.modo_stock || 'stock') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
   <div class="fg"><label class="flabel" for="aj-dem">Demora de los productos por encargo (días)</label><input class="fi" id="aj-dem" name="demora_encargo" type="number" min="1" max="120" value="${Number(t.demora_encargo || 7)}"><div class="hint">Tu cliente lo ve antes de comprar: “por encargo · llega en N días”.</div></div>
-  <div class="fg"><label class="flabel">Modalidad</label><select class="fi" name="modalidad" data-change="aj-modo" data-prev="${esc(t.modalidad)}">${['minorista', 'mayorista', 'hibrido'].map(m => `<option value="${m}" ${t.modalidad === m ? 'selected' : ''}>${{ minorista: 'Minorista', mayorista: 'Mayorista', hibrido: 'Híbrido (minorista + acceso mayorista)' }[m]}</option>`).join('')}</select><div id="aj-upg-mod">${t.modalidad === 'hibrido' && !can('hibrido') ? upg('El modo híbrido (minorista + lista mayorista con código)') : ''}</div></div>
-  <div class="fg"><label class="flabel">Cotización del dólar ($)</label><input class="fi" name="cotizacion_usd" type="number" step="0.01" min="1" value="${Number(t.cotizacion_usd)}" required></div>
-  ${can('escalas') ? `<div class="fg"><label class="flabel">Márgenes % (x1 / x3 / x6 / x12, de mayor a menor)</label><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">${[1, 3, 6, 12].map(n => `<input class="fi" name="m${n}" type="number" min="0" max="900" step="1" value="${pc(n)}" aria-label="Margen x${n}" required>`).join('')}</div></div>`
-    : `<div class="fg"><label class="flabel" for="aj-m1">Margen % sobre el costo</label><input class="fi" id="aj-m1" name="m1" type="number" min="0" max="900" step="1" value="${pc(1)}" required>${[3, 6, 12].map(n => `<input type="hidden" name="m${n}" value="${pc(n)}">`).join('')}
-      <button type="button" class="linkb" data-act="aj-escalas" style="margin-top:6px">＋ Precios por cantidad (x3 · x6 · x12)</button><div id="aj-upg-esc"></div></div>`}
+  <div class="fg"><label class="flabel">Cotización del dólar ($)</label><input class="fi" name="cotizacion_usd" type="number" step="0.01" min="1" value="${Number(t.cotizacion_usd)}" required><div class="hint">Pasa tus costos en dólares a pesos. Es la misma para toda la tienda.</div></div>
+  <div class="fg"><label class="flabel" for="aj-m1">Margen % sobre el costo (precio por unidad)</label><input class="fi" id="aj-m1" name="m1" type="number" min="0" max="900" step="1" value="${pc(1)}" required></div>
+  <div class="fg aj-pxm"><input type="hidden" name="pxm_campo" value="1"><label class="aj-sw aj-pxm-sw"><input type="checkbox" role="switch" name="pxm" id="aj-pxm" data-change="aj-pxm" ${m !== 'minorista' ? 'checked' : ''}><span><b>📦 Precios por mayor</b><small id="aj-pxm-txt">${PXM_TXT[m] || PXM_TXT.minorista}</small></span></label><div id="aj-upg-mod"></div></div>
+  ${pxmCampos(t, pc)}
+  ${can('escalas') ? '' : [3, 6, 12].map(n => `<input type="hidden" name="m${n}" value="${pc(n)}">`).join('')}
+  ${minimoCampos(t)}
   ${camposPrecio(t, lock)}
   <button class="btn btn-p" type="submit" id="aj-go">Guardar cambios</button></form>
-  <div><form data-submit="p-codigo" class="cc" data-asistente="ajustes"${vistaSimple() && t.modalidad !== 'hibrido' && !t.codigo_hash ? ' hidden' : ''}><h3>🔑 Accesos mayoristas</h3><p class="hint" style="margin:4px 0 8px">Para el modo híbrido: tus revendedores ingresan este código para ver la lista mayorista. Sin código, el acceso es libre. El código se guarda protegido (no se puede leer ni desde el panel).</p><div id="cod-m"></div><input class="fi" name="codigo" placeholder="Nuevo código (mín. 6 letras/números)" autocomplete="off" style="margin-bottom:8px"><button class="btn btn-s" type="submit">${t.codigo_hash ? 'Cambiar código' : 'Activar código'}</button>${t.codigo_hash ? '<button type="button" class="btn btn-s" style="margin-top:8px" data-act="p-codigo-off">Quitar código</button>' : ''}</form>${vistaSimple() ? avanzadas(integraciones(), '🔌 Integraciones (Mercado Pago, webhooks, email)') : integraciones()}${demoCard(t)}${plan}</div></div>`;
+  <div>${enlaceCard(t)}${vistaSimple() ? avanzadas(integraciones(), '🔌 Integraciones (Mercado Pago, webhooks, email)') : integraciones()}${mas}${plan}</div></div>`;
 }
 
 // v2.31: prestar la tienda como demo de Eskalapp (permiso de la dueña). La portada la elige el admin.
 const urlDemo = t => urlTiendaDe(t.slug, '?demo');
 function demoCard(t) {
   if (t.demo_activa === undefined) return '';   // la base todavía no tiene la migración 24
-  return `<div class="cc aj-demo"><h3>🎬 Prestar mi tienda como demo</h3>
+  return `<div class="aj-demo aj-mas-b"><h3>🎬 Prestar mi tienda como demo</h3>
     <p class="hint" style="margin:4px 0 10px">Eskalapp la puede mostrar como ejemplo real a otros comercios, con un enlace especial. En la demo se ve tu tienda tal cual (también la lista mayorista, sin código) y se puede armar un pedido de prueba, pero <b>esos pedidos no te llegan ni se guardan</b>. Lo apagás cuando quieras.</p>
     <label class="aj-sw"><input type="checkbox" data-change="aj-demo" ${t.demo_activa ? 'checked' : ''}> <span>${t.demo_activa ? 'Sí, presto mi tienda como demo' : 'No, mi tienda no es demo'}</span></label>
     ${t.demo_activa ? `<div class="aj-demo-l"><span class="sel">${esc(urlDemo(t))}</span><button type="button" class="btn btn-s btn-sm" data-act="aj-demo-copiar">Copiar</button><a class="btn btn-s btn-sm" href="${esc(urlDemo(t))}" target="_blank" rel="noopener">Ver la demo</a></div>${t.demo_portada ? '<p class="ok-box" style="margin-top:8px">⭐ Aparece en la portada de Eskalapp como tienda real funcionando. ¡Gracias!</p>' : ''}` : ''}</div>`;
