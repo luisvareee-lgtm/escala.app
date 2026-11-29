@@ -72,7 +72,8 @@ export function heroCfg(d) {
 export function catbanCfg(d) {
   const c = d && d.catban && typeof d.catban === 'object' ? d.catban : null;
   const on = c && typeof c.activo === 'boolean' ? c.activo : !!estiloDe(d);
-  return on ? { imgs: c && c.imgs && typeof c.imgs === 'object' ? c.imgs : {} } : null;
+  const obj = k => (c && c[k] && typeof c[k] === 'object' ? c[k] : {});
+  return on ? { imgs: obj('imgs'), nombres: obj('nombres'), titulo: txt(c && c.titulo, 40) } : null;
 }
 export const destacadosOn = d => (d && typeof d.destacados === 'boolean' ? d.destacados : !!estiloDe(d));
 
@@ -116,7 +117,7 @@ export function planBanners(prods) {
 }
 // foto de un banner: la propia del comercio, o la primera foto real de sus productos
 export function fotoBanner(tipo, v, prods, imgs) {
-  const own = tipo === 'cat' && imgs && typeof imgs[v] === 'string' && /^https:\/\/[^\s"'<>]+$/.test(imgs[v]) ? imgs[v] : '';
+  const own = imgs && typeof imgs[v] === 'string' && /^https:\/\/[^\s"'<>]+$/.test(imgs[v]) ? imgs[v] : '';
   if (own) return own;
   const L = prods.filter(p => (tipo === 'marca' ? p.marca === v : p.categoria === v) && p.imagen_url && p.activo !== false);
   return ((L.find(p => !p.agotado) || L[0]) || {}).imagen_url || '';

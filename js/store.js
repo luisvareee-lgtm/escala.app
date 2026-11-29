@@ -9,6 +9,7 @@ import { promoOk, promoTxt, promoDesc, promoPartes, promoFalta, promosDelPedido,
 import { tiraCierreHtml } from './cuenta.js';
 import { rubroDe as rubroTienda, palabra, pareceTalle, losArt, conArt, ese } from './rubro.js';
 import { anuncioHtml, heroHtml, beneficiosHtml, testimoniosHtml, popupHtml, firmaPopup, secOn, iniciarCarrusel, comprarCardHtml, comprarModalHtml, faqHtml, efectosOn, menosMovimiento, vitrinasCfg, vitrinaProds, catFotoCfg, catTilesHtml, rubrosCfg, claveCat, rubroDe, rubrosHtml, rubroCabHtml, lookDe, banners as bannersLista } from './bloques.js';
+import { fxTienda } from './fx.js';
 import { estiloDe, tokensEstilo, presetDe, heroCfg, catbanCfg, destacadosOn, top3, estrella, cuentaHasta, relojTxt, destacados, planBanners, fotoBanner } from './estilos.js';
 
 const S = { ref: null, slug: '', tienda: null, prods: [], cart: [], may: null, codigo: '', cat: 'Todas', q: '', limite: 60, sel: {}, vista: 'cat', pay: 'transferencia', env: null, pedirCodigo: false, enviando: false, ultimo: null, fly: [], rubro: null, foco: null, niveles: null, orden: 'dest', ct: {} };
@@ -390,7 +391,7 @@ function pintar() {
     <div id="hdr"${L.compacto ? ' class="hdr-c"' : ''}><div class="hdr-store" style="display:flex;gap:8px;align-items:center;font-weight:800;color:var(--t1);font-size:.95rem">${S.tienda.logo_url ? `<img src="${esc(S.tienda.logo_url)}" alt="" style="height:28px;border-radius:6px">` : ''}${L.compacto ? `<span class="hdr-nm">${esc(S.tienda.nombre)}${S.tienda.eslogan ? `<small>${esc(S.tienda.eslogan)}</small>` : ''}</span>` : esc(S.tienda.nombre)}</div>
       <div class="hdr-acc">${L.modo && !es ? temaBtn() : ''}${c && secOn(S.tienda.diseno, 'comprar') ? '<button type="button" class="hdr-pill" data-act="st-comprar">📖<span> Cómo comprar</span></button>' : ''}${c ? '<button type="button" class="hdr-pill" data-act="st-pdf">📄<span> Lista PDF</span></button>' : ''}${usdTog()}<button id="cart-fab" data-act="st-ir" data-v="cart" aria-label="Carrito">${fabHtml(T)}</button></div></div>
     ${demoBarra()}${cierreHtml()}${anuncioHtml(S.tienda.diseno)}${usdNota()}<div id="content">${S.vista === 'cat' ? pantallaCat() : S.vista === 'presu' ? pantallaPresu() : S.vista === 'cart' ? pantallaCarrito() : S.vista === 'co' ? pantallaCheckout() : pantallaOk()}</div>${firmaGratis()}</div>`;
-  if (S.vista === 'cat') { pintarGrid(); pintarBarra(); pintarFlybar(); pintarPopup(); iniciarCarrusel(app); iniciarHero(app); iniciarVitrina(); }
+  if (S.vista === 'cat') { pintarGrid(); pintarBarra(); pintarFlybar(); pintarPopup(); iniciarCarrusel(app); iniciarHero(app); iniciarVitrina(); fxTienda(); }
 }
 
 // v2.33: plan Gratis: firma discreta al pie (en los planes pagos, sin marca).
@@ -504,7 +505,7 @@ function vitrinasHtml(pos) {
   return L.map((cfg, i) => {
     if (cfg.pos !== pos) return '';
     const P_ = (S.vit[i] || []).map(prod).filter(p => p && !p.agotado); if (P_.length < 2) return '';
-    return `<section class="vt" id="${i ? 'vitrina-' + i : 'vitrina'}" data-vi="${i}" aria-roledescription="carrusel" aria-label="${esc(cfg.titulo)}"><div class="vt-h"><h3>${esc(cfg.titulo)}</h3><div class="vt-nav"><button class="vt-b" data-act="vt-mov" data-d="-1" aria-label="Ver anteriores">‹</button><button class="vt-b" data-act="vt-mov" data-d="1" aria-label="Ver siguientes">›</button></div></div><div class="vt-track">${P_.map(vtCard).join('')}</div></section>`;
+    return `<section class="vt" id="${i ? 'vitrina-' + i : 'vitrina'}" data-vi="${i}" aria-roledescription="carrusel" aria-label="${esc(cfg.titulo)}"><div class="vt-h"><h3>${tituloTx(cfg.titulo)}</h3><div class="vt-nav"><button class="vt-b" data-act="vt-mov" data-d="-1" aria-label="Ver anteriores">‹</button><button class="vt-b" data-act="vt-mov" data-d="1" aria-label="Ver siguientes">›</button></div></div><div class="vt-track">${P_.map(vtCard).join('')}</div></section>`;
   }).join('');
 }
 let vtTimers = [];
@@ -606,25 +607,30 @@ function precioCorto(p) {
 }
 // "+": suma directo; si hay que elegir talle, color o tamaño, abre la ficha
 const masAct = p => (p.variantes || []).length > 1 ? 'st-ver' : 'st-add';
+// v2.42.1: el titular entra palabra por palabra y cada parte de la diapositiva a su turno (--k)
+// el texto del título va aparte del emoji del principio (el brillo dorado se aplica solo a las letras)
+const tituloTx = t => { const m = /^((?:\p{Extended_Pictographic}|\uFE0F|\u200D)+\s*)/u.exec(String(t || '')), e = m ? m[1] : ''; return `${esc(e)}<span class="tx">${esc(String(t || '').slice(e.length))}</span>`; };
+const palabras = t => esc(t).split(/\s+/).filter(Boolean).map((w, i) => `<span class="w" style="--k:${i}">${w}</span>`).join(' ');
+const relojHtml = ms => relojTxt(ms).split(' · ').map(x => `<b>${x}</b>`).join(' · ');
 function heroSec() {
   const d = S.tienda.diseno, h = heroCfg(d); if (!h) return heroHtml(d);
   const tit = h.titulo || S.tienda.nombre, sub = h.texto || S.tienda.eslogan || '', L = [];
-  bannersLista(d).forEach(b => L.push(['ban', `<div class="hx-s hx-ban${b.imagen ? ' con-img' : ''}">${b.imagen ? `<img class="hx-foto" src="${esc(b.imagen)}" alt="" loading="lazy">` : ''}<div class="hx-btx">${b.titulo ? `<h2>${esc(b.titulo)}</h2>` : ''}${b.texto ? `<p>${esc(b.texto)}</p>` : ''}${b.boton ? `<button class="btn btn-p btn-sm" data-act="st-hero" data-ir="${esc(b.ir || '')}">${esc(b.boton)}</button>` : ''}</div></div>`]));
+  bannersLista(d).forEach(b => L.push(['ban', `<div class="hx-s hx-ban${b.imagen ? ' con-img' : ''}">${b.imagen ? `<img class="hx-foto" src="${esc(b.imagen)}" alt="" loading="lazy">` : ''}<div class="hx-btx">${b.titulo ? `<h2>${palabras(b.titulo)}</h2>` : ''}${b.texto ? `<p style="--k:2">${esc(b.texto)}</p>` : ''}${b.boton ? `<button class="btn btn-p btn-sm" style="--k:3" data-act="st-hero" data-ir="${esc(b.ir || '')}">${esc(b.boton)}</button>` : ''}</div></div>`]));
   if (h.top3) {
     const T = top3(S.prods, (S.vitSrv || {}).vendidos), real = T.length && ((S.vitSrv || {}).vendidos || []).includes(T[0].id);
-    if (T.length) L.push(['top', `<div class="hx-s hx-top"><div class="hx-cab"><small>${real ? '🔥 Lo más pedido' : '✨ Para empezar'}</small><h2>${esc(tit)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
-      <ol class="hx-rows">${T.map(p => `<li class="hx-row"><button type="button" class="hx-th" data-act="st-ver" data-id="${p.id}" aria-label="Ver ${esc(p.nombre)}">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : placaHtml(p, true)}</button><span class="hx-rt" data-act="st-ver" data-id="${p.id}"><b>${esc(p.nombre)}</b><span>${precioCorto(p)}</span></span><button type="button" class="hx-mas" data-act="${masAct(p)}" data-id="${p.id}" aria-label="Agregar ${esc(p.nombre)}">+</button></li>`).join('')}</ol></div>`]);
+    if (T.length) L.push(['top', `<div class="hx-s hx-top"><div class="hx-cab"><small>${real ? '🔥 Lo más pedido' : '✨ Para empezar'}</small><h2>${palabras(tit)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
+      <ol class="hx-rows">${T.map((p, k) => `<li class="hx-row" style="--k:${k}"><button type="button" class="hx-th" data-act="st-ver" data-id="${p.id}" aria-label="Ver ${esc(p.nombre)}">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : placaHtml(p, true)}</button><span class="hx-rt" data-act="st-ver" data-id="${p.id}"><b>${esc(p.nombre)}</b><span>${precioCorto(p)}</span></span><button type="button" class="hx-mas" data-act="${masAct(p)}" data-id="${p.id}" aria-label="Agregar ${esc(p.nombre)}">+</button></li>`).join('')}</ol></div>`]);
   }
   if (h.estrella) {
     const p = estrella(S.prods, h);
     if (p) { const fin = cuentaHasta(p), o = ofPct(p);
-      L.push(['star', `<div class="hx-s hx-star${p.imagen_url ? ' con-img' : ''}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}><span class="hx-badge">${o ? `🏷️ Oferta -${o}%` : '⭐ Producto estrella'}</span>${fin ? `<div class="hx-cdw" role="timer" aria-label="La oferta termina pronto"><small>Termina en</small><span class="hx-cd" data-hasta="${fin}">${relojTxt(fin - Date.now())}</span><small class="hx-cdl">días · hs · min · seg</small></div>` : ''}
+      L.push(['star', `<div class="hx-s hx-star${p.imagen_url ? ' con-img' : ''}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}><span class="hx-badge">${o ? `🏷️ Oferta -${o}%` : '⭐ Producto estrella'}</span>${fin ? `<div class="hx-cdw" role="timer" aria-label="La oferta termina pronto"><small>Termina en</small><span class="hx-cd" data-hasta="${fin}">${relojHtml(fin - Date.now())}</span><small class="hx-cdl">días · hs · min · seg</small></div>` : ''}
         <div class="hx-sfoto" data-act="st-ver" data-id="${p.id}">${p.imagen_url ? `<img class="hx-foto" src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}" loading="lazy">` : placaHtml(p)}</div>
         <div class="hx-glass"><b>${esc(p.nombre)}</b><div class="hx-pr">${precioCorto(p)}</div><button type="button" class="btn btn-p hx-cta" data-act="${masAct(p)}" data-id="${p.id}">${masAct(p) === 'st-ver' ? 'Elegir y agregar' : '+ Agregar al pedido'}</button></div></div>`]); }
   }
   if (h.confianza) {
     const B = secOn(d, 'beneficios') ? (d.beneficios || []).filter(x => x && x.texto).slice(0, 3) : [], R = secOn(d, 'testimonios') ? (d.testimonios || []).filter(x => x && x.texto).slice(0, 3) : [];
-    if (B.length || R.length) L.push(['conf', `<div class="hx-s hx-conf"><div class="hx-cab"><small>Comprá con confianza</small><h2>${esc(S.tienda.nombre)}</h2></div>${B.length ? `<ul class="hx-ben">${B.map(x => `<li><span aria-hidden="true">${esc(x.icono || '✓')}</span>${esc(x.texto)}</li>`).join('')}</ul>` : ''}${R.length ? `<div class="hx-rev">${R.map(x => `<figure><blockquote>“${esc(x.texto)}”</blockquote><figcaption>${esc(x.nombre || 'Cliente')}${x.lugar ? ' · ' + esc(x.lugar) : ''}</figcaption></figure>`).join('')}</div>` : ''}</div>`]);
+    if (B.length || R.length) L.push(['conf', `<div class="hx-s hx-conf"><div class="hx-cab"><small>Comprá con confianza</small><h2>${palabras(S.tienda.nombre)}</h2></div>${B.length ? `<ul class="hx-ben">${B.map((x, k) => `<li style="--k:${k}"><span aria-hidden="true">${esc(x.icono || '✓')}</span>${esc(x.texto)}</li>`).join('')}</ul>` : ''}${R.length ? `<div class="hx-rev">${R.map((x, k) => `<figure style="--k:${k}"><blockquote>“${esc(x.texto)}”</blockquote><figcaption>${esc(x.nombre || 'Cliente')}${x.lugar ? ' · ' + esc(x.lugar) : ''}</figcaption></figure>`).join('')}</div>` : ''}</div>`]);
   }
   if (!L.length) return '';
   const n = L.length;
@@ -636,11 +642,20 @@ function iniciarHero(root) {
   clearInterval(hxT); clearInterval(hxR);
   const sec = root && root.querySelector('.hx'); if (!sec) return;
   const tr = sec.querySelector('.hx-track'), n = tr.children.length, bar = sec.querySelector('.hx-prog i');
-  const act = () => Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth));
-  tr.addEventListener('scroll', () => { if (bar) bar.style.width = ((act() + 1) / n * 100) + '%'; }, { passive: true });
+  const act = () => Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth)), slides = [...tr.children];
+  let pend = false;
+  const pintarHx = () => {
+    pend = false; const i = act(), W = tr.clientWidth, L = tr.scrollLeft;
+    if (bar) bar.style.width = ((i + 1) / n * 100) + '%';
+    // la que llega entra con su animación apenas se asoma un tercio; la que se va la conserva hasta salir del todo (sin parpadeos)
+    const f = L / Math.max(1, W); slides.forEach((s, k) => { const vis = 1 - Math.abs(k - f); if (vis >= 0.3) s.classList.add('on'); else if (vis <= 0.02) s.classList.remove('on'); });
+    slides.forEach((s, k) => s.style.setProperty('--sx', (k * W - L).toFixed(1)));             // paralaje: la foto va más lenta que el texto
+  };
+  tr.addEventListener('scroll', () => { if (!pend) { pend = true; requestAnimationFrame(pintarHx); } }, { passive: true });
+  pintarHx();
   sec._ir = d => tr.scrollTo({ left: ((act() + d + n) % n) * tr.clientWidth, behavior: menosMovimiento() ? 'auto' : 'smooth' });
   const cds = [...sec.querySelectorAll('.hx-cd')];
-  if (cds.length) { const tick = () => { if (!sec.isConnected) { clearInterval(hxR); return; } cds.forEach(c => { c.textContent = relojTxt(+c.dataset.hasta - Date.now()); }); }; hxR = setInterval(tick, 1000); }
+  if (cds.length) { const tick = () => { if (!sec.isConnected) { clearInterval(hxR); return; } cds.forEach(c => { const v = relojTxt(+c.dataset.hasta - Date.now()).split(' · '), B = c.querySelectorAll('b'); v.forEach((x, k) => { const b = B[k]; if (b && b.textContent !== x) { b.textContent = x; b.classList.remove('tk'); void b.offsetWidth; b.classList.add('tk'); } }); }); }; hxR = setInterval(tick, 1000); }
   // pasa solo únicamente en la compu (con mouse) y con efectos; en el celular, nunca: se desliza con el dedo
   let fina = false; try { fina = matchMedia('(hover:hover) and (pointer:fine)').matches; } catch (e) { }
   if (n < 2 || !fina || !fxOn()) return;
@@ -652,15 +667,16 @@ function iniciarHero(root) {
 on('hx-mov', (d, b) => { const s = b.closest('.hx'); if (s && s._ir) s._ir(+d.d); });
 function catBanHtml(plan, cb) {
   const m = plan.tipo === 'marca', sel = m ? S.marcaF : S.cat, act = m ? 'st-marca' : 'st-cat';
-  const ban = ([v, n]) => { const img = fotoBanner(plan.tipo, v, S.prods, cb.imgs), on_ = sel === v;
-    return `<button type="button" class="cb-ban${on_ ? ' on' : ''}${img ? ' con-img' : ''}" data-act="${act}" data-c="${esc(v)}" aria-pressed="${on_}">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="cb-placa" aria-hidden="true">${esc(v)}</span>`}<span class="cb-gl"><b>${esc(v)}</b><small>${n} ${n === 1 ? 'producto' : 'productos'}</small></span></button>`; };
+  const nom = v => (cb.nombres && cb.nombres[v]) || v;   // v2.42.1: el comercio le pone el título que quiera a cada banner
+  const ban = ([v, n], k) => { const img = fotoBanner(plan.tipo, v, S.prods, cb.imgs), on_ = sel === v;
+    return `<button type="button" class="cb-ban${on_ ? ' on' : ''}${img ? ' con-img' : ''}" style="--k:${k}" data-act="${act}" data-c="${esc(v)}" aria-pressed="${on_}">${img ? `<img src="${esc(img)}" alt="" loading="lazy" draggable="false">` : `<span class="cb-placa" aria-hidden="true">${esc(nom(v))}</span>`}<span class="cb-gl"><b>${esc(nom(v))}</b><small>${n} ${n === 1 ? 'producto' : 'productos'}</small></span></button>`; };
   const todos = sel === 'Todas' || !sel;
-  return `<div class="cb-h"><h3>${m ? 'Comprá por marca' : 'Comprá por categoría'}</h3>${todos ? '' : `<button type="button" class="linkb" data-act="${act}" data-c="Todas">Ver todo</button>`}</div><div class="cb-track n${Math.min(plan.banners.length, 6)}">${plan.banners.map(ban).join('')}</div>${plan.pills.length ? `<div class="cb-pills" role="group" aria-label="Más categorías"><button type="button" class="pill ${todos ? 'on' : ''}" data-act="st-cat" data-c="Todas">✨ Todo · ${S.prods.length}</button>${plan.pills.map(([c, k]) => `<button type="button" class="pill ${S.cat === c ? 'on' : ''}" data-act="st-cat" data-c="${esc(c)}">${esc(c)} · ${k}</button>`).join('')}</div>` : ''}`;
+  return `<div class="cb-h"><h3>${tituloTx(cb.titulo || (m ? 'Comprá por marca' : 'Comprá por categoría'))}</h3>${todos ? '' : `<button type="button" class="linkb" data-act="${act}" data-c="Todas">Ver todo</button>`}</div><div class="cb-track n${Math.min(plan.banners.length, 6)}">${plan.banners.map(ban).join('')}</div>${plan.pills.length ? `<div class="cb-pills" role="group" aria-label="Más categorías"><button type="button" class="pill ${todos ? 'on' : ''}" data-act="st-cat" data-c="Todas">✨ Todo · ${S.prods.length}</button>${plan.pills.map(([c, k]) => `<button type="button" class="pill ${S.cat === c ? 'on' : ''}" data-act="st-cat" data-c="${esc(c)}">${esc(nom(c))} · ${k}</button>`).join('')}</div>` : ''}`;
 }
 const ORDEN = [['dest', 'Destacados'], ['menor', 'Menor precio'], ['mayor', 'Mayor precio'], ['az', 'A – Z']];
 function pantallaCat() {
   const c = lookDe(S.tienda.diseno).compacto, n = totales().n;
-  return `${avisosCompra()}${banner()}${vitrinasHtml('arriba')}<div id="search-row"${c ? ' class="sr-c"' : ''}><div class="srch-wrap"><span class="srch-ico">🔍</span><input class="fi" id="srch" data-input="st-q" placeholder="Buscar producto…" value="${esc(S.q)}" aria-label="Buscar producto"></div>${c ? `<button type="button" class="sr-cart" data-act="st-ir" data-v="cart" aria-label="Mi pedido">🛒<span id="sr-n">${n || ''}</span></button>` : ''}</div>
+  return `${avisosCompra()}${banner()}${vitrinasHtml('arriba')}<div id="sr-sent" aria-hidden="true"></div><div id="search-row"${c ? ' class="sr-c"' : ''}><div class="srch-wrap"><span class="srch-ico">🔍</span><input class="fi" id="srch" data-input="st-q" placeholder="Buscar producto…" value="${esc(S.q)}" aria-label="Buscar producto"></div>${c ? `<button type="button" class="sr-cart" data-act="st-ir" data-v="cart" aria-label="Mi pedido">🛒<span id="sr-n">${n || ''}</span></button>` : ''}</div>
     ${c ? `<div class="catalog-meta" id="cmeta"><span id="cm-n"></span><label class="cm-ord">Ordenar <select class="fi" data-change="st-orden" aria-label="Ordenar productos">${ORDEN.map(([k, t]) => `<option value="${k}" ${S.orden === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>` : ''}
     <div id="rubros"></div><div id="cats"></div><div id="vmodo"></div><div id="pgrid"></div><div id="mas"></div>${vitrinasHtml('abajo')}${testimoniosHtml(S.tienda.diseno)}${faqHtml(S.tienda.diseno)}<div id="pdet-root"></div><div id="pop-root"></div><div class="cart-fixed"><div id="flybar" hidden></div><div id="cartbar" hidden></div></div><div class="cart-esp"></div>`;
 }
@@ -669,8 +685,10 @@ on('st-orden', (d, el) => { S.orden = ORDEN.some(o => o[0] === el.value) ? el.va
 let ultY = 0;
 window.addEventListener('scroll', () => {
   const sr = document.querySelector('#search-row.sr-c'); if (!sr) return;
-  const y = window.scrollY, abajo = y > ultY + 6, arriba = y < ultY - 4;
-  if (y > 200 && abajo && document.activeElement !== $('#srch')) sr.classList.add('oculta'); else if (arriba || y <= 200) sr.classList.remove('oculta');
+  // v2.42.1: se esconde solo si ya quedó pegada arriba (si todavía está en su lugar, al subirse tapaba las fichas de arriba)
+  const y = window.scrollY, abajo = y > ultY + 6, arriba = y < ultY - 4, sn = $('#sr-sent'), pegada = !!sn && sn.getBoundingClientRect().top < -2;
+  if (!pegada) sr.classList.remove('oculta');
+  else if (abajo && document.activeElement !== $('#srch')) sr.classList.add('oculta'); else if (arriba) sr.classList.remove('oculta');
   if (abajo || arriba) ultY = y;
 }, { passive: true });
 function pintarGrid() {
@@ -731,7 +749,7 @@ function pintarGrid() {
       <div class="pbody"><div class="pname" data-act="st-ver" data-id="${p.id}">${esc(p.nombre)}</div>${vars.length ? `<div class="vars" role="group" aria-label="Variante">${chipsVar(p, vi)}</div>` : ''}${vars.length > 1 && !p.agotado ? `<button class="mx-link" data-act="st-ver" data-id="${p.id}" data-mx="1">▦ Cargar varias opciones a la vez</button>` : ''}${precio}${gamiOn() ? '' : escalaHtml(p, true)}${ganHtml(p)}<div class="pqty">${ctrl}</div></div></div>`;
   }).join('');
   $('#mas').innerHTML = lista.length > S.limite ? `<div class="more"><button class="btn btn-s" data-act="st-mas">Ver más (${lista.length - S.limite} restantes)</button></div>` : '';
-  revelar();
+  revelar(); fxTienda();
 }
 // una fila del pedido rápido: mini foto, nombre y código, opción en línea, precio x12 (y x1 chico) y − [cantidad] +
 function filaTabla(p) {

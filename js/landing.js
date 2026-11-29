@@ -11,7 +11,7 @@ import { esc, fmt, on, $ } from './util.js';
 import { MARCA, PLANES, REFERENCIA, urlTiendaDe, itemPlan } from './marca.js';
 import { api } from './api.js';
 import { RUBROS } from './rubro.js';
-import { demoHtml, demoModo } from './demo.js'; import { rapidoHtml, estilosLpHtml } from './lp_estilos.js';   // v2.42
+import { demoHtml, demoModo } from './demo.js'; import { rapidoHtml } from './lp_estilos.js';   // v2.42
 import { cuposHtml, cargarCupos } from './fundadores.js';
 
 const SIM = { moneda: 'ARS', costoArs: 12000, costo: 10, dolar: 1200, m1: 50, m12: 20, ventas: 3000000 };
@@ -125,7 +125,7 @@ const PORQUE = [
   ['cero', '0% de comisión por venta', 'Gratis hasta 50 productos publicados, con pedidos y visitas ilimitados. No te cobramos un porcentaje de lo que vendés: si querés más, pagás un abono fijo, mensual o anual.']
 ];
 const MAS = [
-  ['Una sola tienda, por menor y por mayor', 'Un solo enlace: cada cliente ve su precio según cuánto lleva. Si querés, tus revendedores tienen su lista con código.'], ['Pesos o dólares', 'Tus precios en pesos, en dólares o con un botón para pasar de uno a otro (plan Pro).'], ['Estética automática por rubro', '16 estilos de lujo: colores, tipografía y fotos que van con lo que vendés.'], ['Descripciones automáticas', 'Fichas de producto escritas a partir del nombre y la foto (plan Eskala IA).'],
+  ['Una sola tienda, por menor y por mayor', 'Un solo enlace: cada cliente ve su precio según cuánto lleva.'], ['Pesos o dólares', 'Tus precios en pesos, en dólares o con un botón para pasar de uno a otro (plan Pro).'], ['Estética automática por rubro', '16 estilos de lujo: colores, tipografía y fotos que van con lo que vendés.'], ['Descripciones automáticas', 'Fichas de producto escritas a partir del nombre y la foto (plan Eskala IA).'],
   ['Lee tus datos como vengan', 'Fotos del proveedor con el precio escrito, capturas de canales, el chat de WhatsApp exportado, Excel, PDF o el CSV de tu tienda actual. Revisás y publicás con tu margen.'],
   ['Flyers y catálogo PDF en un toque', 'Elegís de 1 a 4 productos y sale la imagen vertical lista para tus Estados, con tu marca. Tus revendedores arman la suya en marca blanca, con su precio. Y tu lista completa, en PDF.'],
   ['Cada pedido, al instante en tu celular', 'Te llega un aviso como un mensaje, con el total y el cliente, aunque tengas el panel cerrado. El pedido entra ordenado: etapas, remito y mensajes de WhatsApp listos.'],
@@ -137,11 +137,11 @@ const GENERAL = [null, 'Subís la lista de tu proveedor (foto, PDF o Excel), pon
   ['Precios por menor y por mayor con el mismo enlace', 'Barra de progreso, x1 · x3 · x6 · x12, tus clientes ahorran, llevan más y sube tu ticket promedio!' , 'Empezás Gratis · Sin comisión por venta']];
 const PERFILES = {
   nuevo: ['Recién empiezo', 'Subís la foto de la lista de tu proveedor, ponés tu margen y hoy mismo tenés tu tienda lista para compartir.',
-    ['Lee fotos, capturas, PDF, Excel o el chat de WhatsApp', 'Los pedidos te llegan armados a tu WhatsApp', 'Empezás gratis y probás todo 14 días, sin comisión por venta']],
+    ['Lee fotos, capturas, PDF, Excel o el chat de WhatsApp', 'Los pedidos te llegan armados a tu WhatsApp', 'Gratis para siempre hasta 50 productos, sin comisión por venta']],
   tienda: ['Tengo una tienda', 'Tus clientes ven tu catálogo con fotos y precios al día, eligen talle o color, arman el carrito y te mandan el pedido por WhatsApp.',
-    ['Talles, colores y stock de cada uno', 'Promos, cupones y envío gratis desde el monto que elijas', 'Caja del día: efectivo y transferencia por separado']],
+    ['Vendés las 24 hs, aunque no estés atendiendo el WhatsApp', 'Promos que hacen llevar más: 3x2, 2da unidad al 50 % y envío gratis desde el monto que elijas', 'Sin comisión por venta: la plata entra directo a tu cuenta']],
   mayorista: ['Vendo por mayor', 'Dejá de mandar el PDF. Tus clientes entran a tu tienda, ven el precio según cuánto llevan y te mandan el pedido armado por WhatsApp.',
-    ['Precios x1 · x3 · x6 · x12 automáticos, con tu compra mínima', 'Costo en dólares o en pesos: si cambia el dólar, cambiás un número y se recalcula toda tu lista', 'Subís la lista nueva del proveedor y te marca qué subió, qué bajó y qué es nuevo', 'Lista para tus revendedores con código de acceso']],
+    ['Precios x1 · x3 · x6 · x12 automáticos, con tu compra mínima', 'Costo en dólares o en pesos: si cambia el dólar, cambiás un número y se recalcula toda tu lista', 'Subís la lista nueva del proveedor y te marca qué subió, qué bajó y qué es nuevo']],
 };   // v2.32.2: en la portada, solo estos tres (lo demás está adentro del panel)
 const perfilHtml = () => { const [, sub, pts] = PERFILES[LP.perfil] || GENERAL; return `<p class="lp-bajada">${sub}</p><ul class="lp-pts">${pts.map(x => `<li><i>${ICO.ok}</i>${x}</li>`).join('')}</ul>`; };
 on('lp-perfil', d => { if (!PERFILES[d.k]) return; LP.perfil = d.k; demoModo(d.k === 'mayorista' ? 'mayor' : 'menor'); const b = $('#lp-perfil-in'); if (b) b.innerHTML = perfilHtml(); document.querySelectorAll('[data-act=lp-perfil]').forEach(x => { const on_ = x.dataset.k === d.k; x.classList.toggle('on', on_); x.setAttribute('aria-pressed', on_); }); });
@@ -150,7 +150,7 @@ const FAQ = [
   ['¿Necesito saber programación?', 'No. Creás la cuenta, ponés el nombre de tu negocio y tu WhatsApp, y una guía te acompaña paso a paso. Si te trabás, tocás “Ayuda” y escribís tu problema.'],
   ['¿Me cobran comisión por cada venta?', 'No. Pagás solo el abono mensual. Si cobrás con Mercado Pago, la plata entra directo a tu cuenta y solo aplica la comisión de Mercado Pago.'],
   ['¿Cuántos productos y pedidos puedo tener?', 'En el plan Gratis publicás hasta 50 productos, para siempre (borradores y ocultos no cuentan); en los planes pagos, todos los que quieras. Los pedidos no tienen límite en ningún plan.'],
-  ['¿Puedo vender por menor y por mayor con el mismo enlace?', 'Sí, es una sola tienda: cada cliente ve su precio según cuánto lleva. Si querés, tus revendedores entran con un código a su lista (plan Pro).'],
+  ['¿Puedo vender por menor y por mayor con el mismo enlace?', 'Sí, es una sola tienda: cada cliente ve su precio según cuánto lleva. Los precios por mayor son desde el plan Pro.'],
   ['¿Sirve para ropa y calzado?', 'Sí. Cargás los talles con un toque (XS a XXL, 35 al 45, niños o jean) y el stock de cada uno: tu cliente elige el talle con un botón, los que se agotan aparecen tachados y nadie puede pedir más de lo que tenés. Puede llevar varios talles del mismo modelo y todos suman para el precio por cantidad. Y le mostrás tu guía de talles.'],
   ['¿Cómo cargo mi lista de precios?', 'Subís lo que te manda el proveedor: fotos, capturas, el chat de WhatsApp, un Excel, un PDF o el CSV de tu tienda actual. La app lee nombre y costo, vos revisás y elegís cómo publicarlo.'],
   ['¿Cómo me llegan los pedidos?', 'Tu cliente arma el carrito y te manda el ticket por WhatsApp con el detalle, el total, el envío y tu alias. Además te llega un aviso al celular apenas entra, y en el panel lo seguís por etapas.'],
@@ -163,7 +163,7 @@ const FAQ = [
 const VS = [
   ['Comisión por cada venta', '0%, siempre', 'Hasta 2% si no cobrás con su medio de pago', '0%'],
   ['Precios por cantidad (x1 · x3 · x6 · x12)', 'Automáticos, desde el plan Pro', 'Un solo descuento por cantidad, o variantes cargadas a mano producto por producto', 'A mano, en cada mensaje'],
-  ['Lista mayorista separada del público', `Con código de acceso, desde ${fmt(PLANES.find(p => p.id === 'pro').precio)}/mes`, `Recién en planes de ${fmt(REFERENCIA.plan)}/mes o más`, 'Mandando un PDF'],
+  ['Pedidos por WhatsApp', 'Te llega el pedido armado: detalle, total, envío y tu alias', 'Según el plan o con apps aparte', 'Lo armás mensaje por mensaje'],
   ['Precio calculado desde tu costo y el dólar', 'Sí: cambia el dólar y se recalcula todo', 'Cargás el precio final de cada producto', 'Rehacés la lista entera'],
   ['Cargar la lista del proveedor', 'Excel o CSV en todos los planes; fotos, capturas, chats de WhatsApp y PDF desde el plan Pro', 'Una planilla con su formato', 'No aplica'],
   ['Flyers para Estados e historias', 'En un toque: con tu marca, o en marca blanca para que tus revendedores publiquen con su precio', 'Los armás aparte, en una app de diseño', 'Con capturas de pantalla'],
@@ -280,7 +280,7 @@ export function inicio(app) {
     ${cuposHtml()}</div></section>
 
   <ul class="lp-conf"><li><i>${ICO.cero}</i><b>0% de comisión</b>por cada venta</li><li><i>${ICO.infinito}</i><b>Gratis</b>hasta 50 productos, sin límite de pedidos</li><li><i>${ICO.candado}</i><b>Sin permanencia</b>te vas cuando quieras</li><li><i>${ICO.chat}</i><b>Soporte humano real</b>te ayudamos a armar tu tienda</li></ul>
-  ${rapidoHtml()}${estilosLpHtml()}
+  ${rapidoHtml()}
   <section class="lp-sec lp-gbsec"><div class="lp-gbsec-tx"><h2>Así compra tu cliente: cada escalón baja el precio</h2><p class="lp-sub">Precios por cantidad x1 · x3 · x6 · x12, automáticos. Tocá <b>+</b> y mirá cómo baja: son los precios reales de un producto de <b>Lua Beauty</b>.</p>
     <p class="lp-real"><img src="/img/lua/lua-logo.png" alt="" width="28" height="28" loading="lazy">Tienda real de Lua Beauty · cosmética y skincare</p></div><div id="lp-gb">${gbHtml()}</div></section>
 
@@ -290,9 +290,9 @@ export function inicio(app) {
 
   <section class="lp-sec"><h2>¿Por qué elegir ${N}?</h2><div class="lp-grid lp-grid4">${PORQUE.map(([i, t, d]) => `<div class="lp-card"><span class="i" aria-hidden="true">${ICO[i]}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div>
     <details class="lp-mas"><summary>Ver todo lo que incluye</summary><ul>${MAS.map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('')}</ul></details>
-    <details class="lp-mas lp-sim" id="lp-simular"><summary>Simulá tus precios con un producto tuyo</summary>
-    <div id="lp-sim-f">${simForm()}</div>
-    <div id="lp-sim1">${simPrecios()}</div></details></section>
+
+
+    </section>
 
   <section class="lp-sec lp-ver" id="negocio"><h2>Todo tu negocio en un lugar</h2><p class="lp-sub">No es solo un catálogo: pedidos, caja, presupuestos, quién te debe y qué reponer, en el mismo panel. Capturas reales del panel con datos de ejemplo.</p>
     ${negocioHtml()}
@@ -302,7 +302,7 @@ export function inicio(app) {
 
   <section class="lp-sec" id="comparar"><h2>Compará antes de elegir</h2><p class="lp-sub">Las plataformas tradicionales cobran el abono más un porcentaje de cada venta. Nosotros, solo el abono.</p>
     <div class="lp-sim lp-costo"><label class="lp-range">Vendés por mes: <b id="lp-v">${fmt(SIM.ventas)}</b><input type="range" min="500000" max="30000000" step="500000" value="${SIM.ventas}" data-input="lp-ventas" aria-label="Ventas por mes"></label>
-    <div id="lp-sim2">${simCosto()}</div>${catalogoHtml()}</div>
+    <div id="lp-sim2">${simCosto()}</div></div>
     <details class="lp-mas lp-vsd"><summary>Ver la comparación punto por punto</summary><div class="lp-vsw"><table class="lp-vs"><thead><tr><th></th><th class="on">${N}</th><th>Plataforma tradicional</th><th>Solo WhatsApp y planilla</th></tr></thead><tbody>${VS.map(r => `<tr><td>${r[0]}</td><td class="on">${r[1]}</td><td>${r[2]}</td><td class="no">${r[3]}</td></tr>`).join('')}</tbody></table></div></details>
     <p class="hint" style="margin-top:8px">Comparación general con los planes y condiciones publicados por plataformas líderes a ${esc(REFERENCIA.fecha)}. Cada una tiene sus particularidades.</p></section>
 
@@ -312,9 +312,9 @@ export function inicio(app) {
     ${ANUAL ? `<div class="seg pl-periodo" id="lp-periodo" role="group" aria-label="Forma de pago"><button class="${LP.anual ? '' : 'on'}" data-act="lp-periodo" data-v="mes" aria-pressed="${!LP.anual}">Mensual</button><button class="${LP.anual ? 'on' : ''}" data-act="lp-periodo" data-v="anual" aria-pressed="${LP.anual}">Anual · ${12 - ANUAL === 1 ? '1 mes gratis' : (12 - ANUAL) + ' meses gratis'}</button></div>` : ''}
     <div id="lp-planes-in">${planesLanding()}</div>
     ${setupHtml()}
-    <ul class="lp-gar">${GAR.map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('')}</ul></section>
+    </section>
 
-  <section class="lp-sec"><h2>Así arrancás</h2><ol class="home-steps"><li id="lp-paso1">Creás tu cuenta con email y contraseña.</li><li>Ponés el nombre de tu negocio y tu WhatsApp: te armamos la tienda con productos de ejemplo.</li><li>Una guía te lleva paso a paso: tu logo, tu alias, tu lista de precios y tus envíos.</li><li>Compartís tu enlace y los pedidos te llegan al WhatsApp.</li></ol></section>
+
 
   <section class="lp-sec" id="faq"><h2>Preguntas frecuentes</h2><div class="st-faq-l">${FAQ.map(([p, r]) => `<details><summary>${p}</summary><p>${r}</p></details>`).join('')}</div>
     ${wsp ? `<p class="lp-duda">¿Te quedó una duda? <a href="${wsp}" target="_blank" rel="noopener">Escribinos por WhatsApp</a> y te respondemos.</p>` : ''}</section>
@@ -324,7 +324,7 @@ export function inicio(app) {
   <footer class="lp-foot"><div><b class="lp-logo"><img src="/logo.svg" alt="" width="24" height="24">${N}</b><p>Tu tienda mayorista y minorista con precios por cantidad y pedidos por WhatsApp.</p>${tit ? `<p class="lp-tit">${esc(tit)}${MARCA.CUIT && !/^\[/.test(MARCA.CUIT) ? ' · CUIT ' + esc(MARCA.CUIT) : ''}</p>` : ''}</div>
     <nav aria-label="Enlaces"><a href="#/registro">${CTA}</a><a href="#/login">Ingresar</a>${wsp ? `<a href="${wsp}" target="_blank" rel="noopener">Soporte por WhatsApp</a>` : ''}${MARCA.EMAIL_CONTACTO ? `<a href="mailto:${esc(MARCA.EMAIL_CONTACTO)}">${esc(MARCA.EMAIL_CONTACTO)}</a>` : ''}<a href="#/terminos">Términos y condiciones</a><a href="#/privacidad">Privacidad</a></nav></footer></div>
   <div class="lp-fijo" id="lp-fijo" hidden><span><b>${N}</b>Gratis hasta 50 productos · sin tarjeta</span><a class="btn btn-p btn-sm" href="#/registro">${CTA}</a></div>`;
-  cargarCupos(); autoBarra(); cargarDemos(); iniciarVideo(); conGoogle();
+  cargarCupos(); autoBarra(); cargarDemos(); iniciarVideo();
   // en el celular, el botón queda fijo abajo cuando el del encabezado ya quedó arriba.
   // v2.32: se mira en cada scroll (con el video arriba, el botón arranca fuera de pantalla y un salto largo no lo "cruza")
   if (FIJO) { window.removeEventListener('scroll', FIJO); FIJO = null; }
@@ -335,8 +335,6 @@ export function inicio(app) {
     window.addEventListener('scroll', fijo, { passive: true }); fijo();
   }
 }
-// v2.42: si Google está activado, el paso 1 lo dice
-async function conGoogle() { try { const p = await api.proveedores(); const e = $('#lp-paso1'); if (e && p && p.google) e.textContent = 'Creás tu cuenta en un toque con Google (o con email y contraseña).'; } catch (e) { } }
 // v2.31: tiendas reales que prestaron la suya como demo (con permiso de la dueña; las elige el admin). Sin ninguna, la sección no aparece.
 const MODAL = { mayorista: 'Por mayor', minorista: 'Al público', hibrido: 'Por mayor y al público' };
 async function cargarDemos() {
@@ -350,6 +348,4 @@ async function cargarDemos() {
   sec.hidden = false;
   const u = $('#lp-demo-url'); if (u) u.hidden = true;   // con demos reales, el botón viejo sobra
 }
-on('lp-mon', d => { if (!['ARS', 'USD'].includes(d.v) || SIM.moneda === d.v) return; SIM.moneda = d.v; const f = $('#lp-sim-f'), b = $('#lp-sim1'); if (f) f.innerHTML = simForm(); if (b) b.innerHTML = simPrecios(); });
-on('lp-sim', (d, el) => { const v = Number(el.value); if (!(v >= 0)) return; SIM[d.k] = v; const b = $('#lp-sim1'); if (b) b.innerHTML = simPrecios(); });
 on('lp-ventas', (d, el) => { SIM.ventas = Number(el.value); const b = $('#lp-sim2'), t = $('#lp-v'); if (t) t.textContent = fmt(SIM.ventas); if (b) b.innerHTML = simCosto(); });

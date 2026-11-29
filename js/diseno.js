@@ -428,18 +428,24 @@ on('hx-k', (d, el) => { const h = heroB(); if (el.checked) delete h[d.k]; else h
 on('hx-set', (d, el) => { heroB()[d.k] = el.value; if (el.tagName === 'SELECT') P.repintar(); else repPrev(); });
 // ---- v2.41 · banners de categoría automáticos ----
 function cbEditor(d) {
-  const c = catbanCfg(d), prods = prodsAct(), plan = c ? planBanners(prods) : null, n = new Set(prods.map(p => p.categoria)).size;
-  const txt = !plan ? 'Aparecen cuando tengas 2 categorías o más (o una sola con 3 marcas o más).' : plan.tipo === 'marca' ? `Tenés una sola categoría con ${plan.banners.length} marcas: se ve un banner por marca.`
-    : plan.pills.length ? `Tenés ${n} categorías: se ven las 5 con más productos como banners y el resto como pastillas. Si preferís agruparlas a tu manera, usá “Banners de rubro”.` : `Se ven tus ${n} categorías como banners.`;
-  const it = ([cat, k]) => { const img = fotoBanner('cat', cat, prods, c.imgs), own = !!(c.imgs && c.imgs[cat]);
-    return `<div class="cbe-it"><span class="cbe-im">${img ? `<img src="${esc(img)}" alt="">` : 'sin foto'}</span><span class="cbe-n">${esc(cat)}<small>${k} ${k === 1 ? 'producto' : 'productos'}${own ? ' · imagen propia' : ''}</small></span><span class="cbe-acc"><label class="filebtn">🖼️ ${own ? 'Cambiar' : 'Imagen propia'}<input type="file" accept="image/*" data-change="cb-img" data-c="${esc(cat)}"></label>${own ? `<button type="button" class="btn btn-s btn-sm" data-act="cb-noimg" data-c="${esc(cat)}">Usar la de sus productos</button>` : ''}${D.subCb === cat ? '<span class="spin"></span>' : ''}</span></div>`; };
+  const c = catbanCfg(d), raw = d.catban || {}, prods = prodsAct(), plan = c ? planBanners(prods) : null, n = new Set(prods.map(p => p.categoria)).size, m = plan && plan.tipo === 'marca';
+  const txt = !plan ? 'Aparecen cuando tengas 2 categorías o más (o una sola con 3 marcas o más).' : m ? `Tenés una sola categoría con ${plan.banners.length} marcas: se ve un banner por marca.`
+    : plan.pills.length ? `Tenés ${n} categorías: las 5 con más productos van como banners y el resto como pastillas.` : '';
+  const noms = raw.nombres && typeof raw.nombres === 'object' ? raw.nombres : {};
+  const it = ([v, k]) => { const img = fotoBanner(plan.tipo, v, prods, c.imgs), own = !!(c.imgs && c.imgs[v]);
+    return `<div class="cbe-it"><span class="cbe-im">${img ? `<img src="${esc(img)}" alt="">` : 'sin foto'}</span><span class="cbe-n"><input class="fi cbe-tit" maxlength="40" value="${esc(noms[v] || '')}" placeholder="${esc(v)}" data-input="cb-nom" data-c="${esc(v)}" aria-label="Título del banner ${esc(v)}"><small>${k} ${k === 1 ? 'producto' : 'productos'}${own ? ' · imagen propia' : ''}</small></span>
+      <span class="cbe-acc"><label class="filebtn">🖼️ ${own ? 'Cambiar' : 'Imagen'}<input type="file" accept="image/*" data-change="cb-img" data-c="${esc(v)}"></label>${own ? `<button type="button" class="btn btn-s btn-sm" data-act="cb-noimg" data-c="${esc(v)}" aria-label="Usar la foto de sus productos">✕</button>` : ''}${D.subCb === v ? '<span class="spin"></span>' : ''}</span></div>`; };
   return `<fieldset class="dz-fs" id="dz-cb" data-prev="catban"><legend>🖼️ Banners de categoría <label class="dz-sw"><input type="checkbox" data-change="cb-on" ${c ? 'checked' : ''}> mostrar</label></legend>
-    <p class="hint">Una tarjeta grande por categoría, con la primera foto real de sus productos y cuántos tiene. Reemplazan a los botones de categorías.</p>
-    ${c ? `<p class="hint">${esc(txt)}</p>${d.rubros && d.rubros.activo ? '<p class="hint">Como tenés “Banners de rubro” prendidos, en la portada se ven esos.</p>' : ''}${plan && plan.tipo === 'cat' ? `<div class="cbe-list">${plan.banners.map(it).join('')}</div>` : ''}` : ''}</fieldset>`;
+    ${c ? `${d.rubros && d.rubros.activo ? '<p class="hint">Como tenés “Banners de rubro” prendidos, en la portada se ven esos.</p>' : ''}${txt ? `<p class="hint">${esc(txt)}</p>` : ''}
+    ${plan ? `<div class="fg"><label class="flabel" for="cb-tit">Título de la sección</label><input class="fi" id="cb-tit" maxlength="40" value="${esc(raw.titulo || '')}" placeholder="${m ? 'Comprá por marca' : 'Comprá por categoría'}" data-input="cb-set" data-k="titulo"></div>
+    <div class="cbe-list">${plan.banners.concat(plan.pills).map(it).join('')}</div>` : ''}` : ''}</fieldset>`;
 }
 const cbB = () => { const o = dis(); if (!o.catban || typeof o.catban !== 'object') o.catban = {}; if (!o.catban.imgs || typeof o.catban.imgs !== 'object') o.catban.imgs = {}; return o.catban; };
 on('cb-on', (d, el) => { cbB().activo = el.checked; P.repintar(); });
 on('cb-noimg', d => { delete cbB().imgs[d.c]; P.repintar(); });
+// v2.42.1 · títulos editables: el de la sección y el de cada banner (vacío = el nombre de la categoría)
+on('cb-nom', (d, el) => { const c = cbB(); if (!c.nombres || typeof c.nombres !== 'object') c.nombres = {}; c.nombres[d.c] = el.value; repPrev(); });
+on('cb-set', (d, el) => { cbB()[d.k] = el.value; repPrev(); });
 on('cb-img', async (d, el) => {
   const f = el.files[0], c = d.c; if (!f) return; D.subCb = c; P.repintar();
   try { const bl = await redimensionar(f, 1000); cbB().imgs[c] = await api.subirFoto(P.t.id, bl, 'categoria-' + Date.now()); D.err = ''; } catch (e) { D.err = e.message; }
@@ -491,8 +497,10 @@ function limpio() {
   if (estiloDe(d)) o.estilo = d.estilo;
   const hr = d.hero; if (hr && typeof hr === 'object') { const y = {}; if (typeof hr.activo === 'boolean') y.activo = hr.activo; ['top3', 'estrella', 'confianza'].forEach(k => { if (hr[k] === false) y[k] = false; });
     if (s(hr.titulo)) y.titulo = s(hr.titulo).slice(0, 60); if (s(hr.texto)) y.texto = s(hr.texto).slice(0, 120); if (s(hr.prod) && (P.prods || []).some(p => p.id === hr.prod)) y.prod = hr.prod; if (Object.keys(y).length) o.hero = y; }
-  const cbr = d.catban; if (cbr && typeof cbr === 'object') { const y = {}, im = {}; if (typeof cbr.activo === 'boolean') y.activo = cbr.activo;
-    Object.entries(cbr.imgs || {}).forEach(([k, v]) => { if (catsP.has(k) && typeof v === 'string' && /^https:\/\/[^\s"'<>]+$/.test(v) && Object.keys(im).length < 40) im[String(k).slice(0, 60)] = v; }); if (Object.keys(im).length) y.imgs = im; if (Object.keys(y).length) o.catban = y; }
+  const cbr = d.catban; if (cbr && typeof cbr === 'object') { const y = {}, im = {}, nm = {}, okK = new Set([...catsP, ...(P.prods || []).map(p => String(p.marca || '').trim()).filter(Boolean)]); if (typeof cbr.activo === 'boolean') y.activo = cbr.activo;
+    Object.entries(cbr.imgs || {}).forEach(([k, v]) => { if (okK.has(k) && typeof v === 'string' && /^https:\/\/[^\s"'<>]+$/.test(v) && Object.keys(im).length < 40) im[String(k).slice(0, 60)] = v; }); if (Object.keys(im).length) y.imgs = im;
+    Object.entries(cbr.nombres || {}).forEach(([k, v]) => { const t = s(v).slice(0, 40); if (okK.has(k) && t && t !== k && Object.keys(nm).length < 40) nm[String(k).slice(0, 60)] = t; }); if (Object.keys(nm).length) y.nombres = nm;
+    if (s(cbr.titulo)) y.titulo = s(cbr.titulo).slice(0, 40); if (Object.keys(y).length) o.catban = y; }
   if (typeof d.destacados === 'boolean') o.destacados = d.destacados;
   return o;
 }
@@ -512,6 +520,7 @@ on('dz-guardar', async () => {
   if (D.tema && D.tema !== P.t.tema) cambios.tema = D.tema;
   try { P.t = await api.guardarTienda(P.t.id, cambios) || P.t; D.d = null; D.color = null; D.tema = null; D.err = ''; D.msg = '¡Diseño guardado! Ya lo ven tus clientes.'; toast('Diseño guardado'); }
   catch (e) {
+    if (/Revisá el diseño/.test(e.message) && o.catban && (o.catban.nombres || o.catban.titulo)) { D.err = 'Para guardar los títulos de los banners falta actualizar la base: corré la migración 38 (38-migracion_v2.42.1.sql) en Supabase.'; D.msg = ''; return P.repintar(); }
     if (/Revisá el diseño/.test(e.message) && (o.estilo || o.hero || o.catban || 'destacados' in o)) { D.err = 'Para guardar el estilo de lujo, el hero o los banners de categoría falta actualizar la base: corré la migración 37 (37-migracion_v2.41.sql) en Supabase.'; D.msg = ''; return P.repintar(); }
     const nuevo = o.rubros || o.look || (o.banners || []).some(b => b.ir);
     D.err = /Revisá el diseño/.test(e.message) && nuevo ? 'Para guardar los banners de rubro, el estilo o a dónde lleva cada banner falta actualizar la base: corré la migración v2.21 (17-migracion_v2.21.sql) en Supabase.'
