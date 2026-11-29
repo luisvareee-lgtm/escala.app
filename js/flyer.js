@@ -4,6 +4,7 @@
 //             'comercio' (panel: con logo, nombre, enlace y WhatsApp de la tienda)  y  'demo' (portada).
 import { esc, fmt, on, toast, store, debounce, copiar } from './util.js';
 import { ESTILOS_PRO, CODIGOS, estiloDeCodigo, escenaIA } from './flyer_pro.js';
+import { ESTILOS_AG, CLAVES_AG, TIPOS, tipoDeLook, FUENTES_CANVAS } from './flyer_agencia.js';
 import { LOOKS, lookAuto, VIDEOS, COD_VIDEO, videoDeCodigo, DURACIONES, promptImagen, promptVideo } from './estudio_ia.js';
 import { previa, parar, grabar, formatoVideo, W as VW, H as VH } from './shorts.js';
 
@@ -146,6 +147,25 @@ function dibujarPie(ctx, T, logo, py, o = {}) {
 // lo que los estilos publicitarios (flyer_pro.js) usan del estudio
 const K = { txt, rr, parrafo, renglones, foto, sticker, tachar, precioDe, antesDe, fuente, mezcla, lum, num, fmt, F, pie: dibujarPie };
 
+// v2.38 · las tipografías de diseño (Fraunces, Barlow Condensed, Plus Jakarta Sans) tienen que estar cargadas antes de dibujar
+let FUENTES = null;
+function fuentes() {
+  if (!FUENTES) FUENTES = (async () => { try { if (!document.fonts) return; await Promise.race([Promise.all(FUENTES_CANVAS.map(f => document.fonts.load(f))).then(() => document.fonts.ready), new Promise(r => setTimeout(r, 2500))]); } catch (e) { } })();
+  return FUENTES;
+}
+// los códigos: los 5 estilos nuevos, los de antes (/luxury, /ugc…) y los clásicos (/oscuro, /claro, /vibrante)
+const ALIAS = { 'minimalposter-pt': 'editorial', minimalposter: 'editorial', 'herooffer-minimal': 'ofertapro', herooffer: 'ofertapro', 'oferta-pro': 'ofertapro', oferta: 'ofertapro', cleanflyer: 'catalogo', 'catalogo-limpio': 'catalogo', 'lujo-oscuro': 'lujo', bold: 'urbano', 'urbano-bold': 'urbano' };
+function codigoAEstilo(v) {
+  const k = String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^\//, '').replace(/\s+/g, '-');
+  if (ALIAS[k]) return ALIAS[k]; if (ESTILOS_AG[k] || ESTILOS[k]) return k; return estiloDeCodigo(k);
+}
+// estilo de arranque: el que se usó la última vez o el que mejor le queda a la estética del rubro
+function estiloInicial() {
+  const g = store.get('fly:estilo2', ''); if (ESTILOS_AG[g] || ESTILOS[g] || ESTILOS_PRO[g]) return g;
+  const lk = lookDe(); if (F.items.length && F.items.every(i => i.pct > 0)) return 'ofertapro';
+  return ['urbano', 'industrial', 'tech'].includes(lk) ? 'urbano' : lk === 'lujo' ? 'lujo' : ['beauty', 'moda'].includes(lk) ? 'editorial' : 'catalogo';
+}
+
 /* ---------- el flyer ---------- */
 export async function dibujar(canvas) {
   const ctx = canvas.getContext('2d'), its = F.items.slice(0, 4), T = tema(F.estilo, F.modo === 'comercio' && F.marca ? F.marca.color : null);
@@ -153,9 +173,16 @@ export async function dibujar(canvas) {
   const logo = F.modo === 'comercio' && F.marca ? await cargar(F.marca.logo) : null;
   F.textos = []; F.fallos = its.filter((it, i) => it.img && !ims[i]).length;
   // estilos publicitarios (/productworld, /luxury, /metaads…): cada uno arma su propia composición
-  const pro = ESTILOS_PRO[F.estilo], ia = its.length === 1 ? F.ia : null, alto = pro && pro.alto && !ia ? pro.alto : H;
+  await fuentes();
+  const ag = ESTILOS_AG[F.estilo], pro = !ag && ESTILOS_PRO[F.estilo], ia = its.length === 1 ? F.ia : null, alto = pro && pro.alto && !ia ? pro.alto : H;
   if (canvas.height !== alto) canvas.height = alto;
   canvas.style.aspectRatio = W + ' / ' + alto;
+  if (ag) {   // v2.38: los 5 estilos principales, con la tipografía según la estética
+    const lk = lookDe(), tipo = F.estilo === 'urbano' ? 'cond' : F.estilo === 'lujo' ? 'serif' : tipoDeLook(lk);
+    const color = F.modo === 'comercio' && F.marca && HEX.test(F.marca.color || '') ? F.marca.color : LOOKS[lk].color;
+    ctx.save(); ag.dibujar(ctx, K, { W, H, its, ims, logo, color, ia, fam: { t: TIPOS[tipo], p: TIPOS.sans } }); ctx.restore();
+    return terminar(canvas);
+  }
   if (pro || ia) {
     const color = F.modo === 'comercio' && F.marca && HEX.test(F.marca.color || '') ? F.marca.color : null;
     const quien = F.modo === 'comercio' && F.marca ? F.marca.nombre : F.modo === 'demo' ? 'Tu marca' : (F.pie.nombre.trim() || 'Mis recomendados');
@@ -217,39 +244,49 @@ function pintar() {
   const r = raiz(); if (!F.abierto) { parar(); r.innerHTML = ''; return; }
   const rev = F.modo === 'reventa', com = F.modo === 'comercio', varios = F.items.length > 1, ia = com && F.iaCfg, video = ia && F.tab === 'video';
   const chips = (act, lista, sel) => lista.map(([v, t]) => `<button type="button" class="pill ${sel === v ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}" aria-pressed="${sel === v}">${esc(t)}</button>`).join('');
-  const lk = lookDe(), looks = `<div class="fg"><span class="flabel">Estética <small class="muted">· según tu rubro, o elegí otra</small></span><div class="fl-chips">${chips('fl-look', [['auto', '✨ Auto: ' + LOOKS[lookAuto(F.rubro, F.items)].n], ...Object.entries(LOOKS).map(([k, L]) => [k, L.ico + ' ' + L.n])], F.look)}</div></div>`;
-  const tabs = ia ? `<div class="fl-tabs" role="tablist">${[['img', '🖼️ Imagen'], ['video', '🎬 Video (Short)']].map(([k, t]) => `<button type="button" role="tab" class="${F.tab === k ? 'on' : ''}" aria-selected="${F.tab === k}" data-act="fl-tab" data-v="${k}">${t}</button>`).join('')}</div>` : '';
-  r.innerHTML = `<div class="modal-bg" data-act="fl-bg"><div class="modal modal-ancho fl" role="dialog" aria-modal="true" aria-label="Crear flyer">
+  const tabs = ia ? `<div class="fl-tabs" role="tablist">${[['img', '🖼️ Flyer'], ['video', '🎬 Video (Short)']].map(([k, t]) => `<button type="button" role="tab" class="${F.tab === k ? 'on' : ''}" aria-selected="${F.tab === k}" data-act="fl-tab" data-v="${k}">${t}</button>`).join('')}</div>` : '';
+  r.innerHTML = `<div class="modal-bg" data-act="fl-bg"><div class="modal modal-ancho fl" role="dialog" aria-modal="true" aria-label="Estudio creativo">
     <div class="view-title">${video ? '🎬 Video para Estados, Reels y TikTok' : `📸 ${varios ? `Flyer con ${F.items.length} productos` : 'Flyer del producto'}`}</div>
-    <p class="hint">${video ? 'Short vertical 9:16 con tu producto, tu precio y tu marca al final. Se arma en tu celular o compu, sin costo por video.' : rev ? 'Imagen vertical lista para tus Estados de WhatsApp o historias. <b>Sale sin datos de la tienda</b>: solo tu precio y tu contacto.' : com ? 'Imagen vertical con tu marca, tu enlace y tu WhatsApp, lista para Estados e historias.' : 'Así se ve un flyer armado con lo que leímos de tu lista.'}</p>
-    ${tabs}${video ? videoHtml(chips, looks) : `<div class="fl-grid"><div class="fl-prev"><canvas id="fl-canvas" width="${W}" height="${H}" role="img" aria-label="Flyer"></canvas><p class="hint" id="fl-nota" role="status"></p></div>
+    ${tabs}${video ? videoHtml(chips) : `<div class="fl-grid"><div class="fl-prev"><canvas id="fl-canvas" width="${W}" height="${H}" role="img" aria-label="Flyer"></canvas><p class="hint" id="fl-nota" role="status"></p></div>
     <div class="fl-ctrl">
-      <div class="fg"><span class="flabel">Estilo</span><div class="fl-chips">${chips('fl-estilo', Object.entries(ESTILOS), F.estilo)}</div></div>
-      <div class="fg"><span class="flabel">Estilos publicitarios <small class="muted">· tocá uno o escribí su código</small></span><div class="fl-chips">${chips('fl-estilo', CODIGOS.map(k => [k, ESTILOS_PRO[k].ico + ' /' + (ESTILOS_PRO[k].cod || k)]), F.estilo)}</div>
-        <input class="fi fl-cod" id="fl-cod" placeholder="Escribí un código: /luxury, /cleanflyer, /herooffer-minimal…" data-input="fl-cod" aria-label="Código de estilo" autocomplete="off" autocapitalize="none" value="${esc(F.cod || '')}">
-        ${ESTILOS_PRO[F.estilo] ? `<p class="hint fl-desc"><b>${esc(ESTILOS_PRO[F.estilo].nombre)}:</b> ${esc(ESTILOS_PRO[F.estilo].desc)}${ESTILOS_PRO[F.estilo].alto && !F.ia ? ' Sale en formato 4:5, el de las publicaciones y anuncios del feed.' : ''}${F.precios === 'escalas' && !['cleanflyer'].includes(F.estilo) ? ' Muestra el precio por unidad (la tabla x1 · x3 · x6 · x12 va en los estilos clásicos y en /cleanflyer).' : ''}</p>` : ''}</div>
-      ${ia ? looks + iaHtml() : ''}
-      ${ESTILOS_PRO[F.estilo] || ia ? `<details class="fl-ia"><summary>🤖 Prompt para otra IA <small class="muted">(opcional)</small></summary><p class="hint">${ia ? 'Si preferís usar ChatGPT u otra IA: copialo y pegalo junto con la foto del producto.' : 'Copialo y pegalo en ChatGPT o Gemini junto con la foto del producto: te arma una foto realista en este estilo. Después podés usarla como foto del producto.'}</p><textarea class="fi" id="fl-prompt" rows="6" readonly aria-label="Prompt para IA">${esc(promptImagen(ESTILOS_PRO[F.estilo], lk, F.items))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-prompt">📋 Copiar prompt</button></details>` : ''}
-      <div class="fg"><span class="flabel">Etiqueta</span><div class="fl-chips">${chips('fl-badge', [...BADGES.map(b => [b, b]), ['', 'Sin etiqueta']], F.badge)}</div></div>
-      ${com && F.puedeEscalas ? `<div class="fg"><span class="flabel">Qué precio mostrar</span><div class="fl-chips">${chips('fl-precios', [['escalas', 'Tabla x1 · x3 · x6 · x12'], ['desde', 'Desde $… llevando 12'], ...(F.items.some(i => i.min > 0) ? [['minorista', 'Precio minorista']] : [['unico', 'Solo precio x1']])], F.precios)}</div></div>` : ''}
+      <div class="fg"><span class="flabel">Elegí un estilo</span><div class="fl-cards">${CLAVES_AG.map(k => `<button type="button" class="fl-card ${F.estilo === k ? 'on' : ''}" data-act="fl-estilo" data-v="${k}" aria-pressed="${F.estilo === k}"><b>${ESTILOS_AG[k].ico} ${esc(ESTILOS_AG[k].nombre)}</b><small>${esc(ESTILOS_AG[k].desc)}</small></button>`).join('')}</div>
+        ${ESTILOS_AG[F.estilo] ? '' : `<p class="hint fl-desc">Estilo elegido por código: <b>${esc((ESTILOS_PRO[F.estilo] || {}).nombre || ESTILOS[F.estilo] || F.estilo)}</b>.</p>`}</div>
+      ${ia ? iaHtml() : ''}
       ${rev || F.modo === 'demo' ? `<div class="fg"><span class="flabel">${rev ? 'Tu precio de venta al público' : 'Precio que muestra'}</span>${F.items.map((it, i) => `<label class="fl-precio"><span>${esc(it.nombre)}</span><span class="fl-pin"><i>$</i><input class="fi" inputmode="numeric" data-input="fl-precio" data-i="${i}" value="${num(it.precio)}" aria-label="Precio de ${esc(it.nombre)}"></span></label>`).join('')}${rev ? '<p class="hint">Es el precio que ven tus clientes. Lo que te cuesta a vos no aparece.</p>' : ''}</div>` : ''}
       ${rev ? `<div class="fg"><span class="flabel">Tu contacto al pie <small class="muted">(opcional)</small></span><input class="fi" data-input="fl-pie" data-k="nombre" maxlength="40" placeholder="Tu nombre o el de tu emprendimiento" value="${esc(F.pie.nombre)}" aria-label="Tu nombre o marca"><input class="fi" style="margin-top:6px" data-input="fl-pie" data-k="wsp" maxlength="24" inputmode="tel" placeholder="Tu WhatsApp" value="${esc(F.pie.wsp)}" aria-label="Tu WhatsApp"></div>` : ''}
+      ${avanzadoHtml(chips, com)}
       <div class="stack"><button class="btn btn-wa" data-act="fl-compartir">📲 Compartir en WhatsApp / Instagram</button><button class="btn btn-s" data-act="fl-bajar">⬇️ Descargar imagen PNG</button><button class="btn btn-s" data-act="fl-cerrar">Cerrar</button></div>
     </div></div>`}</div></div>`;
   if (video) arrancarPrevia(); else { parar(); dibujar(document.getElementById('fl-canvas')); }
 }
+// ⚙️ lo avanzado, cerrado de entrada: estética, etiqueta, qué precio mostrar, códigos y el prompt para otra IA
+function avanzadoHtml(chips, com) {
+  const lk = lookDe();
+  return `<details class="fl-av"${F.av ? ' open' : ''}><summary data-act="fl-av">⚙️ Personalizar estilo, estética o código</summary>
+    <div class="fg"><span class="flabel">Estética <small class="muted">· sale sola según tu rubro</small></span><div class="fl-chips">${chips('fl-look', [['auto', '✨ Auto: ' + LOOKS[lookAuto(F.rubro, F.items)].n], ...Object.entries(LOOKS).map(([k, L]) => [k, L.ico + ' ' + L.n])], F.look)}</div></div>
+    <div class="fg"><span class="flabel">Etiqueta</span><div class="fl-chips">${chips('fl-badge', [...BADGES.map(b => [b, b]), ['', 'Sin etiqueta']], F.badge)}</div></div>
+    ${com && F.puedeEscalas ? `<div class="fg"><span class="flabel">Qué precio mostrar</span><div class="fl-chips">${chips('fl-precios', [['escalas', 'Tabla x1 · x3 · x6 · x12'], ['desde', 'Desde $… llevando 12'], ...(F.items.some(i => i.min > 0) ? [['minorista', 'Precio minorista']] : [['unico', 'Solo precio x1']])], F.precios)}</div></div>` : ''}
+    <div class="fg"><span class="flabel">Código de estilo</span><input class="fi fl-cod" id="fl-cod" placeholder="/minimalposter-pt, /herooffer-minimal, /cleanflyer, /luxury…" data-input="fl-cod" aria-label="Código de estilo" autocomplete="off" autocapitalize="none" value="${esc(F.cod || '')}">
+      <p class="hint">Códigos: /minimalposter-pt · /herooffer-minimal · /cleanflyer · ${CODIGOS.filter(k => !['minimalposter', 'herooffer', 'cleanflyer'].includes(k)).map(k => '/' + k).join(' · ')} · /oscuro · /claro · /vibrante</p></div>
+    <div class="fg"><span class="flabel">🤖 Prompt para otra IA <small class="muted">(ChatGPT, Gemini…)</small></span><textarea class="fi" id="fl-prompt" rows="5" readonly aria-label="Prompt para IA">${esc(promptImagen(ESTILOS_AG[F.estilo] || ESTILOS_PRO[F.estilo], lk, F.items))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-prompt">📋 Copiar prompt</button></div>
+  </details>`;
+}
+on('fl-av', (d, el) => { F.av = !el.parentElement.open; });
 
-/* ---------- v2.37 · foto con IA ---------- */
+/* ---------- v2.37/v2.38 · foto con IA ---------- */
 function iaHtml() {
-  const c = F.iaCfg;
-  if (!c.foto) return `<div class="fg fl-iabox"><span class="flabel">✨ Foto con IA</span><p class="hint">La IA arma una foto publicitaria con tu producto real, en el estilo y la estética que elijas. <span class="tag warn">🔒 Mayorista IA</span></p></div>`;
-  if (F.items.length > 1) return `<div class="fg fl-iabox"><span class="flabel">✨ Foto con IA</span><p class="hint">La foto con IA se hace de a un producto: armá el flyer con uno solo.</p></div>`;
-  const ocupado = F.iaEstado === 'creando';
-  return `<div class="fg fl-iabox"><span class="flabel">✨ Foto con IA <small class="muted">· con tu foto real, en este estilo y estética</small></span>
-    ${F.ia ? `<p class="hint fl-iaok">✓ Usando la foto creada con IA. El precio, tu logo y tu enlace van encima.</p>` : ''}
-    <div class="fl-iabts"><button type="button" class="btn btn-p btn-sm" data-act="fl-ia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Creando la foto… (unos 20 s)' : F.ia ? '🔄 Crear otra' : '✨ Crear foto con IA'}</button>${F.ia && !ocupado ? '<button type="button" class="btn btn-s btn-sm" data-act="fl-ia-quitar">✕ Usar la foto original</button>' : ''}</div>
-    ${F.iaErr ? `<div class="err-box" style="margin-top:6px">${esc(F.iaErr)}</div>` : ''}
-    <p class="hint">Hasta 15 por día. Revisá que el producto haya quedado igual antes de publicarla.</p></div>`;
+  const c = F.iaCfg, ocupado = F.iaEstado === 'creando';
+  if (!c.foto) return `<div class="fl-iabox"><button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia">✨ Transformar foto con IA <span class="tag warn">🔒 Mayorista IA</span></button>${F.iaErr ? `<p class="hint">${esc(F.iaErr)}</p>` : ''}</div>`;
+  if (F.items.length > 1) return `<div class="fl-iabox"><p class="hint">✨ La foto con IA se hace de a un producto: armá el flyer con uno solo.</p></div>`;
+  const subir = F.iaSubir ? `<label class="btn btn-s btn-sm fl-subir">📤 Subir foto para esta escena<input type="file" accept="image/*" hidden data-change="fl-ia-subir"></label>` : '';
+  return `<div class="fl-iabox">
+    ${F.ia && !ocupado ? `<p class="hint fl-iaok">✓ Foto creada con IA. Tu precio, tu logo y tu enlace van encima.</p>
+      <div class="fl-iabts"><button type="button" class="btn btn-p btn-sm" data-act="fl-tab" data-v="video">🎬 Hacer video con esta foto</button><button type="button" class="btn btn-s btn-sm" data-act="fl-ia-bajar">⬇️ Guardar solo la foto IA</button></div>
+      <div class="fl-iabts"><button type="button" class="btn btn-s btn-sm" data-act="fl-ia">🔄 Otra versión</button><button type="button" class="btn btn-s btn-sm" data-act="fl-ia-quitar">✕ Usar la foto original</button></div>`
+    : `<button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Transformando la foto… (unos 20 s)' : '✨ Transformar foto con IA'}</button>
+      <p class="hint">${F.fotoSubida ? 'Usa la foto que subiste' : 'Usa tu foto real'}, la estética <b>${esc(LOOKS[lookDe()].n)}</b> y el estilo elegido.</p>`}
+    ${F.iaErr ? `<div class="err-box" style="margin-top:6px">${esc(F.iaErr)}</div>${subir}` : ''}
+  </div>`;
 }
 function fotoParaIA(im) {
   const k = Math.min(1, 1024 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
@@ -258,35 +295,40 @@ function fotoParaIA(im) {
   return c.toDataURL('image/jpeg', 0.9);   // tira error si el sitio de la foto no da permiso
 }
 on('fl-ia', async () => {
-  if (!F.iaCfg || !F.iaCfg.foto || F.iaEstado === 'creando') return;
-  const it = F.items[0], im = await cargar(it.img); let foto = '';
-  try { if (!im) throw 0; foto = fotoParaIA(im); } catch (e) { F.iaErr = it.img ? 'Esta foto no se puede usar con la IA (el sitio donde está guardada no lo permite). Subí la foto al producto desde tu celular o compu y probá de nuevo.' : 'Primero cargale una foto al producto: la IA trabaja sobre tu foto real.'; pintar(); return; }
-  F.iaEstado = 'creando'; F.iaErr = ''; pintar();
+  if (!F.iaCfg || F.iaEstado === 'creando') return;
+  if (!F.iaCfg.foto) { F.iaErr = 'Transformar fotos con IA es del plan Mayorista IA: escenas de estudio con tu producto real, listas para Estados y anuncios.'; pintar(); return; }
+  const it = F.items[0], im = F.fotoSubida || await cargar(it.img); let foto = '';
+  try { if (!im) throw 0; foto = fotoParaIA(im); }
+  catch (e) { F.iaSubir = true; F.iaErr = it.img || F.fotoSubida ? 'Esta foto está guardada en el sitio del proveedor y el navegador no la deja usar. Subí la foto acá abajo y la transformamos (no cambia la foto del producto).' : 'El producto no tiene foto: subila acá abajo y la transformamos.'; pintar(); return; }
+  F.iaEstado = 'creando'; F.iaErr = ''; F.iaSubir = false; pintar();
   try {
-    const d = await F.iaCfg.crear({ foto, prompt: promptImagen(ESTILOS_PRO[F.estilo], lookDe(), F.items) });
+    const d = await F.iaCfg.crear({ foto, prompt: promptImagen(ESTILOS_AG[F.estilo] || ESTILOS_PRO[F.estilo], lookDe(), F.items) });
     const nueva = await new Promise((ok, mal) => { const x = new Image(); x.onload = () => ok(x); x.onerror = () => mal(new Error('La imagen llegó dañada. Probá de nuevo.')); x.src = d.imagen; });
-    F.ia = nueva; toast('✨ Foto creada');
+    F.ia = nueva; F.iaUrl = d.imagen; toast('✨ Foto transformada');
   } catch (e) { F.iaErr = e.message || 'No se pudo crear la foto.'; }
   F.iaEstado = ''; if (F.abierto) pintar();
 });
-on('fl-ia-quitar', () => { F.ia = null; pintar(); });
+on('fl-ia-subir', (d, el) => {
+  const f = el.files && el.files[0]; if (!f) return; if (!/^image\//.test(f.type)) { toast('Elegí una imagen'); return; }
+  const url = URL.createObjectURL(f), x = new Image();
+  x.onload = () => { F.fotoSubida = x; F.iaErr = ''; F.iaSubir = false; pintar(); acts_ia(); };
+  x.onerror = () => { toast('No se pudo leer esa imagen'); }; x.src = url;
+});
+const acts_ia = () => { const b = document.querySelector('[data-act=fl-ia]'); if (b) b.click(); };
+on('fl-ia-bajar', () => { if (!F.iaUrl) return; const a = document.createElement('a'); a.href = F.iaUrl; a.download = 'foto-ia-' + (F.items[0].nombre || 'producto').normalize('NFD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 30) + (/image\/jpe?g/.test(F.iaUrl.slice(0, 30)) ? '.jpg' : '.png'); document.body.appendChild(a); a.click(); a.remove(); toast('Foto guardada ✓'); });
+on('fl-ia-quitar', () => { F.ia = null; F.iaUrl = ''; pintar(); });
 on('fl-look', d => { F.look = d.v; store.set('fly:look', d.v); pintar(); });
 on('fl-tab', d => { F.tab = d.v === 'video' ? 'video' : 'img'; pintar(); });
 
 /* ---------- v2.37 · Shorts 9:16 ---------- */
-function videoHtml(chips, looks) {
-  const V = F.vid, c = F.iaCfg, fmtOk = !!formatoVideo(), ocupado = V.prog > 0 && V.prog < 1;
-  const est = VIDEOS[V.estilo];
+function videoHtml(chips) {
+  const V = F.vid, c = F.iaCfg, fmtOk = !!formatoVideo(), ocupado = V.prog > 0 && V.prog < 1, est = VIDEOS[V.estilo];
   return `<div class="fl-grid"><div class="fl-prev"><canvas id="fl-video" width="${VW}" height="${VH}" role="img" aria-label="Vista previa del video"></canvas>
       <p class="hint">${ocupado ? `<b>Grabando… ${Math.round(V.prog * V.seg)} de ${V.seg} s.</b> No cambies de pestaña.` : 'Vista previa en movimiento.'}</p>${ocupado ? `<div class="fl-barra"><i style="width:${Math.round(V.prog * 100)}%"></i></div>` : ''}</div>
     <div class="fl-ctrl">
-      <div class="fg"><span class="flabel">Estilo de video <small class="muted">· tocá uno o escribí su código</small></span><div class="fl-chips">${chips('fl-vest', COD_VIDEO.map(k => [k, VIDEOS[k].ico + ' /' + k]), V.estilo)}</div>
-        <input class="fi fl-cod" id="fl-vcod" placeholder="Escribí un código: /unboxing, /tabletop-ad…" data-input="fl-vcod" aria-label="Código de estilo de video" autocomplete="off" autocapitalize="none" value="${esc(V.cod)}">
-        <p class="hint fl-desc"><b>${esc(est.n)}:</b> ${esc(est.desc)}</p></div>
-      <div class="fg"><span class="flabel">Duración</span><div class="fl-chips">${chips('fl-vseg', DURACIONES.map(n => [String(n), n + ' segundos']), String(V.seg))}</div></div>
-      ${looks}
-      ${F.ia && F.items.length === 1 ? '<p class="hint">✨ Usa la foto que creaste con IA.</p>' : ''}
-      <div class="fg"><span class="flabel">Etiqueta</span><div class="fl-chips">${chips('fl-badge', [...BADGES.map(b => [b, b]), ['', 'Sin etiqueta']], F.badge)}</div></div>
+      <div class="fg"><span class="flabel">Elegí un estilo</span><div class="fl-cards fl-cards-v">${COD_VIDEO.map(k => `<button type="button" class="fl-card ${V.estilo === k ? 'on' : ''}" data-act="fl-vest" data-v="${k}" aria-pressed="${V.estilo === k}"><b>${VIDEOS[k].ico} ${esc(VIDEOS[k].n)}</b><small>${esc(VIDEOS[k].desc)}</small></button>`).join('')}</div></div>
+      <div class="fg"><span class="flabel">Duración</span><div class="fl-dur" role="group" aria-label="Duración">${DURACIONES.map(n => `<button type="button" class="${V.seg === n ? 'on' : ''}" data-act="fl-vseg" data-v="${n}" aria-pressed="${V.seg === n}">${n}s</button>`).join('')}</div></div>
+      ${F.ia && F.items.length === 1 ? '<p class="hint fl-iaok">✨ Usa tu foto transformada con IA, a pantalla completa.</p>' : c.foto && F.items.length === 1 ? '<p class="hint">Tip: con <b>✨ Transformar foto con IA</b> (pestaña Flyer) el video usa la escena a pantalla completa.</p>' : ''}
       ${V.err ? `<div class="err-box">${esc(V.err)}</div>` : ''}
       ${V.res ? `<div class="ok-box fl-vok">🎬 Video listo (${V.seg} s, .${V.res.ext}).</div>` : ''}
       <div class="stack">${!c.video ? `<p class="hint">Crear el video es del plan <b>Mayorista IA</b>. <span class="tag warn">🔒</span></p>`
@@ -294,24 +336,30 @@ function videoHtml(chips, looks) {
         : V.res ? `<button class="btn btn-wa" data-act="fl-vcomp">📲 Compartir el video</button><button class="btn btn-s" data-act="fl-vbajar">⬇️ Descargar video</button><button class="btn btn-s" data-act="fl-vgrabar">🎬 Crear de nuevo</button>`
         : `<button class="btn btn-p" data-act="fl-vgrabar" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Grabando…' : `🎬 Crear video (tarda ${V.seg} s)`}</button>`}
         <button class="btn btn-s" data-act="fl-cerrar">Cerrar</button></div>
-      <details class="fl-ia"><summary>🤖 Prompt para una IA de video <small class="muted">(Veo, Sora, Kling… opcional)</small></summary><p class="hint">Si querés un video filmado con IA: pegalo junto con la foto del producto.</p><textarea class="fi" id="fl-vprompt" rows="5" readonly aria-label="Prompt para IA de video">${esc(promptVideo(V.estilo, lookDe(), F.items, V.seg))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-vprompt">📋 Copiar prompt</button></details>
+      <details class="fl-av"${F.avV ? ' open' : ''}><summary data-act="fl-avv">⚙️ Personalizar estética, etiqueta o código</summary>
+        <div class="fg"><span class="flabel">Estética</span><div class="fl-chips">${chips('fl-look', [['auto', '✨ Auto: ' + LOOKS[lookAuto(F.rubro, F.items)].n], ...Object.entries(LOOKS).map(([k, L]) => [k, L.ico + ' ' + L.n])], F.look)}</div></div>
+        <div class="fg"><span class="flabel">Etiqueta</span><div class="fl-chips">${chips('fl-badge', [...BADGES.map(b => [b, b]), ['', 'Sin etiqueta']], F.badge)}</div></div>
+        <div class="fg"><span class="flabel">Código de video</span><input class="fi fl-cod" id="fl-vcod" placeholder="/detail-closeup, /retail-commercial, /tabletop-ad, /unboxing" data-input="fl-vcod" aria-label="Código de estilo de video" autocomplete="off" autocapitalize="none" value="${esc(V.cod)}"></div>
+        <div class="fg"><span class="flabel">🤖 Prompt para una IA de video <small class="muted">(Veo, Sora, Kling…)</small></span><textarea class="fi" id="fl-vprompt" rows="5" readonly aria-label="Prompt para IA de video">${esc(promptVideo(V.estilo, lookDe(), F.items, V.seg))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-vprompt">📋 Copiar prompt</button></div>
+      </details>
     </div></div>`;
 }
+on('fl-avv', (d, el) => { F.avV = !el.parentElement.open; });
 async function datosVideo() {
   const its = F.items.slice(0, 4), ims = await Promise.all(its.map(it => cargar(it.img)));
   const logo = F.marca ? await cargar(F.marca.logo) : null, col = F.marca && HEX.test(F.marca.color || '') ? F.marca.color : LOOKS[lookDe()].color;
   return { its: its.map(it => { const pr = precioDe(it); return { nombre: it.nombre, emoji: it.emoji, precio: pr.p, pre: pr.pre, antes: antesDe(it), pct: it.pct }; }), ims,
-    ia: its.length === 1 ? F.ia : null, logo, marca: F.marca, color: col, estilo: F.vid.estilo, seg: F.vid.seg, badge: F.badge };
+    ia: its.length === 1 ? F.ia : null, logo, marca: F.marca, color: col, estilo: F.vid.estilo, seg: F.vid.seg, badge: F.badge, fam: { t: TIPOS[tipoDeLook(lookDe())], p: TIPOS.sans } };
 }
-async function arrancarPrevia() { const V = await datosVideo(), c = document.getElementById('fl-video'); if (c && F.tab === 'video' && !(F.vid.prog > 0 && F.vid.prog < 1)) previa(c, V); }
+async function arrancarPrevia() { await fuentes(); const V = await datosVideo(), c = document.getElementById('fl-video'); if (c && F.tab === 'video' && !(F.vid.prog > 0 && F.vid.prog < 1)) previa(c, V); }
 const nuevoVideo = () => { F.vid.res = null; F.vid.err = ''; };
 on('fl-vest', d => { F.vid.estilo = d.v; F.vid.cod = ''; nuevoVideo(); store.set('fly:vest', d.v); pintar(); });
-on('fl-vcod', (d, el) => { F.vid.cod = el.value; const k = videoDeCodigo(el.value); if (!k || k === F.vid.estilo) return; F.vid.estilo = k; nuevoVideo(); pintar(); const i = document.getElementById('fl-vcod'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } });
+on('fl-vcod', (d, el) => { F.vid.cod = el.value; const k = videoDeCodigo(el.value); if (!k || k === F.vid.estilo) return; F.vid.estilo = k; nuevoVideo(); F.avV = true; pintar(); const i = document.getElementById('fl-vcod'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } });
 on('fl-vseg', d => { F.vid.seg = DURACIONES.includes(+d.v) ? +d.v : 10; nuevoVideo(); pintar(); });
 on('fl-vprompt', () => { const t = document.getElementById('fl-vprompt'); if (t) { copiar(t.value); try { t.select(); } catch (e) { } } });
 on('fl-vgrabar', async () => {
   if (!F.iaCfg || !F.iaCfg.video || (F.vid.prog > 0 && F.vid.prog < 1)) return;
-  const V = await datosVideo(); F.vid.res = null; F.vid.err = ''; F.vid.prog = 0.001; pintar(); parar();
+  await fuentes(); const V = await datosVideo(); F.vid.res = null; F.vid.err = ''; F.vid.prog = 0.001; pintar(); parar();
   const c = document.getElementById('fl-video'); let ult = 0;
   try { F.vid.res = await grabar(c, V, p => { F.vid.prog = p; if (p - ult > 0.1) { ult = p; const h = c.parentElement.querySelector('.hint'); if (h) h.innerHTML = `<b>Grabando… ${Math.round(p * V.seg)} de ${V.seg} s.</b> No cambies de pestaña.`; const b = c.parentElement.querySelector('.fl-barra i'); if (b) b.style.width = Math.round(p * 100) + '%'; } }); toast('🎬 Video listo'); }
   catch (e) { F.vid.err = e.message || 'No se pudo crear el video.'; }
@@ -334,11 +382,12 @@ export function abrirFlyer(cfg) {
   F.puedeEscalas = F.modo === 'comercio' && items.some(i => i.escalas && i.escalas[12] < i.escalas[1]);
   F.precios = F.puedeEscalas ? 'escalas' : 'unico';
   F.badge = cfg.badge !== undefined && (cfg.badge === '' || BADGES.includes(cfg.badge)) ? cfg.badge : BADGES[0];
-  F.estilo = store.get('fly:estilo', F.modo === 'comercio' ? 'claro' : 'oscuro'); if (!ESTILOS[F.estilo] && !ESTILOS_PRO[F.estilo]) F.estilo = 'oscuro'; F.cod = '';
+  F.cod = '';
   // v2.37: rubro para la estética, y en el panel la foto con IA y los videos (cfg.ia = { foto, video, crear })
   F.rubro = cfg.rubro || 'otro'; F.iaCfg = F.modo === 'comercio' && cfg.ia ? cfg.ia : null; F.tab = 'img'; F.ia = null; F.iaEstado = ''; F.iaErr = '';
   F.look = store.get('fly:look', 'auto'); if (F.look !== 'auto' && !LOOKS[F.look]) F.look = 'auto';
   F.vid = { estilo: VIDEOS[store.get('fly:vest', '')] ? store.get('fly:vest', '') : 'retail-commercial', seg: 10, cod: '', prog: 0, res: null, err: '' };
+  F.estilo = estiloInicial(); F.av = false; F.avV = false; F.fotoSubida = null; F.iaUrl = ''; F.iaSubir = false;
   const g = store.get('fly:pie', null); F.pie = { nombre: g && typeof g.nombre === 'string' ? g.nombre.slice(0, 40) : '', wsp: g && typeof g.wsp === 'string' ? g.wsp.slice(0, 24) : '' };
   pintar();
 }
@@ -347,10 +396,10 @@ const cerrar = () => { if (F.vid.prog > 0 && F.vid.prog < 1) return; F.abierto =
 on('fl-cerrar', cerrar);
 on('fl-bg', (d, b, e) => { if (e.target === b) cerrar(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && F.abierto) cerrar(); });
-on('fl-estilo', d => { F.estilo = d.v; F.cod = ''; store.set('fly:estilo', d.v); pintar(); });
+on('fl-estilo', d => { F.estilo = d.v; F.cod = ''; store.set('fly:estilo2', d.v); pintar(); });
 on('fl-cod', (d, el) => {
-  F.cod = el.value; const k = estiloDeCodigo(el.value); if (!k || k === F.estilo) return;
-  F.estilo = k; store.set('fly:estilo', k); pintar();
+  F.cod = el.value; const k = codigoAEstilo(el.value); if (!k || k === F.estilo) return;
+  F.estilo = k; store.set('fly:estilo2', k); F.av = true; pintar();
   const i = document.getElementById('fl-cod'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 });
 on('fl-prompt', () => { const t = document.getElementById('fl-prompt'); if (!t) return; copiar(t.value); try { t.select(); } catch (e) { } });

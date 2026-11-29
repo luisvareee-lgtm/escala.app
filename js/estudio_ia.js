@@ -34,13 +34,13 @@ export function lookAuto(rubro, its) {
 // Estilos de video (Shorts 9:16). Cada uno es una animación que se dibuja en el navegador y, además, un prompt para
 // quien quiera hacerlo con una IA de video (Veo, Sora, Kling…).
 export const VIDEOS = {
-  'detail-closeup': { n: 'Detalle en primer plano', ico: '🔍', desc: 'Acercamientos lentos que muestran la terminación y la calidad.',
+  'detail-closeup': { n: 'Primer plano', ico: '🔍', desc: 'Dos planos macro con paneo lento y fundido al plano general.',
     prompt: (p, l) => `Video vertical 9:16 de ${p}: tomas macro en primer plano, la cámara se acerca lentamente y recorre los detalles, texturas y terminaciones del producto, ${l}. Movimiento suave, foco selectivo, luz que resalta la calidad.` },
-  'retail-commercial': { n: 'Comercial de tienda', ico: '🛍️', desc: 'Ritmo rápido, el precio aparece con fuerza y cierra con "Pedilo ya".',
+  'retail-commercial': { n: 'Comercial rápido', ico: '🛍️', desc: 'Cortes dinámicos, precio en pastilla y barra para pedir.',
     prompt: (p, l) => `Comercial vertical 9:16 de ${p} con ritmo de publicidad de retail: cortes rápidos, el producto entra con movimiento dinámico, giro de cámara y un cierre con el producto al frente, ${l}. Energía alta, colores vivos.` },
-  'tabletop-ad': { n: 'Anuncio sobre la mesa', ico: '🪵', desc: 'El producto sobre una mesa, la cámara se acerca y pasa un brillo.',
+  'tabletop-ad': { n: 'Estudio editorial', ico: '✨', desc: 'Empuje lento de cámara y barrido de luz de estudio.',
     prompt: (p, l) => `Anuncio vertical 9:16 estilo tabletop de ${p}: el producto apoyado sobre una mesa, la cámara hace un travelling lento hacia adelante con leve paralaje, un destello de luz recorre el producto, ${l}. Estética de publicidad de estudio.` },
-  unboxing: { n: 'Unboxing', ico: '📦', desc: 'Se abre la caja y aparece el producto, con brillos.',
+  unboxing: { n: 'Lanzamiento', ico: '🎁', desc: 'Se abre un telón y aparece el producto con un destello.',
     prompt: (p, l) => `Video vertical 9:16 de unboxing de ${p}: unas manos abren una caja prolija, el producto aparece y se muestra a cámara, ${l}. Sensación de estreno, luz natural, ritmo ágil.` },
 };
 export const COD_VIDEO = Object.keys(VIDEOS);

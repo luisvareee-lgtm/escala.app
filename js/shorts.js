@@ -1,167 +1,193 @@
-// v2.37 · Shorts 9:16 (1080 x 1920) de 5, 10 o 15 segundos para Estados, Reels y TikTok.
+// v2.38 · Shorts 9:16 (1080 x 1920) de 5, 10 o 15 segundos para Estados, Reels y TikTok, con acabado de agencia.
 // Se animan y se graban en el navegador (canvas + MediaRecorder): no se sube nada y no tiene costo por video.
-// Estilos: /detail-closeup, /retail-commercial, /tabletop-ad y /unboxing (ver estudio_ia.js).
+// Con foto IA (V.ia) la escena va a pantalla completa en los 4 estilos, con cámara en movimiento (Ken Burns, paneo,
+// barrido de luz). Sin foto IA, el fondo se arma con la propia foto del producto (ampliada y desenfocada, con viñeta
+// y un brillo del color de la marca) y el producto va en un marco editorial con sombra profunda.
 // cuadro(ctx, V, t) dibuja el segundo t: es puro (mismo t → mismo dibujo), así la vista previa y la grabación coinciden.
-// V = { its:[{nombre, precio, pre, antes, pct}], ims:[Image|null], ia:Image|null, logo, marca:{nombre,url,wsp}, color, estilo, seg, badge }
+// V = { its:[{nombre, precio, pre, antes, pct}], ims:[Image|null], ia, logo, marca:{nombre,url,wsp}, color, estilo, seg, badge, fam:{t,p} }
 export const W = 1080, H = 1920;
-const FUENTE = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-const fuente = (px, peso = 800) => `${peso} ${Math.round(px)}px ${FUENTE}`;
+const SANS = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+const fuente = (px, peso = 800, fam = SANS) => `${peso} ${Math.round(px)}px ${fam || SANS}`;
 const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
-const tramo = (u, a, b) => cl((u - a) / (b - a));                 // 0→1 entre a y b
+const tramo = (u, a, b) => cl((u - a) / (b - a));
 const suave = x => x * x * (3 - 2 * x);
-const salida = x => 1 - Math.pow(1 - x, 3);
-const rebote = x => { const c = 1.70158, d = c + 1; return 1 + d * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const fluido = x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);                       // ~ cubic-bezier(.16,1,.3,1)
+const vaiven = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;    // entra y sale suave
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mezcla = (h, k) => '#' + rgb(h).map(x => Math.max(0, Math.min(255, Math.round(k < 0 ? x * (1 + k) : x + (255 - x) * k))).toString(16).padStart(2, '0')).join('');
 const lum = h => { const [r, g, b] = rgb(h); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+const rgba = (h, a) => { const [r, g, b] = rgb(h); return `rgba(${r},${g},${b},${a})`; };
 const HEX = /^#[0-9a-fA-F]{6}$/;
-
-function rr(ctx, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+function rr(ctx, x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
 let TEXTOS = [];
 function txt(ctx, s, x, y, o = {}) {
-  s = String(s == null ? '' : s); if (!s) return 0;
-  let px = o.px || 48; ctx.font = fuente(px, o.peso); ctx.textAlign = o.al || 'left'; ctx.textBaseline = 'alphabetic';
-  if (o.max) while (ctx.measureText(s).width > o.max && px > 18) { px -= 2; ctx.font = fuente(px, o.peso); }
-  ctx.save(); ctx.globalAlpha *= o.a ?? 1; if (o.sombra) { ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 4; }
-  ctx.fillStyle = o.color || '#fff'; ctx.fillText(s, x, y); ctx.restore(); TEXTOS.push(s); return ctx.measureText(s).width;
+  s = String(s == null ? '' : s); if (!s || (o.a ?? 1) <= 0) return 0;
+  let px = o.px || 48; ctx.font = fuente(px, o.peso, o.fam); ctx.textAlign = o.al || 'left'; ctx.textBaseline = 'alphabetic';
+  if (o.max) while (ctx.measureText(s).width > o.max && px > 18) { px -= 2; ctx.font = fuente(px, o.peso, o.fam); }
+  ctx.save(); ctx.globalAlpha *= o.a ?? 1; if (o.esp && 'letterSpacing' in ctx) ctx.letterSpacing = o.esp + 'px';
+  ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = o.sombra === false ? 0 : 24; ctx.fillStyle = o.color || '#fff'; ctx.fillText(s, x, y); ctx.restore(); TEXTOS.push(s); return ctx.measureText(s).width;
 }
-function renglones(ctx, s, px, peso, max, n) {
-  ctx.font = fuente(px, peso); const pal = String(s || '').split(/\s+/).filter(Boolean), L = []; let a = '';
-  for (const p of pal) { const t = a ? a + ' ' + p : p; if (ctx.measureText(t).width <= max || !a) a = t; else { L.push(a); a = p; } }
-  if (a) L.push(a); if (L.length > n) { L.length = n; L[n - 1] = L[n - 1].replace(/[\s,.;:-]+$/, '') + '…'; } return L;
+// renglones equilibrados (hasta 2) achicando la letra hasta que entren
+function lineas(ctx, s, fam, peso, px, min, max) {
+  s = String(s || '').replace(/\s+/g, ' ').trim(); const pal = s.split(' ');
+  for (; px >= min; px -= 2) { ctx.font = fuente(px, peso, fam); if (ctx.measureText(s).width <= max) return { px, L: [s] };
+    let m = null; for (let i = 1; i < pal.length; i++) { const a = pal.slice(0, i).join(' '), b = pal.slice(i).join(' '), wa = ctx.measureText(a).width, wb = ctx.measureText(b).width; if (wa <= max && wb <= max && (!m || Math.max(wa, wb) < m.w)) m = { L: [a, b], w: Math.max(wa, wb) }; }
+    if (m) return { px, L: m.L }; }
+  return { px: min, L: [s.length > 40 ? s.slice(0, 38) + '…' : s] };
 }
-function nombre(ctx, s, x, y, o) { renglones(ctx, s, o.px, o.peso || 800, o.max, o.n || 2).forEach((l, i) => txt(ctx, l, x, y + i * o.px * 1.15, { ...o, max: o.max })); }
+// texto que sube desde una máscara (aparece sin "saltar")
+function revela(ctx, p, x, y, alto, dibujar) {
+  if (p <= 0) return; const e = fluido(p);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, y - alto, W, alto * 1.35); ctx.clip(); ctx.translate(0, (1 - e) * alto * 0.9); ctx.globalAlpha = cl(p * 1.6); dibujar(); ctx.restore();
+}
+function titulo(ctx, V, s, x, y, p, o = {}) {
+  const fam = V.fam.t, peso = /Fraunces/.test(fam) ? 700 : 800, cond = /Barlow/.test(fam);
+  const r = lineas(ctx, cond ? String(s).toUpperCase() : s, fam, peso, o.px || (cond ? 118 : 84), 40, o.max || W - 180), lh = r.px * (cond ? 0.98 : 1.1);
+  r.L.forEach((l, i) => revela(ctx, cl(p * 1.2 - i * 0.2), x, y + i * lh, lh, () => txt(ctx, l, x, y + i * lh, { px: r.px, peso, fam, al: o.al, color: o.color })));
+  return r.L.length * lh;
+}
+function precioDe(it) { return (it.pre ? it.pre + ' ' : '') + it.precio; }
 function cubrir(ctx, im, x, y, w, h, zoom = 1, fx = 0.5, fy = 0.5) {
   const s = Math.max(w / im.naturalWidth, h / im.naturalHeight) * zoom, dw = im.naturalWidth * s, dh = im.naturalHeight * s;
   ctx.drawImage(im, x + (w - dw) * fx, y + (h - dh) * fy, dw, dh);
 }
-// el producto "suelto": con fondo blanco se funde (multiply); si no, en tarjeta redondeada con sombra
-const blancos = new WeakMap();
-function fondoBlanco(im) {
-  if (blancos.has(im)) return blancos.get(im); let r = false;
-  try { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 16, 16); const d = x.getImageData(0, 0, 16, 16).data; let ok = 0, n = 0;
-    for (let i = 0; i < 16; i++) for (const [px, py] of [[i, 0], [i, 15], [0, i], [15, i]]) { const k = (py * 16 + px) * 4; n++; if (Math.min(d[k], d[k + 1], d[k + 2]) > 232) ok++; } r = ok / n > 0.85; } catch (e) { r = false; }
-  blancos.set(im, r); return r;
+// fondo desenfocado hecho con la misma foto (se achica mucho y se vuelve a agrandar: funciona en todos los navegadores)
+const borrosas = new WeakMap();
+function borrosa(im) {
+  if (borrosas.has(im)) return borrosas.get(im);
+  let c = null; try { c = document.createElement('canvas'); c.width = 27; c.height = 48; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; cubrir(x, im, 0, 0, 27, 48, 1.4); } catch (e) { c = null; }
+  borrosas.set(im, c); return c;
 }
-function producto(ctx, im, it, cx, cy, w, h, o = {}) {
-  if (!im) { ctx.save(); ctx.font = fuente(Math.min(w, h) * 0.5, 400); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(it.emoji || '📦', cx, cy); ctx.restore(); return; }
-  const s = Math.min(w / im.naturalWidth, h / im.naturalHeight), dw = im.naturalWidth * s, dh = im.naturalHeight * s, x = cx - dw / 2, y = cy - dh / 2;
-  ctx.save();
-  if (fondoBlanco(im) && o.fondoClaro) { ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(im, x, y, dw, dh); }
-  else { ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 26; rr(ctx, x, y, dw, dh, Math.min(dw, dh) * 0.06); ctx.fillStyle = '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.clip(); ctx.drawImage(im, x, y, dw, dh); }
-  ctx.restore();
+function atmosfera(ctx, V, im, t, ac) {
+  ctx.fillStyle = mezcla(ac, -0.75); ctx.fillRect(0, 0, W, H);
+  const b = im && borrosa(im);
+  if (b) { ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; const k = 1.15 + 0.06 * Math.sin(t * 0.6); ctx.globalAlpha = 0.9; ctx.drawImage(b, (W - W * k) / 2, (H - H * k) / 2, W * k, H * k); ctx.restore(); }
+  ctx.fillStyle = 'rgba(8,8,12,.45)'; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W * 0.5, H * 0.38, 40, W * 0.5, H * 0.38, 900); g.addColorStop(0, rgba(mezcla(ac, 0.2), 0.42)); g.addColorStop(1, rgba(ac, 0)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  vineta(ctx, 0.55);
 }
-function precioTxt(it) { return (it.pre ? it.pre + ' ' : '') + it.precio; }
-function sello(ctx, s, x, y, px, k, bg, fg, rot = -0.08) {
-  if (k <= 0) return; ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(k, k);
-  ctx.font = fuente(px, 900); const w = ctx.measureText(s).width + px * 0.8, h = px * 1.35;
-  ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 24; rr(ctx, -w / 2, -h / 2, w, h, h * 0.22); ctx.fillStyle = bg; ctx.fill(); ctx.shadowColor = 'transparent';
-  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s, 0, px * 0.04); ctx.restore(); TEXTOS.push(s);
+function vineta(ctx, a = 0.5) {
+  const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.78); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${a})`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
-function etiqueta(ctx, s, x, y, a, bg, fg) {
-  if (!s || a <= 0) return; ctx.save(); ctx.globalAlpha = a; ctx.font = fuente(40, 800); const w = ctx.measureText(s).width + 64;
-  rr(ctx, x, y, w, 84, 42); ctx.fillStyle = bg; ctx.fill(); ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(s, x + 32, y + 44); ctx.restore(); TEXTOS.push(s);
+function degradeAbajo(ctx, desde = 0.5, a = 0.85) {
+  const g = ctx.createLinearGradient(0, H * desde, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.45, `rgba(0,0,0,${a * 0.6})`); g.addColorStop(1, `rgba(0,0,0,${a})`); ctx.fillStyle = g; ctx.fillRect(0, H * desde, W, H * (1 - desde));
+  const g2 = ctx.createLinearGradient(0, 0, 0, H * 0.22); g2.addColorStop(0, 'rgba(0,0,0,.45)'); g2.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H * 0.22);
 }
+// el producto en un marco editorial limpio con sombra profunda
+function marco(ctx, im, it, cx, cy, maxW, maxH, k = 1) {
+  if (!im) { ctx.save(); ctx.font = fuente(Math.min(maxW, maxH) * 0.5, 400); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(it.emoji || '📦', cx, cy); ctx.restore(); return; }
+  const s = Math.min(maxW / im.naturalWidth, maxH / im.naturalHeight) * k, w = im.naturalWidth * s, h = im.naturalHeight * s, x = cx - w / 2, y = cy - h / 2, r = Math.min(w, h) * 0.05;
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 120; ctx.shadowOffsetY = 50; rr(ctx, x, y, w, h, r); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
+  ctx.save(); rr(ctx, x, y, w, h, r); ctx.clip(); ctx.drawImage(im, x, y, w, h); ctx.restore();
+  ctx.save(); rr(ctx, x, y, w, h, r); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.stroke(); ctx.restore();
+}
+function vidrio(ctx, s, x, y, a, o = {}) {
+  if (!s || a <= 0) return; ctx.save(); ctx.globalAlpha = a; const px = o.px || 34; ctx.font = fuente(px, 800); const w = ctx.measureText(s).width + px * 1.4, h = px * 1.9, x0 = o.al === 'right' ? x - w : o.al === 'center' ? x - w / 2 : x;
+  rr(ctx, x0, y, w, h, h / 2); ctx.fillStyle = o.bg || 'rgba(255,255,255,.14)'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = o.bd || 'rgba(255,255,255,.4)'; ctx.stroke();
+  ctx.fillStyle = o.fg || '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(s, x0 + w / 2, y + h * 0.65); ctx.restore(); TEXTOS.push(s);
+}
+function precioPill(ctx, V, it, x, y, p, ac, o = {}) {
+  if (p <= 0) return; const s = precioDe(it), e = fluido(p), px = o.px || 96; ctx.save(); ctx.font = fuente(px, 800);
+  const w = ctx.measureText(s).width + px * 0.9, h = px * 1.42, x0 = o.al === 'center' ? x - w / 2 : x;
+  ctx.globalAlpha = cl(p * 1.5); ctx.translate(0, (1 - e) * 40);
+  rr(ctx, x0, y, w * (0.6 + 0.4 * e), h, h / 2); ctx.fillStyle = o.bg || '#ffffff'; ctx.fill();
+  ctx.fillStyle = o.fg || '#111'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = cl((p - 0.2) * 2); ctx.fillText(s, x0 + w / 2, y + h * 0.7); ctx.restore(); TEXTOS.push(s);
+  if (it.antes && p > 0.5) txt(ctx, 'Antes ' + it.antes, o.al === 'center' ? x : x0 + 8, y + h + 56, { px: 38, peso: 600, color: 'rgba(255,255,255,.72)', al: o.al || 'left', a: tramo(p, 0.5, 1) });
+}
+const imgDe = (V, i) => (V.ia && V.its.length === 1) ? V.ia : null;
 
-/* ---------- los estilos ---------- */
+/* ---------- los 4 estilos ---------- */
 const ESTILOS = {
-  // acercamiento lento recorriendo la foto, el nombre y después el precio
-  'detail-closeup'(ctx, V, it, im, u, ac) {
-    const base = (V.ia && V.its.length === 1) ? V.ia : im;
-    ctx.fillStyle = '#0b0b0d'; ctx.fillRect(0, 0, W, H);
-    if (base) { ctx.save(); cubrir(ctx, base, 0, 0, W, H, 1.08 + 0.42 * suave(u), 0.32 + 0.36 * suave(u), 0.38 + 0.2 * suave(u)); ctx.restore(); }
-    else producto(ctx, null, it, W / 2, H / 2, W, H);
-    const g = ctx.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.82)'); ctx.fillStyle = g; ctx.fillRect(0, H * 0.55, W, H * 0.45);
-    const a1 = tramo(u, 0.12, 0.3), a2 = tramo(u, 0.45, 0.6);
-    txt(ctx, 'Mirá los detalles ✨', 90, 200 - 30 * (1 - salida(a1)), { px: 46, peso: 700, a: a1 * (1 - tramo(u, 0.8, 0.95)), sombra: true });
-    nombre(ctx, it.nombre, 90, H - 470 + 40 * (1 - salida(a1)), { px: 64, max: W - 180, a: a1, sombra: true });
-    txt(ctx, precioTxt(it), 90, H - 250, { px: 120, peso: 900, color: '#fff', a: a2, max: W - 180, sombra: true });
-    if (a2 > 0) ctx.fillStyle = ac, ctx.fillRect(90, H - 220, 220 * salida(a2), 10);
+  // Primer plano: dos planos macro con paneo lento y fundido al plano general, texto mínimo abajo
+  'detail-closeup'(ctx, V, it, im, u, ac, t) {
+    const ia = imgDe(V), foto = ia || im;
+    const plano = (z, fx, fy, a) => { if (a <= 0) return; ctx.save(); ctx.globalAlpha = a; if (foto) cubrir(ctx, foto, 0, 0, W, H, z, fx, fy); ctx.restore(); };
+    if (ia) { const z = 1.04 + 0.1 * suave(tramo(u, 0.5, 1)); ctx.save(); cubrir(ctx, ia, 0, 0, W, H, z); ctx.restore(); }
+    else { atmosfera(ctx, V, im, t, ac); ctx.save(); const k = 0.94 + 0.06 * suave(tramo(u, 0.5, 1)); marco(ctx, im, it, W / 2, 840, W - 200, 1050, k); ctx.restore(); }
+    const f1 = 1 - suave(tramo(u, 0.22, 0.32)), f2 = suave(tramo(u, 0.2, 0.3)) * (1 - suave(tramo(u, 0.44, 0.56)));
+    plano(2.3 - 0.25 * tramo(u, 0, 0.3), 0.2 + 0.25 * tramo(u, 0, 0.3), 0.3, f1);
+    plano(2.0 - 0.2 * tramo(u, 0.2, 0.56), 0.78 - 0.2 * tramo(u, 0.2, 0.56), 0.62, f2);
+    degradeAbajo(ctx, 0.52, 0.85);
+    const p = tramo(u, 0.55, 0.78); if (p > 0) { ctx.save(); ctx.fillStyle = rgba('#ffffff', 0.85 * fluido(p)); ctx.fillRect(90, H - 520, 120 * fluido(p), 4); ctx.restore(); }
+    const h = titulo(ctx, V, it.nombre, 90, H - 420, tramo(u, 0.58, 0.8));
+    revela(ctx, tramo(u, 0.72, 0.92), 90, H - 420 + h + 70, 100, () => txt(ctx, precioDe(it), 90, H - 420 + h + 70, { px: 92, peso: 800, color: '#fff' }));
   },
-  // ritmo de comercial: el producto entra con rebote, el precio sella y cierra con "Pedilo ya"
-  'retail-commercial'(ctx, V, it, im, u, ac) {
-    const onAc = lum(ac) > 0.6 ? '#111' : '#fff';
-    const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, ac); g.addColorStop(1, mezcla(ac, -0.45)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    if (V.ia && V.its.length === 1) { ctx.save(); ctx.globalAlpha = 0.28; cubrir(ctx, V.ia, 0, 0, W, H, 1.1); ctx.restore(); }
-    ctx.save(); ctx.globalAlpha = 0.12; ctx.fillStyle = '#fff'; const d = (u * 600) % 160;    // franjas en movimiento
-    for (let x = -H; x < W + H; x += 160) { ctx.beginPath(); ctx.moveTo(x + d, 0); ctx.lineTo(x + d + 60, 0); ctx.lineTo(x + d + 60 - H * 0.6, H); ctx.lineTo(x + d - H * 0.6, H); ctx.fill(); }
+  // Comercial rápido: cortes con easing fluido, precio en pastilla, etiqueta sobria y barra de pedido elegante
+  'retail-commercial'(ctx, V, it, im, u, ac, t) {
+    const ia = imgDe(V), corte = u < 0.34 ? 0 : u < 0.67 ? 1 : 2, uu = corte === 0 ? u / 0.34 : corte === 1 ? (u - 0.34) / 0.33 : (u - 0.67) / 0.33, golpe = 1 + 0.06 * (1 - fluido(cl(uu * 3)));
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(golpe, golpe); ctx.translate(-W / 2, -H / 2);
+    if (ia) cubrir(ctx, ia, 0, 0, W, H, [1.08, 1.45, 1.12][corte] + 0.04 * uu, [0.5, 0.42, 0.5][corte], [0.5, 0.46, 0.5][corte]);
+    else { atmosfera(ctx, V, im, t, ac); if (corte === 0) marco(ctx, im, it, W / 2 + (1 - fluido(uu)) * W * 0.8, 820, W - 220, 1000); else if (corte === 1) { if (im) { ctx.save(); cubrir(ctx, im, 0, 0, W, H, 1.12 + 0.06 * uu, 0.5, 0.42); ctx.restore(); } } else marco(ctx, im, it, W / 2, 760, W - 300, 860, 0.96 + 0.04 * uu); }
     ctx.restore();
-    const e = rebote(tramo(u, 0, 0.28)), bob = Math.sin(u * Math.PI * 4) * 10;
-    producto(ctx, im, it, W / 2 + (1 - e) * W, 820 + bob, W - 200, 900);
-    etiqueta(ctx, V.badge, 90, 120, tramo(u, 0.08, 0.2) * (0.75 + 0.25 * Math.sin(u * 40)), '#fff', '#111');
-    nombre(ctx, it.nombre, W / 2, 1400, { px: 58, max: W - 160, al: 'center', color: onAc, a: tramo(u, 0.25, 0.4) });
-    sello(ctx, precioTxt(it), W / 2, 1600, 110, rebote(tramo(u, 0.38, 0.55)), '#ffe600', '#111');
-    if (it.pct > 0) sello(ctx, '-' + it.pct + '%', W - 200, 330, 72, rebote(tramo(u, 0.3, 0.45)), '#e11d48', '#fff', 0.12);
-    const cta = salida(tramo(u, 0.62, 0.78)); if (cta > 0) { ctx.save(); ctx.translate(0, (1 - cta) * 260); rr(ctx, 90, H - 230, W - 180, 120, 60); ctx.fillStyle = '#25D366'; ctx.fill(); ctx.restore(); txt(ctx, 'Pedilo ya por WhatsApp 📲', W / 2, H - 152 + (1 - cta) * 260, { px: 48, peso: 900, al: 'center', color: '#fff', max: W - 240 }); }
-  },
-  // el producto sobre la mesa, la cámara se acerca y pasa un brillo
-  'tabletop-ad'(ctx, V, it, im, u, ac) {
-    const pared = mezcla(ac, 0.82), mesa = 1300;
-    ctx.fillStyle = pared; ctx.fillRect(0, 0, W, H);
-    const k = 1 + 0.14 * suave(u); ctx.save(); ctx.translate(W / 2, mesa); ctx.scale(k, k); ctx.translate(-W / 2, -mesa);
-    const g = ctx.createLinearGradient(0, mesa, 0, H); g.addColorStop(0, '#a0734d'); g.addColorStop(1, '#6b4a2f'); ctx.fillStyle = g; ctx.fillRect(-200, mesa, W + 400, H - mesa + 400);
-    ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(-200, mesa, W + 400, 8);
-    ctx.save(); ctx.scale(1, 0.16); const sg = ctx.createRadialGradient(W / 2, (mesa + 10) / 0.16, 10, W / 2, (mesa + 10) / 0.16, 380); sg.addColorStop(0, 'rgba(0,0,0,.4)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = sg; ctx.fillRect(0, (mesa - 300) / 0.16, W, 600 / 0.16); ctx.restore();
-    producto(ctx, im, it, W / 2, mesa - 380, W - 260, 760, { fondoClaro: true });
-    const b = tramo(u, 0.3, 0.62); if (b > 0 && b < 1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const x = -300 + b * (W + 600); const lg = ctx.createLinearGradient(x - 160, 0, x + 160, 0); lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,.28)'); lg.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = lg; ctx.fillRect(x - 160, 0, 320, mesa); ctx.restore(); }
-    ctx.restore();
-    const fg = lum(pared) > 0.6 ? '#111' : '#fff', a1 = salida(tramo(u, 0.15, 0.32)), a2 = salida(tramo(u, 0.42, 0.58));
-    etiqueta(ctx, V.badge, 90, 120, a1, ac, lum(ac) > 0.6 ? '#111' : '#fff');
-    nombre(ctx, it.nombre, 90, 300 + 40 * (1 - a1), { px: 64, max: W - 180, color: fg, a: a1 });
-    txt(ctx, precioTxt(it), 90, 1600 + 60 * (1 - a2), { px: 120, peso: 900, color: '#fff', a: a2, max: W - 180, sombra: true });
-    if (it.antes) txt(ctx, 'Antes ' + it.antes, 90, 1680 + 60 * (1 - a2), { px: 44, peso: 700, color: 'rgba(255,255,255,.8)', a: a2 });
-  },
-  // la caja se abre y aparece el producto con brillos
-  unboxing(ctx, V, it, im, u, ac) {
-    const fondo = mezcla(ac, 0.88); ctx.fillStyle = fondo; ctx.fillRect(0, 0, W, H);
-    const bx = W / 2, by = 1350, bw = 620, bh = 420, temb = u < 0.28 ? Math.sin(u * 120) * 6 * (u / 0.28) : 0, abre = suave(tramo(u, 0.28, 0.45)), sube = salida(tramo(u, 0.38, 0.7));
-    // el producto sale de la caja (detrás del frente de la caja)
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, by - bh / 2 + 4); ctx.clip();
-    producto(ctx, im, it, bx, by - bh / 2 + 380 - 760 * sube, 640, 640, { fondoClaro: true }); ctx.restore();
-    ctx.save(); ctx.translate(temb, 0);
-    ctx.fillStyle = '#b8895c'; ctx.fillRect(bx - bw / 2, by - bh / 2, bw, bh);                 // caja
-    ctx.fillStyle = '#a77a4f'; ctx.fillRect(bx - bw / 2, by - bh / 2, bw, 40);
-    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(bx - 50, by - bh / 2, 100, bh);      // cinta
-    const ty = by - bh / 2, fh = 170 * (1 - abre);                                               // solapas que se abren
-    ctx.fillStyle = '#c99b6d';
-    ctx.beginPath(); ctx.moveTo(bx - bw / 2, ty); ctx.lineTo(bx, ty); ctx.lineTo(bx - 40 * abre, ty - fh - 160 * abre); ctx.lineTo(bx - bw / 2 - 140 * abre, ty - fh * 0.2 - 120 * abre); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(bx + bw / 2, ty); ctx.lineTo(bx, ty); ctx.lineTo(bx + 40 * abre, ty - fh - 160 * abre); ctx.lineTo(bx + bw / 2 + 140 * abre, ty - fh * 0.2 - 120 * abre); ctx.closePath(); ctx.fill();
-    ctx.restore();
-    const br = tramo(u, 0.42, 0.85); if (br > 0 && br < 1) for (let i = 0; i < 14; i++) {                                // brillos
-      const ang = i * 2.39, r = 200 + 380 * br, x = bx + Math.cos(ang) * r, y = 760 + Math.sin(ang) * r * 0.8, s = 18 * (1 - br) + 6;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(br * 3); ctx.fillStyle = i % 2 ? '#fff' : ac; ctx.globalAlpha = 1 - br; ctx.fillRect(-s / 2, -s / 2, s, s); ctx.restore();
+    degradeAbajo(ctx, 0.48, 0.88);
+    vidrio(ctx, V.badge, 84, 96, fluido(tramo(u, 0.04, 0.16)));
+    if (it.pct > 0) vidrio(ctx, '-' + it.pct + '% OFF', W - 84, 96, fluido(tramo(u, 0.36, 0.46)), { al: 'right', bg: 'rgba(17,17,20,.72)', bd: 'rgba(255,255,255,.25)' });
+    if (corte >= 1) titulo(ctx, V, it.nombre, 90, H - 640, corte === 1 ? tramo(uu, 0.1, 0.6) : 1);
+    if (corte === 2) {
+      const lig = lum(ac) > 0.75; precioPill(ctx, V, it, 90, H - 450, tramo(uu, 0.05, 0.4), ac, { bg: lig ? '#111114' : '#ffffff', fg: lig ? '#fff' : '#111114', px: 92 });
+      const b = fluido(tramo(uu, 0.35, 0.7)); if (b > 0) { ctx.save(); ctx.globalAlpha = b; ctx.translate(0, (1 - b) * 140); rr(ctx, 90, H - 230, W - 180, 120, 60); ctx.fillStyle = ac; ctx.fill(); ctx.restore();
+        txt(ctx, 'Pedilo por WhatsApp  →', W / 2, H - 152 + (1 - b) * 140, { px: 44, peso: 800, al: 'center', color: lum(ac) > 0.6 ? '#111' : '#fff', a: b, sombra: false }); }
     }
-    const a = salida(tramo(u, 0.68, 0.82)), fg = lum(fondo) > 0.6 ? '#111' : '#fff';
-    txt(ctx, '¡Llegó! 📦', W / 2, 190, { px: 64, peso: 900, al: 'center', color: fg, a: tramo(u, 0.05, 0.2) * (1 - tramo(u, 0.6, 0.7)) });
-    nombre(ctx, it.nombre, W / 2, 210 + 30 * (1 - a), { px: 60, max: W - 160, al: 'center', color: fg, a });
-    sello(ctx, precioTxt(it), W / 2, 1700, 96, rebote(tramo(u, 0.74, 0.9)), ac, lum(ac) > 0.6 ? '#111' : '#fff', 0);
+  },
+  // Estudio editorial: foco con empuje lento, barrido de luz diagonal, etiqueta de vidrio y tipografía limpia
+  'tabletop-ad'(ctx, V, it, im, u, ac, t) {
+    const ia = imgDe(V), k = 1 + 0.12 * vaiven(u);
+    if (ia) { ctx.save(); cubrir(ctx, ia, 0, 0, W, H, k, 0.5, 0.45); ctx.restore(); }
+    else { atmosfera(ctx, V, im, t, ac); marco(ctx, im, it, W / 2, 800, W - 240, 960, 0.92 + 0.08 * vaiven(u)); }
+    const b = tramo(u, 0.25, 0.6); if (b > 0 && b < 1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.translate(-500 + b * (W + 1000), 0); ctx.rotate(0.35);
+      const g = ctx.createLinearGradient(-180, 0, 180, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,.2)'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(-180, -400, 360, H + 800); ctx.restore(); }
+    degradeAbajo(ctx, 0.55, 0.82);
+    vidrio(ctx, V.badge, W / 2, 110, fluido(tramo(u, 0.1, 0.25)), { al: 'center' });
+    const h = titulo(ctx, V, it.nombre, W / 2, H - 470, tramo(u, 0.35, 0.6), { al: 'center' });
+    revela(ctx, tramo(u, 0.55, 0.75), W / 2, H - 470 + h + 60, 100, () => txt(ctx, precioDe(it), W / 2, H - 470 + h + 60, { px: 96, peso: 800, al: 'center' }));
+    if (it.antes) txt(ctx, 'Antes ' + it.antes, W / 2, H - 470 + h + 130, { px: 38, peso: 600, al: 'center', color: 'rgba(255,255,255,.72)', a: tramo(u, 0.7, 0.85) });
+  },
+  // Lanzamiento: dos paneles se abren como un telón y revelan el producto con un destello suave
+  unboxing(ctx, V, it, im, u, ac, t) {
+    const ia = imgDe(V), abre = vaiven(tramo(u, 0.14, 0.46));
+    if (ia) { ctx.save(); cubrir(ctx, ia, 0, 0, W, H, 1.14 - 0.1 * fluido(tramo(u, 0.14, 0.9))); ctx.restore(); }
+    else { atmosfera(ctx, V, im, t, ac); marco(ctx, im, it, W / 2, 820, W - 220, 980, 0.9 + 0.1 * fluido(tramo(u, 0.2, 0.8))); }
+    degradeAbajo(ctx, 0.55, 0.85);
+    const fl = tramo(u, 0.3, 0.55); if (fl > 0 && fl < 1) { const g = ctx.createRadialGradient(W / 2, H * 0.42, 10, W / 2, H * 0.42, 900); g.addColorStop(0, `rgba(255,255,255,${0.55 * Math.sin(fl * Math.PI)})`); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+    txt(ctx, 'NUEVO INGRESO', W / 2, 300, { px: 34, peso: 800, al: 'center', esp: 10, a: fluido(tramo(u, 0.48, 0.62)) });
+    const h = titulo(ctx, V, it.nombre, W / 2, H - 480, tramo(u, 0.55, 0.8), { al: 'center' });
+    precioPill(ctx, V, it, W / 2, H - 480 + h + 10, tramo(u, 0.7, 0.9), ac, { al: 'center', bg: 'rgba(255,255,255,.95)', fg: '#111', px: 84 });
+    if (abre < 1) {   // los paneles (encima de todo)
+      const pw = W / 2 * (1 - abre), col = mezcla(ac, -0.7);
+      for (const lado of [0, 1]) { ctx.save(); const x = lado ? W - pw : 0; const g = ctx.createLinearGradient(lado ? W : 0, 0, lado ? W - W / 2 : W / 2, 0); g.addColorStop(0, col); g.addColorStop(1, mezcla(ac, -0.55)); ctx.fillStyle = g; ctx.fillRect(x, 0, pw, H);
+        ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(lado ? W - pw : pw - 2, 0, 2, H); ctx.restore(); }
+      txt(ctx, V.marca && V.marca.nombre ? V.marca.nombre : 'Lanzamiento', W / 2, H / 2, { px: 64, peso: 700, al: 'center', fam: V.fam.t, a: 1 - tramo(u, 0.1, 0.22) });
+    }
   },
 };
 
-// tarjeta final: la marca, el enlace y el WhatsApp de la tienda
+// placa final: degradé editorial, logo real, nombre con la letra del look, enlace grande y pastilla sobria de WhatsApp
 function cierre(ctx, V, u, ac) {
-  const onAc = lum(ac) > 0.6 ? '#111' : '#fff', a = salida(tramo(u, 0, 0.35));
-  ctx.fillStyle = mezcla(ac, -0.55); ctx.fillRect(0, 0, W, H);
-  ctx.save(); ctx.globalAlpha = 0.25; ctx.fillStyle = ac; ctx.beginPath(); ctx.arc(W / 2, H / 2 - 120, 360 + 60 * u, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-  let y = 700;
-  if (V.logo) { const L = 260; ctx.save(); ctx.globalAlpha = a; rr(ctx, W / 2 - L / 2, y - L / 2 - 120, L, L, 56); ctx.fillStyle = '#fff'; ctx.fill(); ctx.clip(); const s = Math.min(L / V.logo.naturalWidth, L / V.logo.naturalHeight); ctx.drawImage(V.logo, W / 2 - V.logo.naturalWidth * s / 2, y - 120 - V.logo.naturalHeight * s / 2, V.logo.naturalWidth * s, V.logo.naturalHeight * s); ctx.restore(); y += 200; }
-  const m = V.marca || {};
-  txt(ctx, m.nombre || 'Mi tienda', W / 2, y + 40, { px: 84, peso: 900, al: 'center', color: '#fff', max: W - 160, a });
-  if (m.url) txt(ctx, '🛒 ' + m.url, W / 2, y + 150, { px: 44, peso: 700, al: 'center', color: 'rgba(255,255,255,.86)', max: W - 160, a });
-  const b = salida(tramo(u, 0.25, 0.6)); if (b > 0) { ctx.save(); ctx.globalAlpha = b; rr(ctx, 120, y + 260, W - 240, 130, 65); ctx.fillStyle = '#25D366'; ctx.fill(); ctx.restore();
-    txt(ctx, m.wsp ? '📲 ' + m.wsp : 'Pedí por WhatsApp 📲', W / 2, y + 345, { px: 50, peso: 900, al: 'center', color: '#fff', max: W - 300, a: b }); }
-  txt(ctx, 'Pedí por WhatsApp desde el enlace', W / 2, H - 200, { px: 36, peso: 600, al: 'center', color: 'rgba(255,255,255,.7)', a: b });
+  const a = fluido(tramo(u, 0, 0.4)), m = V.marca || {};
+  const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, mezcla(ac, -0.78)); g.addColorStop(1, mezcla(ac, -0.5)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const r = ctx.createRadialGradient(W / 2, H * 0.36, 30, W / 2, H * 0.36, 820); r.addColorStop(0, rgba(mezcla(ac, 0.2), 0.35)); r.addColorStop(1, rgba(ac, 0)); ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
+  vineta(ctx, 0.5); let y = 560;
+  if (V.logo) { const L = 300, k = 0.9 + 0.1 * a; ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, y); ctx.scale(k, k);
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 60; ctx.beginPath(); ctx.arc(0, 0, L / 2, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.clip();
+    const s = Math.min(L / V.logo.naturalWidth, L / V.logo.naturalHeight) * 0.86; ctx.drawImage(V.logo, -V.logo.naturalWidth * s / 2, -V.logo.naturalHeight * s / 2, V.logo.naturalWidth * s, V.logo.naturalHeight * s); ctx.restore(); y += 280; }
+  else y += 120;
+  revela(ctx, tramo(u, 0.1, 0.45), W / 2, y, 120, () => txt(ctx, m.nombre || 'Mi tienda', W / 2, y, { px: 92, peso: /Fraunces/.test(V.fam.t) ? 700 : 800, fam: V.fam.t, al: 'center', max: W - 160 }));
+  if (m.url) txt(ctx, String(m.url).replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, y + 110, { px: 54, peso: 700, al: 'center', max: W - 160, color: 'rgba(255,255,255,.92)', a: fluido(tramo(u, 0.25, 0.55)) });
+  const b = fluido(tramo(u, 0.35, 0.7)); if (b > 0) { ctx.save(); ctx.globalAlpha = b; const pw = W - 280, py = y + 200; rr(ctx, 140, py, pw, 124, 62); ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.stroke(); ctx.restore();
+    txt(ctx, m.wsp ? 'WhatsApp ' + m.wsp : 'Pedí por WhatsApp', W / 2, y + 280, { px: 46, peso: 800, al: 'center', max: pw - 60, a: b }); }
+  txt(ctx, 'Pedí desde el enlace', W / 2, H - 220, { px: 36, peso: 600, al: 'center', color: 'rgba(255,255,255,.66)', a: b });
 }
 
 // cuánto dura cada parte: la tarjeta final ocupa 1,5 s (5 s) a 2,5 s (15 s); el resto se reparte entre los productos
 export function tiempos(seg, n) { const fin = seg <= 5 ? 1.5 : seg <= 10 ? 2 : 2.5; return { fin, cada: (seg - fin) / Math.max(1, n) }; }
 export function cuadro(ctx, V, t) {
   t = cl(Number(t) || 0, 0, V.seg - 0.001);   // el reloj de requestAnimationFrame puede venir unos ms antes del arranque
+  if (!V.fam) V.fam = { t: SANS, p: SANS };
   TEXTOS = []; const ac = HEX.test(V.color || '') ? V.color : '#7c3aed', n = Math.min(V.its.length, 4), T = tiempos(V.seg, n), dib = ESTILOS[V.estilo] || ESTILOS['retail-commercial'];
   ctx.save(); ctx.clearRect(0, 0, W, H);
   if (t >= V.seg - T.fin) cierre(ctx, V, (t - (V.seg - T.fin)) / T.fin, ac);
-  else { const i = Math.min(n - 1, Math.floor(t / T.cada)), u = (t - i * T.cada) / T.cada; dib(ctx, V, V.its[i], V.ims[i], cl(u), ac);
-    if (u < 0.06 && i > 0) { ctx.fillStyle = `rgba(255,255,255,${0.7 * (1 - u / 0.06)})`; ctx.fillRect(0, 0, W, H); } }       // flash entre productos
+  else { const i = Math.min(n - 1, Math.floor(t / T.cada)), u = (t - i * T.cada) / T.cada; dib(ctx, V, V.its[i], V.ims[i], cl(u), ac, t);
+    if (u < 0.08 && i > 0) { ctx.fillStyle = `rgba(0,0,0,${0.85 * (1 - u / 0.08)})`; ctx.fillRect(0, 0, W, H); } }       // fundido entre productos
   if (t < 0.25) { ctx.fillStyle = `rgba(0,0,0,${1 - t / 0.25})`; ctx.fillRect(0, 0, W, H); }                                     // entra desde negro
   ctx.restore(); return TEXTOS.slice();
 }
