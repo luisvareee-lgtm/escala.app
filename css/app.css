@@ -1991,3 +1991,6 @@ input.fi.rev-pct{width:96px;flex:none}
 .adm-nd-b .btn{width:auto}
 .adm-borrar{color:var(--red)}
 #como-bar{position:relative;z-index:1}   /* arriba de todo al entrar; no tapa el encabezado del panel */
+/* v2.40 · Admin: límite del plan Gratis por tienda */
+.adm-lim{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.adm-lim select{width:auto;min-width:0;padding:2px 6px;height:auto}
