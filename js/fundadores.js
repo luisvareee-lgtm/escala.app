@@ -4,6 +4,7 @@ import { esc, on, toast, waLink, confirmar, fmt } from './util.js';
 import { P, PLAN_NOMBRE, planVencido } from './state.js';
 import { api } from './api.js';
 import { urlTiendaDe, PLANES, MARCA, RESERVADOS } from './marca.js';
+import { RUBROS } from './rubro.js';
 
 /* ---------- la prueba: cuántos días quedan y cómo decirlo ---------- */
 export const SIN_VENC = 3650;   // más de 10 años = "sin vencimiento" (la base guarda una fecha lejana)
@@ -62,7 +63,7 @@ on('sg-enviar', async (d, f) => {
 });
 
 /* ---------- administración de la plataforma ---------- */
-const AD = { tiendas: null, sugs: null, cfg: null, pagos: [], err: '', f: 'todas', q: '', cargando: false, planDe: '', pf: null, trDe: '', slDe: '' };
+const AD = { tiendas: null, sugs: null, cfg: null, pagos: [], err: '', f: 'todas', q: '', cargando: false, planDe: '', pf: null, trDe: '', slDe: '', nd: false };
 // v2.31: tiendas que prestaron la suya como demo (permiso de la dueña) y cuáles salen en la portada
 const demoDe = x => (AD.demos && AD.demos.get(x.slug)) || null;
 const demoTag = x => { const d = demoDe(x); return !d || !d.demo_activa ? '' : d.demo_portada ? '<span class="tag ok">🎬 En la portada</span>' : '<span class="tag">🎬 Prestó su tienda</span>'; };
@@ -126,6 +127,7 @@ function estadoDe(x) {
 const inactiva = x => !(x.pedidos_30d > 0) && (!x.ultimo_ingreso || Date.now() - new Date(x.ultimo_ingreso) > 14 * 864e5);
 const FILTROS = [
   ['todas', 'Todas', () => true],
+  ['demos', '🧪 Demos internas', x => x.es_demo],
   ['fundadores', '⭐ Fundadores', x => x.fundador],
   ['prueba', 'En prueba', x => diasDe(x) > 0 && x.suscripcion_estado !== 'activa'],
   ['vencida', 'Prueba vencida', x => diasDe(x) <= 0 && x.suscripcion_estado !== 'activa'],
@@ -164,6 +166,7 @@ export function vistaAdmin() {
     <p class="hint">Las tiendas nuevas son fundadoras solas mientras queden lugares. Para sumar una tienda que ya existe, tocá “⭐ Hacer fundador” en su ficha.</p>
   </div>
   ${cobrosHtml(L)}
+  ${demoNuevaHtml()}
   <div class="cc adm"><div class="adm-filtros">${FILTROS.map(([k, n, f]) => `<button type="button" class="pill ${AD.f === k ? 'on' : ''}" data-act="ad-f" data-k="${k}" aria-pressed="${AD.f === k}">${n} <small>${L.filter(f).length}</small></button>`).join('')}</div>
     <input class="fi" placeholder="Buscar por nombre, enlace, email o WhatsApp" value="${esc(AD.q)}" data-input="ad-q" aria-label="Buscar tiendas" id="ad-q">
     <div class="adm-lista">${V.map(filaTienda).join('') || '<p class="hint">No hay tiendas con ese filtro.</p>'}</div></div>
@@ -209,8 +212,8 @@ function filaTienda(x) {
   const [tono, est] = estadoDe(x), d = diasDe(x), s = esc(x.slug);
   const wsp = x.whatsapp ? waLink(x.whatsapp, `Hola ${x.nombre}, te escribo de la plataforma de tu tienda.`) : '';
   return `<div class="adm-t" data-slug="${s}">
-    <div class="adm-h"><b>${esc(x.nombre)}</b>${x.fundador ? '<span class="tag ok">⭐ Fundador</span>' : ''}<span class="tag ${tono}">${esc(est)}</span>${x.estado !== 'activo' ? '<span class="tag warn">Suspendida</span>' : ''}${x.sugerencias ? `<span class="tag">💡 ${x.sugerencias}</span>` : ''}${demoTag(x)}</div>
-    <div class="adm-m"><a href="${esc(urlTiendaDe(x.slug))}" target="_blank" rel="noopener">/${s}</a> · <span class="sel">${esc(x.email || 'sin email')}</span>${wsp ? ` · <a href="${esc(wsp)}" target="_blank" rel="noopener">WhatsApp</a>` : ''} · alta ${esc(fechaCorta(x.created_at))} · ${esc(x.rubro || '')} · ${esc(x.modalidad || '')}</div>
+    <div class="adm-h"><b>${esc(x.nombre)}</b>${x.es_demo ? '<span class="tag warn">🧪 Demo interna</span>' : ''}${x.fundador ? '<span class="tag ok">⭐ Fundador</span>' : ''}<span class="tag ${tono}">${esc(est)}</span>${x.estado !== 'activo' ? '<span class="tag warn">Suspendida</span>' : ''}${x.sugerencias ? `<span class="tag">💡 ${x.sugerencias}</span>` : ''}${demoTag(x)}</div>
+    <div class="adm-m"><a href="${esc(urlTiendaDe(x.slug))}" target="_blank" rel="noopener">/${s}</a> · <span class="sel">${x.es_demo ? 'cuenta interna de la demo' : esc(x.email || 'sin email')}</span>${wsp ? ` · <a href="${esc(wsp)}" target="_blank" rel="noopener">WhatsApp</a>` : ''} · alta ${esc(fechaCorta(x.created_at))} · ${esc(x.rubro || '')} · ${esc(x.modalidad || '')}</div>
     ${x.ultimo_pago ? `<div class="adm-m">💳 Último pago: ${fmt(x.ultimo_pago.monto)} (${esc(PLAN_NOMBRE[x.ultimo_pago.plan] || x.ultimo_pago.plan)}, ${x.ultimo_pago.meses ? x.ultimo_pago.meses + (x.ultimo_pago.meses === 1 ? ' mes' : ' meses') : 'sin vencimiento'}) el ${esc(fechaCorta(x.ultimo_pago.fecha))}${x.plan_hasta ? ` · pago hasta ${esc(fechaCorta(x.plan_hasta))}` : ''}</div>` : x.plan_hasta ? `<div class="adm-m">💳 Pago hasta ${esc(fechaCorta(x.plan_hasta))}</div>` : ''}
     <div class="adm-u">📦 ${x.productos} productos · 🧾 ${x.pedidos} pedidos (${x.pedidos_30d} en 30 días) · 🕒 entró ${esc(hace(x.ultimo_ingreso))}${x.ultimo_pedido ? ` · último pedido ${esc(hace(x.ultimo_pedido))}` : ''}</div>
     <div class="adm-acc">
@@ -222,8 +225,10 @@ function filaTienda(x) {
       <button class="btn btn-p btn-sm" data-act="ad-plan-abrir" data-s="${s}">💳 Activar plan</button>
       ${recordarHtml(x)}${demoBtn(x)}
       <button class="btn btn-s btn-sm" data-act="ad-estado" data-s="${s}" data-v="${x.estado === 'activo' ? '0' : '1'}">${x.estado === 'activo' ? '⏸ Pausar tienda' : '▶️ Reactivar tienda'}</button>
+      ${x.es_demo ? `<button class="btn btn-p btn-sm" data-act="ad-como" data-s="${s}">✏️ Entrar a editar como dueño</button>` : ''}
       <button class="btn btn-s btn-sm" data-act="ad-sl-abrir" data-s="${s}">🔗 Enlace</button>
-      <button class="btn btn-s btn-sm" data-act="ad-tr-abrir" data-s="${s}">🤝 Transferir</button>
+      <button class="btn btn-s btn-sm" data-act="ad-tr-abrir" data-s="${s}">🤝 ${x.es_demo ? 'Transferir a cliente' : 'Transferir'}</button>
+      ${x.es_demo ? `<button class="btn btn-s btn-sm adm-borrar" data-act="ad-demo-borrar" data-s="${s}">🗑 Borrar demo</button>` : ''}
     </div>${AD.planDe === x.slug ? planForm(x) : ''}${AD.trDe === x.slug ? trForm(x) : ''}${AD.slDe === x.slug ? slForm(x) : ''}</div>`;
 }
 const ESTADOS_SG = [['nueva', 'Nueva'], ['vista', 'Vista'], ['hecha', 'Hecha']];
@@ -250,6 +255,61 @@ on('ad-fund', async (d, b) => {
   try { await api.adminFundador(d.s, d.v === '1'); toast(d.v === '1' ? '⭐ Ahora es fundador' : 'Ya no es fundador'); } catch (e) { toast(e.message); }
   await recargarTiendas();
 });
+// v2.39.2 · 🧪 Demos en paralelo: cada una con su cuenta interna (la crea el servidor). Se editan "como dueño" en otra
+// pestaña (tu sesión de admin no se toca) y se transfieren al cliente cuando la compra.
+function demoNuevaHtml() {
+  if (!AD.nd) return `<div class="cc adm adm-nd"><div class="adm-nd-h"><div><h3>🧪 Tiendas demo</h3><p class="hint">Armá tiendas de muestra para mostrarle a un comercio, todas las que quieras y sin crear emails. Cuando te la compra, la transferís a su cuenta.</p></div><button class="btn btn-p btn-sm" data-act="ad-nd">+ Nueva tienda demo</button></div></div>`;
+  const w = P.t && P.t.whatsapp ? P.t.whatsapp : '';
+  return `<form class="cc adm adm-nd" data-submit="ad-nd-crear"><h3>🧪 Nueva tienda demo</h3>
+    <div class="row2"><div class="fg"><label class="flabel" for="nd-n">Nombre</label><input class="fi" id="nd-n" name="nombre" maxlength="60" required minlength="2" placeholder="Ej: Perfumes Oriente" data-input="nd-nom"></div>
+      <div class="fg"><label class="flabel" for="nd-s">Enlace</label><input class="fi" id="nd-s" name="slug" maxlength="30" required autocomplete="off" spellcheck="false" placeholder="perfumes-oriente" data-input="nd-slug" aria-describedby="nd-m"></div></div>
+    <p class="hint" id="nd-m" aria-live="polite">Letras minúsculas, números y guiones.</p>
+    <div class="row2"><div class="fg"><label class="flabel" for="nd-r">Rubro</label><select class="fi" id="nd-r" name="rubro">${Object.entries(RUBROS).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></div>
+      <div class="fg"><label class="flabel" for="nd-w">WhatsApp de la demo</label><input class="fi" id="nd-w" name="whatsapp" type="tel" inputmode="tel" required value="${esc(w)}" placeholder="11 2345-6789"></div></div>
+    <label class="chk"><input type="checkbox" name="mayor"><span><b>📦 Con precios por mayor</b><br><small class="muted">Si no, arranca al público (un precio por unidad), como toda tienda nueva.</small></span></label>
+    <p class="hint">Queda con un año de prueba con todo desbloqueado y no ocupa lugar de fundador. Al transferirla, la prueba del cliente arranca de nuevo.</p>
+    <div class="adm-nd-b"><button class="btn btn-p btn-sm" type="submit" id="nd-go">Crear demo</button><button class="btn btn-s btn-sm" type="button" data-act="ad-nd-x">Cancelar</button></div></form>`;
+}
+const SLN = { t: 0, tocado: false };
+on('ad-nd', () => { AD.nd = true; P.repintar(); setTimeout(() => { const i = document.getElementById('nd-n'); if (i) i.focus(); }, 30); });
+on('ad-nd-x', () => { AD.nd = false; SLN.tocado = false; P.repintar(); });
+const ndMsg = (ok, txt) => { const m = document.getElementById('nd-m'); if (m) { m.textContent = txt; m.className = 'hint ' + (ok ? 'ok-t' : 'err-t'); } };
+function ndVer(v) {
+  clearTimeout(SLN.t);
+  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(v)) return ndMsg(false, 'De 3 a 30 letras minúsculas, números o guiones (sin guion al principio ni al final).');
+  if (RESERVADOS.includes(v)) return ndMsg(false, 'Ese enlace está reservado.');
+  ndMsg(false, 'Revisando…');
+  SLN.t = setTimeout(async () => { try { const r = await api.slugDisponible(v); const i = document.getElementById('nd-s'); if (!i || i.value !== v) return; ndMsg(!!r.ok, r.ok ? '✓ Libre: ' + urlTiendaDe(v) : r.motivo || 'No se puede usar.'); } catch (e) { ndMsg(false, e.message); } }, 350);
+}
+on('nd-nom', (d, el) => { if (SLN.tocado) return; const i = document.getElementById('nd-s'); if (!i) return; i.value = slLimpio(el.value).replace(/-$/, ''); if (i.value) ndVer(i.value); });
+on('nd-slug', (d, el) => { SLN.tocado = true; const v = slLimpio(el.value); if (v !== el.value) el.value = v; ndVer(v); });
+on('ad-nd-crear', async (d, f) => {
+  const fd = new FormData(f), b = document.getElementById('nd-go'), slug = slLimpio(fd.get('slug')).replace(/-$/, '');
+  b.disabled = true; b.textContent = 'Creando…';
+  try {
+    await api.adminCrearDemo({ nombre: String(fd.get('nombre')).trim(), slug, rubro: fd.get('rubro'), whatsapp: String(fd.get('whatsapp') || '').replace(/\D/g, ''), modalidad: fd.get('mayor') === 'on' ? 'mayorista' : 'minorista' });
+    toast('🧪 Demo creada: ' + urlTiendaDe(slug)); AD.nd = false; SLN.tocado = false; AD.f = 'demos';
+  } catch (e) { ndMsg(false, /admin-demo|404|Failed/i.test(e.message) ? 'Falta subir functions/api/admin-demo.js o correr la migración 35.' : e.message); b.disabled = false; b.textContent = 'Crear demo'; return; }
+  await recargarTiendas();
+});
+on('ad-demo-borrar', async (d, b) => {
+  if (!confirmar(b, '¿Borrar la demo con todo? Tocá de nuevo')) return;
+  b.disabled = true;
+  try { await api.adminBorrarDemo(d.s); toast('🗑 Demo borrada'); } catch (e) { toast(e.message); b.disabled = false; return; }
+  await recargarTiendas();
+});
+// ✏️ Entrar a editar como dueño: el pase (de un solo uso) pasa a la pestaña nueva por el almacenamiento del navegador, no por la dirección
+on('ad-como', async (d, b) => {
+  const w = window.open('about:blank', '_blank');   // se abre ya (si se abre después de esperar, el navegador la bloquea)
+  b.disabled = true;
+  try {
+    const r = await api.adminPaseDemo(d.s);
+    try { localStorage.setItem('esk:como-pase', JSON.stringify({ token: r.token, slug: d.s, at: Date.now() })); } catch (e) { }
+    if (w) w.location.href = location.pathname + '#/como-dueno'; else toast('Permití las ventanas emergentes para entrar a la demo.');
+  } catch (e) { if (w) w.close(); toast(e.message); }
+  b.disabled = false;
+});
+
 // v2.39 · 🔗 Cambiar el enlace de una tienda (tenga o no pedidos). El viejo sigue llevando a la tienda.
 const SLV = { t: 0 };
 function slForm(x) {
@@ -298,7 +358,9 @@ on('ad-tr', async (d, f) => {
   if (!confirmar(b, 'Tocá de nuevo para transferir')) return;
   b.disabled = true;
   try {
-    const w = String(fd.get('whatsapp') || '').replace(/\D/g, ''), r = await api.adminTransferir(d.s, em, fd.get('reiniciar') === 'on', w && w !== String(AD.tiendas.find(x => x.slug === d.s)?.whatsapp || '') ? w : null);
+    const x0 = (AD.tiendas || []).find(x => x.slug === d.s) || {}, w = String(fd.get('whatsapp') || '').replace(/\D/g, ''), w2 = w && w !== String(x0.whatsapp || '') ? w : null;
+    // demo interna: por el servidor, que además borra su cuenta interna (v2.39.2)
+    const r = x0.es_demo ? await api.adminTransferirDemo(d.s, em, fd.get('reiniciar') === 'on', w2) : await api.adminTransferir(d.s, em, fd.get('reiniciar') === 'on', w2);
     toast(`✓ Transferida${r && r.trial_ends_at ? ' · prueba hasta el ' + new Date(r.trial_ends_at).toLocaleDateString('es-AR') : ''}`);
     AD.trDe = '';
   } catch (e) {

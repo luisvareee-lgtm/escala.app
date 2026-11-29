@@ -20,8 +20,13 @@ export function leerEnlace() {
 }
 export const ENLACE = leerEnlace();
 
+// v2.39.2 · "Entrar a editar como dueño" (demos del admin): esa pestaña guarda su sesión aparte (sessionStorage),
+// así la sesión del admin en las otras pestañas no se toca. Se cierra la pestaña y listo.
+export const COMO_DUENO = (() => { try { return location.hash.indexOf('#/como-dueno') === 0 || sessionStorage.getItem('esk:como') === '1'; } catch (e) { return false; } })();
 export const sb = (window.__SB_TEST__) ? window.__SB_TEST__
-  : window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  : window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, COMO_DUENO
+    ? { auth: { storage: window.sessionStorage, storageKey: 'esk-como-dueno', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }
+    : { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 
 // v2.35 · equipo: Ventas y Depósito leen productos y renglones de pedidos SIN costos (por funciones de la base)
 let ROL_EQUIPO = null;
@@ -166,6 +171,16 @@ export const api = {
   // v2.39 · cambiar el enlace (slug): la dueña mientras no tenga pedidos; el admin, siempre. El viejo sigue llevando a la tienda.
   slugDisponible: async (slug, de) => ok(await sb.rpc('slug_disponible', de ? { p_slug: slug, p_de: de } : { p_slug: slug })) || { ok: false },
   cambiarSlug: async slug => ok(await sb.rpc('cambiar_slug', { p_slug: slug })),
+  // v2.39.2 · demos en paralelo (la cuenta interna la crea el servidor; ver functions/api/admin-demo.js)
+  adminCrearDemo: datos => llamarFn('/api/admin-demo', Object.assign({ accion: 'crear' }, datos), true).then(d => { if (d.ok === false) throw new Error(d.error); return d; }),
+  adminTransferirDemo: (slug, email, reiniciar, whatsapp) => llamarFn('/api/admin-demo', { accion: 'transferir', slug, email, reiniciar: !!reiniciar, whatsapp: whatsapp || null }, true).then(d => { if (d.ok === false) throw new Error(d.error); return d; }),
+  adminBorrarDemo: slug => llamarFn('/api/admin-demo', { accion: 'borrar', slug }, true).then(d => { if (d.ok === false) throw new Error(d.error); return d; }),
+  adminPaseDemo: slug => llamarFn('/api/admin-demo', { accion: 'entrar', slug }, true).then(d => { if (d.ok === false || !d.token) throw new Error(d.error || 'No se pudo entrar.'); return d; }),
+  entrarComoDueno: async token => {   // 'magiclink' (versiones de Supabase Auth anteriores) o 'email' (las nuevas)
+    let { error } = await sb.auth.verifyOtp({ token_hash: token, type: 'magiclink' });
+    if (error) ({ error } = await sb.auth.verifyOtp({ token_hash: token, type: 'email' }));
+    if (error) throw new Error('El pase para entrar venció. Volvé a tocar "Entrar a editar" en Admin.');
+  },
   adminCambiarSlug: async (slug, nuevo) => ok(await sb.rpc('admin_cambiar_slug', { p_slug: slug, p_nuevo: nuevo })),
   adminEstado: async (slug, activa) => ok(await sb.rpc('admin_estado', { p_slug: slug, p_activa: activa })),
   adminPagos: async () => ok(await sb.rpc('admin_pagos')) || [],
