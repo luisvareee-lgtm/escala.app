@@ -1981,3 +1981,13 @@ input.fi.rev-pct{width:96px;flex:none}
 .hint.ok-t{color:var(--green)}
 .hint.err-t{color:var(--red,#dc2626)}
 .adm-sl{border-color:var(--ac)}
+/* v2.39.2 · 🧪 tiendas demo en paralelo (Admin) y la pestaña "como dueño" */
+.adm-nd-h{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.adm-nd-h>div{flex:1 1 260px;min-width:0}
+.adm-nd-h h3{margin:0 0 2px}
+.adm-nd-h .btn{width:auto;flex:none}
+.adm-nd .row2{margin-top:6px}
+.adm-nd-b{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.adm-nd-b .btn{width:auto}
+.adm-borrar{color:var(--red)}
+#como-bar{position:relative;z-index:1}   /* arriba de todo al entrar; no tapa el encabezado del panel */
