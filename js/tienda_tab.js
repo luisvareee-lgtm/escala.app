@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { esc, on, toast, store } from './util.js';
 import { P } from './state.js';
 import { estiloCampos, estiloSucio, borradorEstilo, estiloAviso, resetEstilo } from './ajustes.js';
-import { vistaEnviosSec, vistaDisenoSec, disenoCambio, estiloDisenoSucio, lookLimpio, colorTema, resetColor, borradorEnvios, enviosSucio, borradorDiseno } from './diseno.js';
+import { vistaEnviosSec, vistaDisenoSec, disenoCambio, estiloDisenoSucio, lookLimpio, estiloLimpio, colorTema, resetColor, borradorEnvios, enviosSucio, borradorDiseno } from './diseno.js';
 import { cierreCard } from './cierre.js';
 import { vistaPromos } from './promos_hub.js';
 import { mostrarPrevia, previaSync, previaIr, previaFoco, usarBorrador, docked } from './vista_previa.js';
@@ -62,10 +62,12 @@ on('tt-sec', d => irSeccion(d.k));
 on('tt-mas', () => { TT.mas = true; P.repintar(); });
 on('tt-estilo', async (d, b) => {
   const c = Object.assign(borradorEstilo(), colorTema()), lk = lookLimpio(), dz = Object.assign({}, P.t.diseno || {});
-  if (lk) dz.look = lk; else delete dz.look; c.diseno = dz;
+  if (lk) dz.look = lk; else delete dz.look;
+  const es = estiloLimpio(); if (es) dz.estilo = es; else delete dz.estilo;   // v2.41 · estilo de lujo del rubro
+  c.diseno = dz;
   b.disabled = true;
   try { P.t = await api.guardarTienda(P.t.id, c) || P.t; resetEstilo(); resetColor(); estiloAviso('¡Estilo guardado! Ya lo ven tus clientes.'); toast('Estilo guardado'); }
-  catch (e) { estiloAviso('', e.message); }
+  catch (e) { estiloAviso('', /Revisá el diseño/.test(e.message) && c.diseno.estilo ? 'Para guardar el estilo de lujo falta actualizar la base: corré la migración 37 (37-migracion_v2.41.sql) en Supabase.' : e.message); }
   P.repintar(); window.scrollTo(0, 0);
 });
 // la vista previa va sola a la parte que estás tocando, y se actualiza mientras escribís

@@ -8,6 +8,9 @@ import { redimensionar } from './img.js';
 import { pasosAuto, faqSugeridas, banners as bannersDe, anuncios as anunciosDe, vitrinasCfg, fotoCategoria, fotosRubro, TEMAS_RB, lookDe } from './bloques.js';
 import { asisSwitch } from './asistente.js';
 import { previaSync } from './vista_previa.js';
+import { RUBROS } from './rubro.js';
+import { PRESETS_RUBRO, FX_TXT, presetDe, estiloDe, heroCfg, catbanCfg, destacadosOn, planBanners, fotoBanner } from './estilos.js';
+export { PRESETS_RUBRO } from './estilos.js';
 
 const TIPOS = [['retiro', '🏪 Retiro en el local'], ['envio', '🚚 Envío a domicilio'], ['moto', '🛵 Moto / cadete'], ['correo', '📮 Correo / transporte'], ['acordar', '💬 A coordinar']];
 const DATOS = [['dni', 'DNI / CUIT'], ['localidad', 'Localidad'], ['provincia', 'Provincia'], ['cp', 'Código postal'], ['nota', 'Aclaraciones del cliente']];
@@ -38,7 +41,7 @@ const dis = () => {
   D.d = o; D.base = JSON.stringify(sinLook(limpio()));   // lo guardado, para saber si hay cambios sin guardar
   return o;
 };
-const sinLook = o => { const x = Object.assign({}, o); delete x.look; return x; };
+const sinLook = o => { const x = Object.assign({}, o); delete x.look; delete x.estilo; return x; };
 const rid = () => Math.random().toString(36).slice(2, 8);
 const nuevoRubro = x => { const r = Object.assign({ id: '', titulo: '', kicker: '', texto: '', badge: '', tema: 'bronce', imagen: '', cats: [], suma: false }, x || {}); if (!/^[a-z0-9-]{1,12}$/.test(r.id)) r.id = rid(); if (!Array.isArray(r.cats)) r.cats = []; return r; };
 const box = (m, e) => (e ? `<div class="err-box">${esc(e)}</div>` : '') + (m ? `<div class="ok-box">${esc(m)}</div>` : '');
@@ -153,7 +156,8 @@ function vtEditor(d) {
   return `<fieldset class="dz-fs" id="dz-vts"><legend>🎠 Carruseles de productos (hasta 4)</legend>
     <p class="hint" style="margin-bottom:8px">Filas de productos que se deslizan con el dedo o con las flechas y pasan solas si los efectos están activos. Tocando uno se abre su ficha, y se agrega al carrito sin salir.</p>
     ${d.vitrinas.map((v, i) => vtUno(v, i, cats)).join('')}
-    ${d.vitrinas.length < 4 ? '<button type="button" class="btn btn-s btn-sm" data-act="dz-vt-add">+ Carrusel</button>' : ''}</fieldset>
+    ${d.vitrinas.length < 4 ? '<button type="button" class="btn btn-s btn-sm" data-act="dz-vt-add">+ Carrusel</button>' : ''}
+    ${d.vitrinas.length ? '' : `<label class="chk" style="margin-top:8px" data-prev="destacados"><input type="checkbox" data-change="dst-on" ${destacadosOn(d) ? 'checked' : ''}><span><b>⭐ Carrusel de destacados automático</b> 6 a 8 productos con foto, de distintas categorías, distintos en cada visita. Se apaga solo si armás tus propios carruseles.</span></label>`}</fieldset>
   <fieldset class="dz-fs" id="dz-cf"><legend>🗂️ Comprá por categoría, con fotos <label class="dz-sw"><input type="checkbox" data-change="dz-cf-on" ${cf.activo ? 'checked' : ''}> mostrar</label></legend>
     <p class="hint">Tarjetas con una foto por categoría, en lugar de los botones de texto. La foto sale sola de un producto de esa categoría; con “Otra foto” elegís cuál.</p>
     ${cf.activo ? `<div class="fg"><label class="flabel" for="dz-cft">Título</label><input class="fi" id="dz-cft" maxlength="40" value="${esc(cf.titulo || '')}" data-input="dz-cf-t" placeholder="Comprá por categoría"></div>
@@ -211,10 +215,11 @@ function estiloEditor(d) {
   const sw = (k, tit, txt) => `<label class="chk"><input type="checkbox" data-change="dz-look" data-k="${k}" ${L[k] ? 'checked' : ''}><span><b>${tit}</b> ${txt}</span></label>`;
   return `<fieldset class="dz-fs" id="dz-estilo" data-prev="estilo"><legend>🎨 Colores y estilo</legend>
     <p class="hint" style="margin-bottom:8px">Cada color despierta una sensación distinta en quien compra. Elegí el que va con lo que vendés: cambia el color de los botones y el fondo claro u oscuro de la tienda.</p>
-    <div class="dz-pal">${PALETAS.map(([col, tema, , n, txt, ideal]) => `<button type="button" class="dz-pal-b${c === col.toLowerCase() && t === tema ? ' on' : ''}" data-act="dz-pal" data-c="${col}" data-t="${tema}" aria-pressed="${c === col.toLowerCase() && t === tema}"><i style="background:${col}"></i><span><b>${n}</b><small>${txt}</small><small class="dz-pal-i">Ideal: ${ideal} · fondo ${tema === 'auto' ? 'según el celular' : tema}</small></span></button>`).join('')}</div>
+    ${lujoHtml(d)}
+    ${estiloDe(d) ? '<p class="hint" id="lx-nota">Con el estilo de lujo, los colores, el fondo y la tipografía salen del estilo (y no hace falta el botón claro/oscuro). Para elegir otros colores, tocá “Volver a mis colores”.</p>' : `<div class="dz-pal">${PALETAS.map(([col, tema, , n, txt, ideal]) => `<button type="button" class="dz-pal-b${c === col.toLowerCase() && t === tema ? ' on' : ''}" data-act="dz-pal" data-c="${col}" data-t="${tema}" aria-pressed="${c === col.toLowerCase() && t === tema}"><i style="background:${col}"></i><span><b>${n}</b><small>${txt}</small><small class="dz-pal-i">Ideal: ${ideal} · fondo ${tema === 'auto' ? 'según el celular' : tema}</small></span></button>`).join('')}</div>
     <div class="row2" style="margin-top:10px;align-items:end"><div class="fg"><label class="flabel" for="dz-col">Otro color</label><input class="fi dz-col" id="dz-col" type="color" value="${esc(colorAct())}" data-input="dz-col"></div>
       <div class="fg"><span class="flabel">Fondo</span><div class="seg" role="group" aria-label="Fondo">${[['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([k, n]) => `<button type="button" class="${t === k ? 'on' : ''}" data-act="dz-tema" data-k="${k}">${n}</button>`).join('')}</div></div></div>
-    ${D.color || D.tema ? `<p class="hint" style="margin-top:6px">Color elegido: <b style="color:${esc(colorAct())}">■ ${esc(colorAct())}</b> · fondo ${esc(temaAct())}. Se guarda con “Guardar estilo”. <button type="button" class="btn-link" data-act="dz-pal-no">volver al anterior</button></p>` : ''}
+    ${D.color || D.tema ? `<p class="hint" style="margin-top:6px">Color elegido: <b style="color:${esc(colorAct())}">■ ${esc(colorAct())}</b> · fondo ${esc(temaAct())}. Se guarda con “Guardar estilo”. <button type="button" class="btn-link" data-act="dz-pal-no">volver al anterior</button></p>` : ''}`}
     <div class="flabel" style="margin-top:12px">Estilo</div>
     ${sw('modo', '☀️/🌙 Botón claro u oscuro', 'para que cada cliente elija cómo ver la tienda (se recuerda en su celular).')}
     ${sw('barra', '🏆 Barra del pedido con niveles', '1u · 3u · 6u · 12u+. Al desbloquear un nivel el celular vibra y la barra lo festeja. Se puede minimizar y muestra la compra mínima.')}
@@ -242,7 +247,9 @@ function vistaDiseno(sec) {
       <div class="dz-li"><input class="fi" maxlength="30" value="${esc(b.boton || '')}" data-input="dz-li" data-l="banners" data-i="${i}" data-k="boton" aria-label="Botón" placeholder="Botón (opcional)"><select class="fi" data-change="dz-li" data-l="banners" data-i="${i}" data-k="ir" aria-label="Al tocar el botón del banner ${i + 1} lleva a">${destinos(d, b.ir)}</select></div><div class="dz-li">
       <label class="filebtn">🖼️ ${b.imagen ? 'Cambiar' : 'Imagen'}<input type="file" accept="image/*" data-change="dz-img" data-i="${i}"></label>${b.imagen ? `<button class="btn btn-s btn-sm" data-act="dz-noimg" data-i="${i}">Sin imagen</button>` : ''}${D.subiendo === i ? '<span class="spin"></span>' : ''}<button class="btn btn-s btn-sm" data-act="dz-del" data-l="banners" data-i="${i}" aria-label="Quitar banner">✕</button></div></div></div>`, '+ Banner', 'banners')}
     <p class="hint">Imagen ancha (por ejemplo 1600 × 600). La achicamos sola para que cargue rápido.</p></fieldset>
+  ${heroEditor(d)}
   ${rbEditor(d)}
+  ${cbEditor(d)}
   ${vtEditor(d)}` : `
   <fieldset class="dz-fs" data-prev="beneficios"><legend>Beneficios (hasta 4) ${sw('beneficios')}</legend>
     ${lst(d.beneficios, 4, (x, i) => `<div class="dz-li"><input class="fi dz-ico" maxlength="4" value="${esc(x.icono || '')}" data-input="dz-li" data-l="beneficios" data-i="${i}" data-k="icono" aria-label="Ícono" placeholder="🚚"><input class="fi" maxlength="60" value="${esc(x.texto || '')}" data-input="dz-li" data-l="beneficios" data-i="${i}" data-k="texto" aria-label="Beneficio ${i + 1}" placeholder="Ej: Envíos a todo el país"><button class="btn btn-s btn-sm" data-act="dz-del" data-l="beneficios" data-i="${i}" aria-label="Quitar">✕</button></div>`, '+ Beneficio', 'beneficios')}</fieldset>
@@ -268,12 +275,13 @@ function vistaDiseno(sec) {
 // ---- borradores para la vista previa y "cambios sin guardar" ----
 export const disenoSucio = () => !!D.d && JSON.stringify(sinLook(limpio())) !== D.base;
 // solo las partes de una sección (Portada o Secciones), para marcarla con "cambios sin guardar"
-const PARTES = { portada: ['anuncios', 'anuncio_mov', 'banners', 'rubros', 'vitrinas', 'catfoto', 'efectos'], secciones: ['beneficios', 'comprar', 'faq', 'testimonios', 'popup', 'secciones'] };
+const PARTES = { portada: ['anuncios', 'anuncio_mov', 'banners', 'rubros', 'vitrinas', 'catfoto', 'efectos', 'hero', 'catban', 'destacados'], secciones: ['beneficios', 'comprar', 'faq', 'testimonios', 'popup', 'secciones'] };
 export function disenoCambio(sec) {
   if (!D.d) return false; const a = limpio(), b = JSON.parse(D.base || '{}'), k = PARTES[sec] || [];
   return k.some(x => JSON.stringify(a[x] === undefined ? null : a[x]) !== JSON.stringify(b[x] === undefined ? null : b[x]));
 }
-export const estiloDisenoSucio = () => !!(D.color || D.tema) || (!!D.d && JSON.stringify(limpio().look || {}) !== JSON.stringify((P.t.diseno || {}).look || {}));
+export const estiloDisenoSucio = () => !!(D.color || D.tema) || (!!D.d && (JSON.stringify(limpio().look || {}) !== JSON.stringify((P.t.diseno || {}).look || {}) || (estiloDe(D.d) || null) !== (estiloDe(P.t.diseno) || null)));
+export const estiloLimpio = () => estiloDe(dis());
 export function lookLimpio() { const o = limpio(); return o.look; }
 export const colorTema = () => ({ color: colorAct(), tema: temaAct() });
 export const resetColor = () => { D.color = null; D.tema = null; };
@@ -387,6 +395,58 @@ on('dz-img', async (d, el) => {
   try { const bl = await redimensionar(f, 1600); const b = dis().banners[i]; if (b) b.imagen = await api.subirFoto(P.t.id, bl, 'banner-' + Date.now()); D.err = ''; } catch (e) { D.err = e.message; }
   D.subiendo = null; P.repintar();
 });
+// ---- v2.41 · estilo de lujo por rubro ----
+const FAM = { Fraunces: "'Fraunces',Georgia,serif", 'Plus Jakarta Sans': "'Plus Jakarta Sans',sans-serif", 'Barlow Condensed': "'Barlow Condensed',sans-serif" };
+const RATIO = { '4/5': 'verticales (4:5)', '3/4': 'verticales de revista (3:4)', '1/1': 'cuadradas', '4/3': 'apaisadas (4:3)' };
+function lujoHtml(d) {
+  const r = PRESETS_RUBRO[P.t.rubro] ? P.t.rubro : 'otro', es = estiloDe(d), sug = presetDe(r), act = es ? presetDe(es) : null;
+  const sw = p => `<span class="lx-sw" style="background:${p.bg};color:${p.t1};font-family:${FAM[p.fuente]}" aria-hidden="true">Aa<i style="background:${p.ac}"></i></span>`;
+  const top = act ? `<div class="lx-mini">${sw(act)}<div><b>✨ Estilo de lujo: ${esc(act.nombre)}</b><small>Fondo ${act.modo === 'dark' ? 'oscuro' : 'claro'} · títulos en ${esc(act.fuente)} · fotos ${RATIO[act.ratio] || ''} · ${esc(FX_TXT[act.fx])}</small></div></div><div><button type="button" class="btn btn-s btn-sm" data-act="lx-quitar">Volver a mis colores</button></div>`
+    : `<div class="lx-mini">${sw(sug)}<div><b>✨ ${esc(sug.nombre)}</b><small>El estilo pensado para ${esc(RUBROS[r] || 'tu rubro')}: colores, tipografía, fotos y efectos que combinan. Suma el hero interactivo, los banners por categoría y un carrusel de destacados (los apagás en 🏠 Portada).</small></div></div>
+      <button type="button" class="btn btn-p" data-act="lx-aplicar" data-k="${r}">✨ Aplicar estilo de lujo de mi rubro</button><small class="muted">No borra nada: tus banners, productos y textos quedan como están. Lo ves en la vista previa y se guarda con “Guardar estilo”.</small>`;
+  const otros = `<details class="aj-avz"${es && es !== r ? ' open' : ''}><summary>Ver los 16 estilos</summary><div class="lx-otros">${Object.keys(PRESETS_RUBRO).map(k => { const p = presetDe(k); return `<button type="button" class="lx-ch${es === k ? ' on' : ''}" data-act="lx-aplicar" data-k="${k}" aria-pressed="${es === k}"><i style="background:${p.ac}"></i>${esc(p.nombre)}</button>`; }).join('')}</div></details>`;
+  return `<div class="lx-card" id="lx">${top}${otros}</div>`;
+}
+on('lx-aplicar', d => { const p = presetDe(d.k); if (!p) return; dis().estilo = p.k; D.color = p.ac; D.tema = p.tema; P.repintar(); });
+on('lx-quitar', () => { delete dis().estilo; D.color = null; D.tema = null; P.repintar(); });
+// ---- v2.41 · hero interactivo ----
+function heroEditor(d) {
+  const h = heroCfg(d), hr = d.hero || {}, prods = prodsAct().filter(p => !p.agotado);
+  const sw = (k, t, x) => `<label class="chk"><input type="checkbox" data-change="hx-k" data-k="${k}" ${hr[k] === false ? '' : 'checked'}><span><b>${t}</b> ${x}</span></label>`;
+  return `<fieldset class="dz-fs" id="dz-hero" data-prev="hero"><legend>🎬 Hero interactivo <label class="dz-sw"><input type="checkbox" data-change="hx-on" ${h ? 'checked' : ''}> mostrar</label></legend>
+    <p class="hint" style="margin-bottom:8px">Lo primero que ven: diapositivas que se deslizan con el dedo (en la compu pasan solas). Solo aparecen las que tienen contenido real, y tus banners de portada van primero.</p>
+    ${h ? `${sw('top3', '🔥 Top 3', 'tus 3 productos más vendidos (o 3 con foto mientras no haya ventas), con “+” para sumarlos sin salir.')}
+    ${sw('estrella', '⭐ Producto estrella', 'el que elijas o tu mejor oferta. Si la oferta tiene fecha de fin, muestra la cuenta regresiva real.')}
+    ${hr.estrella === false ? '' : `<div class="fg"><label class="flabel" for="hx-prod">Producto estrella</label><select class="fi" id="hx-prod" data-change="hx-set" data-k="prod"><option value="">Automático: la mejor oferta vigente</option>${prods.map(p => `<option value="${p.id}" ${hr.prod === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select><p class="hint">Sin oferta vigente ni producto elegido, esta diapositiva no aparece.</p></div>`}
+    ${sw('confianza', '🤝 Confianza y opiniones', 'tus beneficios y hasta 3 opiniones reales de clientes (se cargan en 🧩 Secciones).')}
+    <div class="row2"><div class="fg"><label class="flabel" for="hx-tit">Titular</label><input class="fi" id="hx-tit" maxlength="60" value="${esc(hr.titulo || '')}" data-input="hx-set" data-k="titulo" placeholder="${esc(P.t.nombre || '')}"></div>
+      <div class="fg"><label class="flabel" for="hx-tx">Frase</label><input class="fi" id="hx-tx" maxlength="120" value="${esc(hr.texto || '')}" data-input="hx-set" data-k="texto" placeholder="${esc(P.t.eslogan || 'Ej: Envíos a todo el país')}"></div></div>` : ''}</fieldset>`;
+}
+const heroB = () => { const o = dis(); if (!o.hero || typeof o.hero !== 'object') o.hero = {}; return o.hero; };
+on('hx-on', (d, el) => { heroB().activo = el.checked; P.repintar(); });
+on('hx-k', (d, el) => { const h = heroB(); if (el.checked) delete h[d.k]; else h[d.k] = false; P.repintar(); });
+on('hx-set', (d, el) => { heroB()[d.k] = el.value; if (el.tagName === 'SELECT') P.repintar(); else repPrev(); });
+// ---- v2.41 · banners de categoría automáticos ----
+function cbEditor(d) {
+  const c = catbanCfg(d), prods = prodsAct(), plan = c ? planBanners(prods) : null, n = new Set(prods.map(p => p.categoria)).size;
+  const txt = !plan ? 'Aparecen cuando tengas 2 categorías o más (o una sola con 3 marcas o más).' : plan.tipo === 'marca' ? `Tenés una sola categoría con ${plan.banners.length} marcas: se ve un banner por marca.`
+    : plan.pills.length ? `Tenés ${n} categorías: se ven las 5 con más productos como banners y el resto como pastillas. Si preferís agruparlas a tu manera, usá “Banners de rubro”.` : `Se ven tus ${n} categorías como banners.`;
+  const it = ([cat, k]) => { const img = fotoBanner('cat', cat, prods, c.imgs), own = !!(c.imgs && c.imgs[cat]);
+    return `<div class="cbe-it"><span class="cbe-im">${img ? `<img src="${esc(img)}" alt="">` : 'sin foto'}</span><span class="cbe-n">${esc(cat)}<small>${k} ${k === 1 ? 'producto' : 'productos'}${own ? ' · imagen propia' : ''}</small></span><span class="cbe-acc"><label class="filebtn">🖼️ ${own ? 'Cambiar' : 'Imagen propia'}<input type="file" accept="image/*" data-change="cb-img" data-c="${esc(cat)}"></label>${own ? `<button type="button" class="btn btn-s btn-sm" data-act="cb-noimg" data-c="${esc(cat)}">Usar la de sus productos</button>` : ''}${D.subCb === cat ? '<span class="spin"></span>' : ''}</span></div>`; };
+  return `<fieldset class="dz-fs" id="dz-cb" data-prev="catban"><legend>🖼️ Banners de categoría <label class="dz-sw"><input type="checkbox" data-change="cb-on" ${c ? 'checked' : ''}> mostrar</label></legend>
+    <p class="hint">Una tarjeta grande por categoría, con la primera foto real de sus productos y cuántos tiene. Reemplazan a los botones de categorías.</p>
+    ${c ? `<p class="hint">${esc(txt)}</p>${d.rubros && d.rubros.activo ? '<p class="hint">Como tenés “Banners de rubro” prendidos, en la portada se ven esos.</p>' : ''}${plan && plan.tipo === 'cat' ? `<div class="cbe-list">${plan.banners.map(it).join('')}</div>` : ''}` : ''}</fieldset>`;
+}
+const cbB = () => { const o = dis(); if (!o.catban || typeof o.catban !== 'object') o.catban = {}; if (!o.catban.imgs || typeof o.catban.imgs !== 'object') o.catban.imgs = {}; return o.catban; };
+on('cb-on', (d, el) => { cbB().activo = el.checked; P.repintar(); });
+on('cb-noimg', d => { delete cbB().imgs[d.c]; P.repintar(); });
+on('cb-img', async (d, el) => {
+  const f = el.files[0], c = d.c; if (!f) return; D.subCb = c; P.repintar();
+  try { const bl = await redimensionar(f, 1000); cbB().imgs[c] = await api.subirFoto(P.t.id, bl, 'categoria-' + Date.now()); D.err = ''; } catch (e) { D.err = e.message; }
+  D.subCb = null; P.repintar();
+});
+on('dst-on', (d, el) => { dis().destacados = el.checked; P.repintar(); });
+
 // limpia vacíos para que la base no guarde basura y valide el tamaño
 function limpio() {
   const d = dis(), o = {}, s = v => String(v || '').trim();
@@ -427,6 +487,13 @@ function limpio() {
   // destino de cada banner de portada (solo si sigue existiendo)
   if (o.banners) o.banners.forEach((y, i) => { const b = bn[i], ir = s(b && b.ir); if (ir && (ir === 'todo' ? rl.length : ir.startsWith('r:') ? rl.some(r => 'r:' + r.id === ir) : ir.startsWith('c:') && catsP.has(ir.slice(2)))) y.ir = ir.slice(0, 80); });
   const nv = (P.t.diseno || {}).niveles; if (Array.isArray(nv) && nv.length === 4) o.niveles = nv;   // v2.33: se editan en Ajustes
+  // v2.41 · estilo de lujo, hero interactivo, banners de categoría y destacados automáticos
+  if (estiloDe(d)) o.estilo = d.estilo;
+  const hr = d.hero; if (hr && typeof hr === 'object') { const y = {}; if (typeof hr.activo === 'boolean') y.activo = hr.activo; ['top3', 'estrella', 'confianza'].forEach(k => { if (hr[k] === false) y[k] = false; });
+    if (s(hr.titulo)) y.titulo = s(hr.titulo).slice(0, 60); if (s(hr.texto)) y.texto = s(hr.texto).slice(0, 120); if (s(hr.prod) && (P.prods || []).some(p => p.id === hr.prod)) y.prod = hr.prod; if (Object.keys(y).length) o.hero = y; }
+  const cbr = d.catban; if (cbr && typeof cbr === 'object') { const y = {}, im = {}; if (typeof cbr.activo === 'boolean') y.activo = cbr.activo;
+    Object.entries(cbr.imgs || {}).forEach(([k, v]) => { if (catsP.has(k) && typeof v === 'string' && /^https:\/\/[^\s"'<>]+$/.test(v) && Object.keys(im).length < 40) im[String(k).slice(0, 60)] = v; }); if (Object.keys(im).length) y.imgs = im; if (Object.keys(y).length) o.catban = y; }
+  if (typeof d.destacados === 'boolean') o.destacados = d.destacados;
   return o;
 }
 on('dz-guardar', async () => {
@@ -445,6 +512,7 @@ on('dz-guardar', async () => {
   if (D.tema && D.tema !== P.t.tema) cambios.tema = D.tema;
   try { P.t = await api.guardarTienda(P.t.id, cambios) || P.t; D.d = null; D.color = null; D.tema = null; D.err = ''; D.msg = '¡Diseño guardado! Ya lo ven tus clientes.'; toast('Diseño guardado'); }
   catch (e) {
+    if (/Revisá el diseño/.test(e.message) && (o.estilo || o.hero || o.catban || 'destacados' in o)) { D.err = 'Para guardar el estilo de lujo, el hero o los banners de categoría falta actualizar la base: corré la migración 37 (37-migracion_v2.41.sql) en Supabase.'; D.msg = ''; return P.repintar(); }
     const nuevo = o.rubros || o.look || (o.banners || []).some(b => b.ir);
     D.err = /Revisá el diseño/.test(e.message) && nuevo ? 'Para guardar los banners de rubro, el estilo o a dónde lleva cada banner falta actualizar la base: corré la migración v2.21 (17-migracion_v2.21.sql) en Supabase.'
       : /Revisá el diseño/.test(e.message) && (o.vitrinas || o.catfoto || o.efectos === false) ? 'Para guardar carruseles, categorías con foto o efectos falta actualizar la base: corré la migración v2.16 en Supabase.' : e.message; D.msg = '';

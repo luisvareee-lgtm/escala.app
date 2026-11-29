@@ -8,7 +8,8 @@ import { abrirFlyer } from './flyer.js';
 import { promoOk, promoTxt, promoDesc, promoPartes, promoFalta, promosDelPedido, montoDesc, montoEscalon, montoTxt, cuponDesc, cuponTxt } from './promo.js';
 import { tiraCierreHtml } from './cuenta.js';
 import { rubroDe as rubroTienda, palabra, pareceTalle, losArt, conArt, ese } from './rubro.js';
-import { anuncioHtml, heroHtml, beneficiosHtml, testimoniosHtml, popupHtml, firmaPopup, secOn, iniciarCarrusel, comprarCardHtml, comprarModalHtml, faqHtml, efectosOn, menosMovimiento, vitrinasCfg, vitrinaProds, catFotoCfg, catTilesHtml, rubrosCfg, claveCat, rubroDe, rubrosHtml, rubroCabHtml, lookDe } from './bloques.js';
+import { anuncioHtml, heroHtml, beneficiosHtml, testimoniosHtml, popupHtml, firmaPopup, secOn, iniciarCarrusel, comprarCardHtml, comprarModalHtml, faqHtml, efectosOn, menosMovimiento, vitrinasCfg, vitrinaProds, catFotoCfg, catTilesHtml, rubrosCfg, claveCat, rubroDe, rubrosHtml, rubroCabHtml, lookDe, banners as bannersLista } from './bloques.js';
+import { estiloDe, tokensEstilo, presetDe, heroCfg, catbanCfg, destacadosOn, top3, estrella, cuentaHasta, relojTxt, destacados, planBanners, fotoBanner } from './estilos.js';
 
 const S = { ref: null, slug: '', tienda: null, prods: [], cart: [], may: null, codigo: '', cat: 'Todas', q: '', limite: 60, sel: {}, vista: 'cat', pay: 'transferencia', env: null, pedirCodigo: false, enviando: false, ultimo: null, fly: [], rubro: null, foco: null, niveles: null, orden: 'dest', ct: {} };
 // Vista previa (v2.26): la tienda dentro del panel del comercio. No guarda carrito, no cuenta visitas y no manda pedidos;
@@ -225,12 +226,16 @@ const cssImg = u => { try { return cssUrl(u); } catch (e) { return ''; } };
 
 /* ---------- marca del comercio: color, tema, logo ---------- */
 const HEX = /^#[0-9a-fA-F]{6}$/;
+// v2.41 · estilo de lujo del rubro: todos los colores, el radio, la foto y la tipografía salen del estilo (un solo modo)
+let tokPrev = [];
 function marca() {
-  const t = S.tienda, c = HEX.test(t.color || '') ? t.color : '#1d4ba8';
+  const t = S.tienda, root = document.documentElement, es = estiloDe(t.diseno), tk = es ? tokensEstilo(es) : null;
+  tokPrev.forEach(k => root.style.removeProperty(k)); tokPrev = [];
+  if (tk) { root.setAttribute('data-theme', tk.p.modo); Object.entries(tk.v).forEach(([k, v]) => root.style.setProperty(k, v)); tokPrev = Object.keys(tk.v); return tk.css; }
+  const c = HEX.test(t.color || '') ? t.color : '#1d4ba8';
   const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
   const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255, osc = x => Math.round(x * 0.82);
   const ac2 = '#' + [r, g, b].map(x => osc(x).toString(16).padStart(2, '0')).join('');
-  const root = document.documentElement;
   const pref = lookDe(t.diseno).modo ? temaPref() : null;      // lo que eligió el cliente con ☀️/🌙 manda sobre el tema de la tienda
   if (pref) root.setAttribute('data-theme', pref); else if (t.tema === 'oscuro') root.setAttribute('data-theme', 'dark'); else if (t.tema === 'claro') root.setAttribute('data-theme', 'light'); else root.removeAttribute('data-theme');
   return `--ac:${c};--ac2:${ac2};--acs:color-mix(in srgb, ${c} 14%, transparent);--on-ac:${lum > 0.62 ? '#0A0F1F' : '#FFFFFF'}`;
@@ -315,7 +320,7 @@ export async function mostrarTienda(slug, app) {
     if (!S.tienda) { app.innerHTML = '<div class="page center"><h2>Esta tienda no existe o está pausada</h2><p class="muted" style="margin:10px 0 18px">Revisá el enlace que te pasaron.</p><a class="btn btn-p btn-sm" href="/">Ir al inicio</a></div>'; return; }
     S.prods = await api.productos(slug);
     // carruseles "Nuevos ingresos" / "Más vendidos": el orden lo da el servidor (si la base todavía no lo tiene, quedan automáticos)
-    const modos = [...new Set(vitrinasCfg(S.tienda.diseno).map(v => v.modo).filter(m => m === 'nuevos' || m === 'vendidos'))];
+    const hc = heroCfg(S.tienda.diseno), modos = [...new Set(vitrinasCfg(S.tienda.diseno).map(v => v.modo).filter(m => m === 'nuevos' || m === 'vendidos').concat(hc && hc.top3 ? ['vendidos'] : []))];
     S.vitSrv = {}; await Promise.all(modos.map(async m => { try { S.vitSrv[m] = await api.vitrinaIds(slug, m); } catch (e) { S.vitSrv[m] = null; } }));
   } catch (e) { app.innerHTML = '<div class="page"><div class="err-box">' + esc(e.message) + '</div></div>'; return; }
   S.previa = PREVIA;
@@ -329,7 +334,7 @@ export async function mostrarTienda(slug, app) {
   try { const cp = new URLSearchParams(location.search).get('cupon'); if (cp && /^[A-Za-z0-9_-]{3,20}$/.test(cp)) S.cuponPend = cp.toUpperCase(); } catch (e) { }
   try { const pg = new URLSearchParams(location.search).get('pago'); S.avisoPago = ({ ok: '✅ ¡Gracias! Estamos confirmando tu pago con Mercado Pago. El comercio te avisa por WhatsApp.', pendiente: '⏳ Tu pago quedó pendiente. Cuando se acredite, el comercio lo confirma.', error: 'El pago no se completó. Podés volver a intentar o coordinar por WhatsApp.' })[pg] || ''; } catch (e) { S.avisoPago = ''; }
   try { const r = new URLSearchParams(location.search).get('r'); if (r && /^[A-Za-z0-9_-]{8,64}$/.test(r)) store.set('ref:' + slug, { r, ts: Date.now() }); const g = store.get('ref:' + slug, null); S.ref = g && g.r && Date.now() - g.ts < 30 * 864e5 ? g.r : null; } catch (e) { S.ref = null; }   // la atribución al revendedor vence a los 30 días
-  S.may = null; S.codigo = ''; S.vista = 'cat'; S.cat = 'Todas'; S.q = ''; S.limite = 60; S.pedirCodigo = false; S.vit = null; S.rubro = null; S.foco = null; S.niveles = null; S.orden = 'dest';
+  S.may = null; S.codigo = ''; S.vista = 'cat'; S.cat = 'Todas'; S.q = ''; S.limite = 60; S.pedirCodigo = false; S.vit = null; S.rubro = null; S.marcaF = 'Todas'; S.foco = null; S.niveles = null; S.orden = 'dest';
   if (!S.previa && !S.demo) { cargarPixel(S.tienda.pixel_id); cargarGa4(S.tienda.ga4_id); etapa('visita'); }
   if (S.demo && S.tienda.modalidad === 'hibrido') { try { const lista = await api.listaMayoristaDemo(slug); S.may = new Map(lista.map(r => [r.producto_id, r])); } catch (e) { } }
   document.title = S.tienda.nombre;
@@ -340,7 +345,7 @@ export async function mostrarTienda(slug, app) {
   if (S.previa) { if (S.prevMsg) aplicarPrevia(S.prevMsg); try { window.parent.postMessage({ t: 'eskalapp-previa-lista' }, location.origin); } catch (e) { } }
 }
 /* ---------- vista previa dentro del panel ---------- */
-const FOCO = { anuncios: '.st-anuncio', banners: '.st-heros', rubros: '#rubros', vitrinas: 'section.vt', catfoto: '#cats', categorias: '#cats', efectos: '#pgrid', productos: '#pgrid',
+const FOCO = { anuncios: '.st-anuncio', banners: '.hx, .st-heros', hero: '.hx', catban: '#cats', destacados: 'section.vt', rubros: '#rubros', vitrinas: 'section.vt', catfoto: '#cats', categorias: '#cats', efectos: '#pgrid', productos: '#pgrid',
   beneficios: '.st-benef', comprar: '.st-howto', faq: '.st-faq', testimonios: '.st-testi', estilo: '#hdr', cierre: '#st-cierre', envios: '#store-banner' };
 function irPrevia(v) {
   S.det = null; const pd = $('#pdet-root'); if (pd) pd.innerHTML = '';
@@ -380,11 +385,12 @@ function pintar() {
   aplicarMoneda();
   const app = $('#root'), m = vista(), T = totales();
   const st = marca(), L = lookDe(S.tienda.diseno), c = L.compacto && S.vista === 'cat';
-  app.innerHTML = `<div id="app" data-m="${m}" class="${fxOn() ? 'fx' : ''}${L.compacto ? ' compacto' : ''}" style="${st}">
+  const es = estiloDe(S.tienda.diseno);
+  app.innerHTML = `<div id="app" data-m="${m}"${es ? ` data-estilo="${es}" data-fx="${presetDe(es).fx}"` : ''} class="${fxOn() ? 'fx' : ''}${L.compacto ? ' compacto' : ''}" style="${st}">
     <div id="hdr"${L.compacto ? ' class="hdr-c"' : ''}><div class="hdr-store" style="display:flex;gap:8px;align-items:center;font-weight:800;color:var(--t1);font-size:.95rem">${S.tienda.logo_url ? `<img src="${esc(S.tienda.logo_url)}" alt="" style="height:28px;border-radius:6px">` : ''}${L.compacto ? `<span class="hdr-nm">${esc(S.tienda.nombre)}${S.tienda.eslogan ? `<small>${esc(S.tienda.eslogan)}</small>` : ''}</span>` : esc(S.tienda.nombre)}</div>
-      <div class="hdr-acc">${L.modo ? temaBtn() : ''}${c && secOn(S.tienda.diseno, 'comprar') ? '<button type="button" class="hdr-pill" data-act="st-comprar">📖<span> Cómo comprar</span></button>' : ''}${c ? '<button type="button" class="hdr-pill" data-act="st-pdf">📄<span> Lista PDF</span></button>' : ''}${usdTog()}<button id="cart-fab" data-act="st-ir" data-v="cart" aria-label="Carrito">${fabHtml(T)}</button></div></div>
+      <div class="hdr-acc">${L.modo && !es ? temaBtn() : ''}${c && secOn(S.tienda.diseno, 'comprar') ? '<button type="button" class="hdr-pill" data-act="st-comprar">📖<span> Cómo comprar</span></button>' : ''}${c ? '<button type="button" class="hdr-pill" data-act="st-pdf">📄<span> Lista PDF</span></button>' : ''}${usdTog()}<button id="cart-fab" data-act="st-ir" data-v="cart" aria-label="Carrito">${fabHtml(T)}</button></div></div>
     ${demoBarra()}${cierreHtml()}${anuncioHtml(S.tienda.diseno)}${usdNota()}<div id="content">${S.vista === 'cat' ? pantallaCat() : S.vista === 'presu' ? pantallaPresu() : S.vista === 'cart' ? pantallaCarrito() : S.vista === 'co' ? pantallaCheckout() : pantallaOk()}</div>${firmaGratis()}</div>`;
-  if (S.vista === 'cat') { pintarGrid(); pintarBarra(); pintarFlybar(); pintarPopup(); iniciarCarrusel(app); iniciarVitrina(); }
+  if (S.vista === 'cat') { pintarGrid(); pintarBarra(); pintarFlybar(); pintarPopup(); iniciarCarrusel(app); iniciarHero(app); iniciarVitrina(); }
 }
 
 // v2.33: plan Gratis: firma discreta al pie (en los planes pagos, sin marca).
@@ -483,12 +489,18 @@ function golpe(btn) {
 function vtCard(p) {
   const t = tramos(p), q = qtyDe(p.id), escalas = t && !t.unico && S.tienda.escalas_activas;
   const precio = `<b>${fmt(t ? t[1] : p.precio_1)}${!t || vista() === 'min' || S.tienda.modalidad === 'mayorista' ? tachado(p, t ? t[1] : p.precio_1) : ''}</b>${escalas ? `<small>x12: ${fmt(t[12])} c/u</small>` : ''}`;
-  return `<article class="vt-card${q ? ' in-cart' : ''}" data-id="${p.id}"><div class="vt-img${p.imagen_url ? ' con-img' : ''}" data-act="st-ver" data-id="${p.id}" role="button" tabindex="0" aria-label="Ver ${esc(p.nombre)}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}>${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : `<span class="vt-em">${esc(p.emoji)}</span>`}${ofPct(p) ? `<span class="badge badge-of">-${ofPct(p)}%</span>` : ''}${comboTxt(p) ? '<span class="badge badge-cat badge-cb">🧩 Combo</span>' : ''}<span class="vt-q"${q ? '' : ' hidden'}>${q} u</span></div>
+  return `<article class="vt-card${q ? ' in-cart' : ''}" data-id="${p.id}"><div class="vt-img${p.imagen_url ? ' con-img' : ''}" data-act="st-ver" data-id="${p.id}" role="button" tabindex="0" aria-label="Ver ${esc(p.nombre)}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}>${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : conPlaca(p) ? placaHtml(p) : `<span class="vt-em">${esc(p.emoji)}</span>`}${ofPct(p) ? `<span class="badge badge-of">-${ofPct(p)}%</span>` : ''}${comboTxt(p) ? '<span class="badge badge-cat badge-cb">🧩 Combo</span>' : ''}<span class="vt-q"${q ? '' : ' hidden'}>${q} u</span></div>
     <div class="vt-tx"><div class="vt-n" data-act="st-ver" data-id="${p.id}">${esc(p.nombre)}</div><div class="vt-p">${precio}</div><button class="vt-add" data-act="st-add" data-id="${p.id}" aria-label="Agregar ${esc(p.nombre)}">+ Agregar</button></div></article>`;
 }
+// v2.41 · sin carruseles cargados, el estilo de lujo suma uno de destacados (6 a 8 con foto, de distintas categorías)
+function vitrinasStore() {
+  const d = S.tienda.diseno, L = vitrinasCfg(d);
+  if (L.length || (d && Array.isArray(d.vitrinas) && d.vitrinas.length) || !destacadosOn(d)) return L;
+  return [{ titulo: '⭐ Destacados', modo: 'dest', ids: [], categoria: '', pos: 'arriba' }];
+}
 function vitrinasHtml(pos) {
-  const L = vitrinasCfg(S.tienda.diseno); if (!L.length) return '';
-  if (!S.vit) S.vit = L.map(cfg => vitrinaProds(cfg, S.prods, Math.random, (S.vitSrv || {})[cfg.modo]).map(p => p.id));   // se eligen una vez por visita (no cambian al agregar)
+  const L = vitrinasStore(); if (!L.length) return '';
+  if (!S.vit) S.vit = L.map(cfg => (cfg.modo === 'dest' ? destacados(S.prods) : vitrinaProds(cfg, S.prods, Math.random, (S.vitSrv || {})[cfg.modo])).map(p => p.id));   // se eligen una vez por visita (no cambian al agregar)
   return L.map((cfg, i) => {
     if (cfg.pos !== pos) return '';
     const P_ = (S.vit[i] || []).map(prod).filter(p => p && !p.agotado); if (P_.length < 2) return '';
@@ -580,8 +592,70 @@ function banner() {
   if (+t.envio_gratis_desde > 0 && envios().some(e => e.tipo !== 'retiro')) chips += `<span class="chip">🚚 Envío gratis desde ${fmt(t.envio_gratis_desde)}</span>`;
   chips += '<button class="chip" data-act="st-pdf">📄 Lista de precios (PDF)</button>';
   // encabezado compacto: el nombre va arriba y "Cómo comprar" y el PDF quedan como botones chicos
-  if (lookDe(t.diseno).compacto) return aviso + heroHtml(t.diseno) + `<div id="store-banner" class="sb-c"><div class="banner-row">${chips.replace(/<button class="chip" data-act="st-pdf">[^<]*<\/button>/, '')}</div>${caja}</div>` + beneficiosHtml(t.diseno);
-  return aviso + heroHtml(t.diseno) + `<div id="store-banner"><div class="banner-name">${esc(t.nombre)}</div><div class="banner-sub">${esc(t.eslogan || '')}</div><div class="banner-row">${chips}</div>${caja}</div>` + beneficiosHtml(t.diseno) + comprarCardHtml(t.diseno);
+  if (lookDe(t.diseno).compacto) return aviso + heroSec() + `<div id="store-banner" class="sb-c"><div class="banner-row">${chips.replace(/<button class="chip" data-act="st-pdf">[^<]*<\/button>/, '')}</div>${caja}</div>` + beneficiosHtml(t.diseno);
+  const hx = heroSec(), conNombre = /class="hx-s hx-(top|conf)/.test(hx);   // v2.41: si el hero ya muestra el nombre, no se repite abajo
+  return aviso + hx + `<div id="store-banner"${conNombre ? ' class="sb-hx"' : ''}>${conNombre ? '' : `<div class="banner-name">${esc(t.nombre)}</div><div class="banner-sub">${esc(t.eslogan || '')}</div>`}<div class="banner-row">${chips}</div>${caja}</div>` + beneficiosHtml(t.diseno) + comprarCardHtml(t.diseno);
+}
+/* ---------- v2.41 · placa tipográfica (producto sin foto), hero interactivo y banners de categoría ---------- */
+// sin foto: con estilo de lujo (o si el producto tiene el 📦 de siempre) va una placa con la marca o categoría y el nombre
+const conPlaca = p => !p.imagen_url && (!!estiloDe(S.tienda.diseno) || !p.emoji || p.emoji === '📦');
+const placaHtml = (p, chica) => `<div class="pplaca${chica ? ' chica' : ''}" aria-hidden="true">${chica ? `<b>${esc(String(p.nombre || '?').trim().charAt(0).toUpperCase())}</b>` : `<small>${esc(p.marca || p.categoria || S.tienda.nombre)}</small><b>${esc(String(p.nombre || '').slice(0, 48))}</b>`}</div>`;
+function precioCorto(p) {
+  const t = tramos(p), b = t ? t[1] : +p.precio_1, may = t && !t.unico && S.tienda.escalas_activas && vista() === 'may' && t[12] < t[1];
+  return `${fmt(b)}${!t || vista() === 'min' || S.tienda.modalidad === 'mayorista' ? tachado(p, b) : ''}${may ? ` <small>x12: ${fmt(t[12])} c/u</small>` : ''}`;
+}
+// "+": suma directo; si hay que elegir talle, color o tamaño, abre la ficha
+const masAct = p => (p.variantes || []).length > 1 ? 'st-ver' : 'st-add';
+function heroSec() {
+  const d = S.tienda.diseno, h = heroCfg(d); if (!h) return heroHtml(d);
+  const tit = h.titulo || S.tienda.nombre, sub = h.texto || S.tienda.eslogan || '', L = [];
+  bannersLista(d).forEach(b => L.push(['ban', `<div class="hx-s hx-ban${b.imagen ? ' con-img' : ''}">${b.imagen ? `<img class="hx-foto" src="${esc(b.imagen)}" alt="" loading="lazy">` : ''}<div class="hx-btx">${b.titulo ? `<h2>${esc(b.titulo)}</h2>` : ''}${b.texto ? `<p>${esc(b.texto)}</p>` : ''}${b.boton ? `<button class="btn btn-p btn-sm" data-act="st-hero" data-ir="${esc(b.ir || '')}">${esc(b.boton)}</button>` : ''}</div></div>`]));
+  if (h.top3) {
+    const T = top3(S.prods, (S.vitSrv || {}).vendidos), real = T.length && ((S.vitSrv || {}).vendidos || []).includes(T[0].id);
+    if (T.length) L.push(['top', `<div class="hx-s hx-top"><div class="hx-cab"><small>${real ? '🔥 Lo más pedido' : '✨ Para empezar'}</small><h2>${esc(tit)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
+      <ol class="hx-rows">${T.map(p => `<li class="hx-row"><button type="button" class="hx-th" data-act="st-ver" data-id="${p.id}" aria-label="Ver ${esc(p.nombre)}">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : placaHtml(p, true)}</button><span class="hx-rt" data-act="st-ver" data-id="${p.id}"><b>${esc(p.nombre)}</b><span>${precioCorto(p)}</span></span><button type="button" class="hx-mas" data-act="${masAct(p)}" data-id="${p.id}" aria-label="Agregar ${esc(p.nombre)}">+</button></li>`).join('')}</ol></div>`]);
+  }
+  if (h.estrella) {
+    const p = estrella(S.prods, h);
+    if (p) { const fin = cuentaHasta(p), o = ofPct(p);
+      L.push(['star', `<div class="hx-s hx-star${p.imagen_url ? ' con-img' : ''}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}><span class="hx-badge">${o ? `🏷️ Oferta -${o}%` : '⭐ Producto estrella'}</span>${fin ? `<div class="hx-cdw" role="timer" aria-label="La oferta termina pronto"><small>Termina en</small><span class="hx-cd" data-hasta="${fin}">${relojTxt(fin - Date.now())}</span><small class="hx-cdl">días · hs · min · seg</small></div>` : ''}
+        <div class="hx-sfoto" data-act="st-ver" data-id="${p.id}">${p.imagen_url ? `<img class="hx-foto" src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}" loading="lazy">` : placaHtml(p)}</div>
+        <div class="hx-glass"><b>${esc(p.nombre)}</b><div class="hx-pr">${precioCorto(p)}</div><button type="button" class="btn btn-p hx-cta" data-act="${masAct(p)}" data-id="${p.id}">${masAct(p) === 'st-ver' ? 'Elegir y agregar' : '+ Agregar al pedido'}</button></div></div>`]); }
+  }
+  if (h.confianza) {
+    const B = secOn(d, 'beneficios') ? (d.beneficios || []).filter(x => x && x.texto).slice(0, 3) : [], R = secOn(d, 'testimonios') ? (d.testimonios || []).filter(x => x && x.texto).slice(0, 3) : [];
+    if (B.length || R.length) L.push(['conf', `<div class="hx-s hx-conf"><div class="hx-cab"><small>Comprá con confianza</small><h2>${esc(S.tienda.nombre)}</h2></div>${B.length ? `<ul class="hx-ben">${B.map(x => `<li><span aria-hidden="true">${esc(x.icono || '✓')}</span>${esc(x.texto)}</li>`).join('')}</ul>` : ''}${R.length ? `<div class="hx-rev">${R.map(x => `<figure><blockquote>“${esc(x.texto)}”</blockquote><figcaption>${esc(x.nombre || 'Cliente')}${x.lugar ? ' · ' + esc(x.lugar) : ''}</figcaption></figure>`).join('')}</div>` : ''}</div>`]);
+  }
+  if (!L.length) return '';
+  const n = L.length;
+  return `<section class="hx" aria-roledescription="carrusel" aria-label="Lo destacado de ${esc(S.tienda.nombre)}"><div class="hx-track">${L.map(([k, x], i) => x.replace('<div class="hx-s', `<div role="group" aria-roledescription="diapositiva" aria-label="${i + 1} de ${n}" data-k="${k}" class="hx-s`)).join('')}</div>
+    ${n > 1 ? `<div class="hx-nav"><button type="button" class="hx-b" data-act="hx-mov" data-d="-1" aria-label="Anterior">‹</button><button type="button" class="hx-b" data-act="hx-mov" data-d="1" aria-label="Siguiente">›</button></div><div class="hx-prog" aria-hidden="true"><i style="width:${100 / n}%"></i></div>` : ''}</section>`;
+}
+let hxT = null, hxR = null;
+function iniciarHero(root) {
+  clearInterval(hxT); clearInterval(hxR);
+  const sec = root && root.querySelector('.hx'); if (!sec) return;
+  const tr = sec.querySelector('.hx-track'), n = tr.children.length, bar = sec.querySelector('.hx-prog i');
+  const act = () => Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth));
+  tr.addEventListener('scroll', () => { if (bar) bar.style.width = ((act() + 1) / n * 100) + '%'; }, { passive: true });
+  sec._ir = d => tr.scrollTo({ left: ((act() + d + n) % n) * tr.clientWidth, behavior: menosMovimiento() ? 'auto' : 'smooth' });
+  const cds = [...sec.querySelectorAll('.hx-cd')];
+  if (cds.length) { const tick = () => { if (!sec.isConnected) { clearInterval(hxR); return; } cds.forEach(c => { c.textContent = relojTxt(+c.dataset.hasta - Date.now()); }); }; hxR = setInterval(tick, 1000); }
+  // pasa solo únicamente en la compu (con mouse) y con efectos; en el celular, nunca: se desliza con el dedo
+  let fina = false; try { fina = matchMedia('(hover:hover) and (pointer:fine)').matches; } catch (e) { }
+  if (n < 2 || !fina || !fxOn()) return;
+  let encima = false, tocado = 0;
+  sec.addEventListener('mouseenter', () => { encima = true; }); sec.addEventListener('mouseleave', () => { encima = false; });
+  ['pointerdown', 'focusin', 'wheel'].forEach(ev => sec.addEventListener(ev, () => { tocado = Date.now(); }, { passive: true }));
+  hxT = setInterval(() => { if (!tr.isConnected) { clearInterval(hxT); return; } if (encima || document.hidden || Date.now() - tocado < 12000) return; sec._ir(1); }, 6500);
+}
+on('hx-mov', (d, b) => { const s = b.closest('.hx'); if (s && s._ir) s._ir(+d.d); });
+function catBanHtml(plan, cb) {
+  const m = plan.tipo === 'marca', sel = m ? S.marcaF : S.cat, act = m ? 'st-marca' : 'st-cat';
+  const ban = ([v, n]) => { const img = fotoBanner(plan.tipo, v, S.prods, cb.imgs), on_ = sel === v;
+    return `<button type="button" class="cb-ban${on_ ? ' on' : ''}${img ? ' con-img' : ''}" data-act="${act}" data-c="${esc(v)}" aria-pressed="${on_}">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="cb-placa" aria-hidden="true">${esc(v)}</span>`}<span class="cb-gl"><b>${esc(v)}</b><small>${n} ${n === 1 ? 'producto' : 'productos'}</small></span></button>`; };
+  const todos = sel === 'Todas' || !sel;
+  return `<div class="cb-h"><h3>${m ? 'Comprá por marca' : 'Comprá por categoría'}</h3>${todos ? '' : `<button type="button" class="linkb" data-act="${act}" data-c="Todas">Ver todo</button>`}</div><div class="cb-track n${Math.min(plan.banners.length, 6)}">${plan.banners.map(ban).join('')}</div>${plan.pills.length ? `<div class="cb-pills" role="group" aria-label="Más categorías"><button type="button" class="pill ${todos ? 'on' : ''}" data-act="st-cat" data-c="Todas">✨ Todo · ${S.prods.length}</button>${plan.pills.map(([c, k]) => `<button type="button" class="pill ${S.cat === c ? 'on' : ''}" data-act="st-cat" data-c="${esc(c)}">${esc(c)} · ${k}</button>`).join('')}</div>` : ''}`;
 }
 const ORDEN = [['dest', 'Destacados'], ['menor', 'Menor precio'], ['mayor', 'Mayor precio'], ['az', 'A – Z']];
 function pantallaCat() {
@@ -609,15 +683,17 @@ function pintarGrid() {
   const rbe = $('#rubros');
   if (rbe) rbe.innerHTML = !rb ? '' : portada ? rubrosHtml(rb, S.prods, S.prods.length) : S.rubro !== null ? rubroCabHtml(rAct, S.prods, S.cat) : '';
   const cats = ['Todas', ...new Set(S.prods.map(p => p.categoria))];
-  const cf = catFotoCfg(d), ce = $('#cats'), xs = ce.querySelector('.ct-track') ? ce.querySelector('.ct-track').scrollLeft : 0;
-  ce.hidden = !secOn(d, 'categorias') || (!!rb && S.rubro !== '*'); ce.classList.toggle('ct', !!cf);
-  ce.innerHTML = rb && S.rubro !== '*' ? '' : cf && cats.length > 2 ? catTilesHtml(cf, cats.slice(1), S.prods, S.cat)
+  const cf = catFotoCfg(d), ce = $('#cats'), trk = ce.querySelector('.ct-track, .cb-track'), xs = trk ? trk.scrollLeft : 0;
+  const cb = !rb && catbanCfg(d), plan = cb ? planBanners(S.prods) : null;
+  if (!plan || plan.tipo !== 'marca') S.marcaF = 'Todas';
+  ce.hidden = !secOn(d, 'categorias') || (!!rb && S.rubro !== '*'); ce.classList.toggle('ct', !!cf && !plan); ce.classList.toggle('cbw', !!plan);
+  ce.innerHTML = rb && S.rubro !== '*' ? '' : plan ? catBanHtml(plan, cb) : cf && cats.length > 2 ? catTilesHtml(cf, cats.slice(1), S.prods, S.cat)
     : cats.map(c => `<button class="pill ${c === S.cat ? 'on' : ''}" data-act="st-cat" data-c="${esc(c)}">${esc(c)}</button>`).join('');
-  if (xs) { const tr = ce.querySelector('.ct-track'); if (tr) tr.scrollLeft = xs; }   // no vuelve al principio al elegir una
+  if (xs) { const tr = ce.querySelector('.ct-track, .cb-track'); if (tr) tr.scrollLeft = xs; }   // no vuelve al principio al elegir una
   const g = $('#pgrid'), cm = $('#cmeta');
   if (portada) { g.innerHTML = ''; $('#mas').innerHTML = ''; if (cm) cm.hidden = true; return; }
   const base = rAct ? S.prods.filter(p => rAct.cats.includes(p.categoria)) : S.prods;
-  let lista = base.filter(p => (S.cat === 'Todas' || p.categoria === S.cat) && (!q || p.nombre.toLowerCase().includes(q) || (p.marca || '').toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q)));
+  let lista = base.filter(p => (S.cat === 'Todas' || p.categoria === S.cat) && (!S.marcaF || S.marcaF === 'Todas' || p.marca === S.marcaF) && (!q || p.nombre.toLowerCase().includes(q) || (p.marca || '').toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q)));
   // orden (encabezado compacto) y, en "Todo el rubro", agrupado por subcategoría con un separador
   const precioDe = p => { const t = tramos(p); return t ? t[1] : +p.precio_1; };
   const cmp = { menor: (a, b) => precioDe(a) - precioDe(b), mayor: (a, b) => precioDe(b) - precioDe(a), az: (a, b) => a.nombre.localeCompare(b.nombre, 'es') }[S.orden];
@@ -651,7 +727,7 @@ function pintarGrid() {
       : `<button class="qadd" data-act="st-add" data-id="${p.id}">${L.limpia ? '+ Agregar al pedido' : '+ Agregar'}</button>`;
     const rv = fxOn() && typeof IntersectionObserver !== 'undefined' && !(S.vistos && S.vistos.has(p.id)) ? ' rv' : '';
     const flyIco = '';   // v2.39: el flyer para revender va en la ficha del producto y al terminar el pedido
-    return `${div}<div class="pcard${qty ? ' in-cart' : ''}${rv}${L.limpia ? ' limpia' : ''}" data-id="${p.id}"><div class="pimg${p.imagen_url ? ' con-img' : ' noimg'}" data-act="st-ver" data-id="${p.id}" role="button" tabindex="0" aria-label="Ver ${esc(p.nombre)}" style="cursor:pointer;${p.imagen_url ? cssImg(p.imagen_url) : 'background:linear-gradient(145deg,var(--acs),transparent 70%),var(--bg2)'}">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}" loading="lazy">` : ''}${comboTxt(p) ? '<span class="badge badge-cat badge-cb">🧩 Combo</span>' : verCat ? `<span class="badge badge-cat">${esc(p.categoria)}</span>` : ''}${ofPct(p) ? `<span class="badge badge-of">-${ofPct(p)}%</span>` : ''}${qty ? `<span class="badge badge-qty">${qty} u</span>` : ''}${p.agotado ? '<span class="badge badge-out">Sin stock</span>' : p.a_pedido && S.tienda.modo_stock === 'mixto' ? `<span class="badge badge-enc">Por encargo · llega en ${+p.demora_dias} días</span>` : p.ultimas ? `<span class="badge badge-low">¡Últimas ${+p.ultimas}!</span>` : ''}${p.imagen_url ? '' : `<div class="pimg-emoji">${esc(p.emoji)}</div>`}${flyIco}</div>
+    return `${div}<div class="pcard${qty ? ' in-cart' : ''}${rv}${L.limpia ? ' limpia' : ''}" data-id="${p.id}"><div class="pimg${p.imagen_url ? ' con-img' : ' noimg'}" data-act="st-ver" data-id="${p.id}" role="button" tabindex="0" aria-label="Ver ${esc(p.nombre)}" style="cursor:pointer;${p.imagen_url ? cssImg(p.imagen_url) : conPlaca(p) ? '' : 'background:linear-gradient(145deg,var(--acs),transparent 70%),var(--bg2)'}">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}" loading="lazy">` : ''}${comboTxt(p) ? '<span class="badge badge-cat badge-cb">🧩 Combo</span>' : verCat ? `<span class="badge badge-cat">${esc(p.categoria)}</span>` : ''}${ofPct(p) ? `<span class="badge badge-of">-${ofPct(p)}%</span>` : ''}${qty ? `<span class="badge badge-qty">${qty} u</span>` : ''}${p.agotado ? '<span class="badge badge-out">Sin stock</span>' : p.a_pedido && S.tienda.modo_stock === 'mixto' ? `<span class="badge badge-enc">Por encargo · llega en ${+p.demora_dias} días</span>` : p.ultimas ? `<span class="badge badge-low">¡Últimas ${+p.ultimas}!</span>` : ''}${p.imagen_url ? '' : conPlaca(p) ? placaHtml(p) : `<div class="pimg-emoji">${esc(p.emoji)}</div>`}${flyIco}</div>
       <div class="pbody"><div class="pname" data-act="st-ver" data-id="${p.id}">${esc(p.nombre)}</div>${vars.length ? `<div class="vars" role="group" aria-label="Variante">${chipsVar(p, vi)}</div>` : ''}${vars.length > 1 && !p.agotado ? `<button class="mx-link" data-act="st-ver" data-id="${p.id}" data-mx="1">▦ Cargar varias opciones a la vez</button>` : ''}${precio}${gamiOn() ? '' : escalaHtml(p, true)}${ganHtml(p)}<div class="pqty">${ctrl}</div></div></div>`;
   }).join('');
   $('#mas').innerHTML = lista.length > S.limite ? `<div class="more"><button class="btn btn-s" data-act="st-mas">Ver más (${lista.length - S.limite} restantes)</button></div>` : '';
@@ -1024,6 +1100,7 @@ const ir = v => { if (v === 'cart') S.avisoCart = false; if (v === 'co' && S.vis
 on('st-ir', d => ir(d.v));
 on('st-q', (d, el) => { S.q = el.value; S.limite = 60; pintarGrid(); });
 on('st-cat', d => { S.cat = d.c; S.limite = 60; pintarGrid(); });
+on('st-marca', d => { S.marcaF = d.c || 'Todas'; S.limite = 60; pintarGrid(); });
 on('st-mas', () => { S.limite += 60; pintarGrid(); });
 on('st-var', d => { const p = prod(d.id); if (p && varAgot(p, (p.variantes || [])[+d.i])) return toast(agotTxt(p)); S.sel[d.id] = +d.i; pintarGrid(); pintarDet(); });
 on('st-add', (d, b) => {
@@ -1074,8 +1151,9 @@ function pintarDet() {
   const t = tramos(p), qty = qtyDe(p.id), qe = qtyEsc(p), vi = selVar(p), vars = p.variantes || [], matriz = vars.length > 1 && !p.agotado;
   // v2.39: el precio por unidad manda; la tabla x1 · x3 · x6 · x12 queda en la barra, el carrito y "Cómo comprar"
   const precios = t && S.tienda.escalas_activas && !t.unico ? `<div class="pdet-precio"><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}${desdeMay(p, t, qe)}${escNota(p)}</div>` : `<div class="retail-price" style="margin:8px 0">${fmt(t ? t[1] : p.precio_1)}</div>${porUnidad(p)}${t && t.unico ? '<div class="flat-note">precio mayorista único: el mismo para cualquier cantidad</div>' : ''}`;
-  r.innerHTML = `<div class="modal-bg" data-act="st-det-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(p.nombre)}">
-    <div class="pdet-img${p.imagen_url ? ' con-img' : ' noimg'}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}>${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}">` : esc(p.emoji)}</div>
+  const entra = !r.querySelector('.modal');   // v2.41: la animación de entrada solo al abrir (no cada vez que cambia la cantidad)
+  r.innerHTML = `<div class="modal-bg${entra ? ' entra' : ''}" data-act="st-det-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(p.nombre)}">
+    <div class="pdet-img${p.imagen_url ? ' con-img' : ' noimg'}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}>${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}">` : conPlaca(p) ? placaHtml(p) : esc(p.emoji)}</div>
     <div class="view-title" style="margin-bottom:2px">${esc(p.nombre)}</div><div class="muted" style="font-size:.8rem">${esc([p.categoria, p.marca, p.sku ? 'Cód. ' + p.sku : ''].filter(Boolean).join(' · '))}</div>
     ${p.descripcion ? descripcionHtml(p.descripcion) : ''}
     ${precios}${p.precio_lista && (!t || t.unico || vista() === 'min') ? `<div class="was-l">Antes ${comboTxt(p) ? '(comprando cada uno por separado)' : ''} <s>${fmt(p.precio_lista)}</s></div>` : ''}${ofertaNota(p)}${promoBox(p)}${p.a_pedido ? `<div class="enc-note">📦 Por encargo: llega en ${+p.demora_dias} días desde que confirmás el pedido.</div>` : ''}
@@ -1114,6 +1192,14 @@ function setVar(id, i, n) {
 on('st-vq', d => setVar(d.id, d.i, qtyVar(d.id, (prod(d.id).variantes || [])[+d.i]) + +d.d));
 on('st-vset', (d, el) => setVar(d.id, d.i, String(el.value).replace(/\D/g, '')));
 on('st-det-cerrar', () => { S.det = null; pintarDet(); });
+// v2.41 · en el celular, las ventanas de la tienda se cierran deslizándolas hacia abajo (desde arriba de todo)
+let arr = null;
+document.addEventListener('touchstart', e => { const m = e.target.closest && e.target.closest('#app .modal'); arr = m && m.scrollTop <= 0 && innerWidth < 640 ? { m, y: e.touches[0].clientY, dy: 0 } : null; }, { passive: true });
+document.addEventListener('touchmove', e => { if (!arr) return; arr.dy = e.touches[0].clientY - arr.y; if (arr.dy > 0 && arr.m.scrollTop <= 0) { arr.m.classList.add('arrastre'); arr.m.style.transform = `translateY(${arr.dy}px)`; } }, { passive: true });
+document.addEventListener('touchend', () => {
+  if (!arr) return; const { m, dy } = arr; arr = null; m.classList.remove('arrastre'); m.style.transform = '';
+  if (dy > 110) { const bg = m.closest('.modal-bg'); if (bg) bg.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+}, { passive: true });
 on('st-det-bg', (d, b, e) => { if (e.target === b) { S.det = null; pintarDet(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.det) { S.det = null; pintarDet(); } });
 const CAMPOS = ['nombre', 'whatsapp', 'localidad', 'direccion', 'dni', 'provincia', 'cp', 'nota', 'calle', 'piso', 'referencias'];
