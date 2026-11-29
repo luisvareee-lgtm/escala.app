@@ -68,6 +68,9 @@ export function pantallaNuevaTienda(app) {
       <label><input type="radio" name="modo_stock" value="mixto"><span><b>Las dos</b><small>Algunos productos los tengo y otros los encargo.</small></span></label>
       <div class="hint">Lo podés cambiar cuando quieras en Ajustes.</div></fieldset>
     <button class="btn btn-p" type="submit" id="go">Crear mi tienda</button></form>`);
+  // v2.42 · si eligió un rubro en la portada ("Crear mi tienda de … con este estilo"), queda elegido
+  let r = ''; try { r = new URLSearchParams(location.search).get('rubro') || ''; const g = JSON.parse(localStorage.getItem('alta:rubro') || 'null'); if (!RUBROS[r] && g && RUBROS[g.k] && Date.now() - g.at < 7 * 864e5) r = g.k; } catch (e) { }
+  const sel = $('#r'); if (sel && RUBROS[r]) { sel.value = r; sel.dispatchEvent(new Event('change', { bubbles: true })); }
 }
 
 const lock = (b, t) => { if (b) { b.disabled = true; b.dataset.t = b.textContent; b.textContent = t; } };

@@ -10,7 +10,12 @@ import { redimensionar } from './img.js';
 
 const K = 'demo:prods';
 const DM = { items: null, busy: false, msg: '', err: '', aviso: '', m1: 50, m12: 20, dolar: 1200, fuente: '', modo: 'mayor', edit: -1, cart: {}, pedido: false };   // modo: mayor | menor | dos
-const MODOS = [['mayor', 'Por mayor', 'precios por cantidad'], ['menor', 'Por menor', 'un precio por unidad'], ['dos', 'Las dos', 'minorista y mayorista']];
+const MODOS = [['menor', 'Precio único'], ['mayor', 'Con precios por mayor']];   // v2.42: dos botones (los perfiles de la portada eligen uno)
+// v2.42 · precio único: el precio final se escribe directo (el costo sale solo, con tu ganancia)
+const unico = () => DM.modo === 'menor';
+const valorDe = el => Math.round(Number(String((el || {}).value || '').replace(/[^\d]/g, '')));
+const ponerValor = (x, c) => { if (unico()) { x.pf = c; x.costo = Math.max(1, Math.round(c / (1 + DM.m1 / 100))); } else { delete x.pf; x.costo = c; } };
+export function demoModo(v) { if (!MODOS.some(m => m[0] === v) || DM.modo === v) return; DM.modo = v; guardar(); pintar(); pintarPedido(); }
 const FORMATOS = 'image/*,.pdf,.xlsx,.xls,.ods,.csv,.txt,.zip';
 // v2.32: la lista de ejemplo usa productos reales de Lua Beauty (con permiso de la dueña), con sus fotos.
 // Los costos son inventados (v2.32.1: no salen de los precios de Lua ni guardan una proporción fija con ellos): así se ve cómo queda tu tienda con tu ganancia.
@@ -27,7 +32,7 @@ const EJ_FOTOS = [['body splash very mango', 'very-mango'], ['set de brochas', '
   ['limpiador facial palta', 'limpiador-panda'], ['manteca corporal', 'manteca-rosas'], ['labial líquido', 'labial-kobeleen'], ['spray cristalina', 'spray-cristalina']];
 const conFotoEj = L => L.map(x => { const k = EJ_FOTOS.find(([n]) => x.nombre.toLowerCase().startsWith(n)); return k ? { ...x, foto: LUA + k[1] + '.jpg' } : x; });
 const precio = (costo, m) => Math.ceil(costo * (1 + m / 100) / 10) * 10;
-const tiers = c => { const m1 = DM.m1, m12 = DM.modo === 'menor' ? DM.m1 : DM.m12; return { 1: precio(c, m1), 3: precio(c, m12 + (m1 - m12) * 0.6), 6: precio(c, m12 + (m1 - m12) * 0.3), 12: precio(c, m12) }; };
+const tiers = (c, pf) => { if (unico() && pf > 0) return { 1: pf, 3: pf, 6: pf, 12: pf }; const m1 = DM.m1, m12 = DM.modo === 'menor' ? DM.m1 : DM.m12; return { 1: precio(c, m1), 3: precio(c, m12 + (m1 - m12) * 0.6), 6: precio(c, m12 + (m1 - m12) * 0.3), 12: precio(c, m12) }; };
 const limpio = L => L.filter(x => (x.nombre || '').trim().length >= 3 && x.costo_usd > 0).map(x => ({ nombre: x.nombre.trim().slice(0, 120), costo: x.precio_ars > 0 ? Math.round(x.precio_ars) : Math.round(x.costo_usd * DM.dolar), categoria: x.categoria && x.categoria !== 'General' ? x.categoria : '', ...(x.foto ? { foto: x.foto } : {}) })).slice(0, 1000);
 
 function deTexto(texto) { return limpio(parsearLista(texto, DM.dolar, 'General', 'ars')); }
@@ -113,7 +118,7 @@ export function demoHtml() {
     <p class="hint">Sin registrarte. Tu lista se lee en tu celular o compu: no se sube a ningún lado.</p>
     <div id="dm-out">${salida()}</div></div>`;
 }
-const modoHtml = () => MODOS.map(([k, t, d]) => `<button type="button" class="pill ${DM.modo === k ? 'on' : ''}" data-act="dm-modo" data-v="${k}" aria-pressed="${DM.modo === k}" title="${d}">${t}</button>`).join('');
+const modoHtml = () => MODOS.map(([k, t]) => `<button type="button" class="pill ${DM.modo === k ? 'on' : ''}" data-act="dm-modo" data-v="${k}" aria-pressed="${DM.modo === k}">${t}</button>`).join('');
 const aMano = (txt = '＋ Agregar un producto a mano') => `<button class="btn btn-s btn-sm dm-mano" data-act="dm-nuevo">${txt}</button>`;
 function salida() {
   if (DM.busy) return `<div class="dm-scan" id="dm-scan" role="status"><div class="dm-doc" aria-hidden="true">${[82, 64, 90, 56, 74, 68].map(w => `<i style="width:${w}%"></i>`).join('')}<span class="dm-laser"></span></div>
@@ -136,12 +141,12 @@ function salida() {
 // v2.28.1: tu costo y tu ganancia no van en la tarjeta (la ve tu cliente): están en "Ver pedido".
 const fotoEdit = (x, i) => `<label class="dm-foto-in">${x.foto ? `<img src="${esc(x.foto)}" alt="">` : '<span aria-hidden="true">📷</span>'}<b>${x.foto ? 'Cambiar foto' : 'Agregar foto'}</b><input type="file" accept="image/*" hidden data-change="dm-e-foto" data-i="${i}"></label>`;
 function tarjeta(x, i) {
-  const t = tiers(x.costo), cls = i >= 0 ? 'dm-card' : 'dm-card0', n = i >= 0 ? i : -1 - i;
-  if (i >= 0 && DM.edit === i) return `<div class="dm-card dm-ed" style="--i:0">${fotoEdit(x, i)}<label>Nombre<input class="fi" id="dm-e-n" maxlength="120" value="${esc(x.nombre)}" placeholder="Ej: Zapatilla urbana gris"></label><label>Tu costo ($)<input class="fi" id="dm-e-c" inputmode="numeric" value="${x.costo || ''}" placeholder="Ej: 12500"></label><div class="lv-acc"><button class="btn btn-p btn-sm" data-act="dm-e-ok" data-i="${i}">Listo</button><button class="btn btn-s btn-sm" data-act="dm-e-quitar" data-i="${i}">Quitar</button></div></div>`;
+  const t = tiers(x.costo, x.pf), cls = i >= 0 ? 'dm-card' : 'dm-card0', n = i >= 0 ? i : -1 - i;
+  if (i >= 0 && DM.edit === i) return `<div class="dm-card dm-ed" style="--i:0">${fotoEdit(x, i)}<label>Nombre<input class="fi" id="dm-e-n" maxlength="120" value="${esc(x.nombre)}" placeholder="Ej: Zapatilla urbana gris"></label><label>${unico() ? 'Precio de venta ($)' : 'Tu costo ($)'}<input class="fi" id="dm-e-c" inputmode="numeric" value="${(unico() ? x.pf || (x.costo ? t[1] : '') : x.costo) || ''}" placeholder="Ej: 12500"></label><div class="lv-acc"><button class="btn btn-p btn-sm" data-act="dm-e-ok" data-i="${i}">Listo</button><button class="btn btn-s btn-sm" data-act="dm-e-quitar" data-i="${i}">Quitar</button></div></div>`;
   const img = x.foto ? `<img src="${esc(x.foto)}" alt="${esc(x.nombre || 'Foto del producto')}" loading="lazy">` : ilus(x.nombre, n);
   if (x.falta) return `<div class="dm-card dmc dm-falta" style="--i:${Math.max(0, i)}"><div class="dmc-img">${img}<span class="dmc-off dmc-pend">Completá</span></div>
     <div class="dmc-b"><label class="dm-f-l">Nombre<input class="fi" id="dm-fn-${i}" maxlength="120" value="${esc(x.nombre)}" placeholder="Ej: Zapatilla urbana gris"></label>
-      <label class="dm-f-l">Tu costo ($)<input class="fi" id="dm-fc-${i}" inputmode="numeric" value="${x.costo || ''}" placeholder="Ej: 45000"></label>
+      <label class="dm-f-l">${unico() ? 'Precio de venta ($)' : 'Tu costo ($)'}<input class="fi" id="dm-fc-${i}" inputmode="numeric" value="${x.costo || ''}" placeholder="Ej: 45000"></label>
       <div class="lv-acc"><button class="btn btn-p btn-sm" data-act="dm-f-ok" data-i="${i}">Listo</button><button class="btn btn-s btn-sm" data-act="dm-e-quitar" data-i="${i}" aria-label="Quitar esta foto">Quitar</button></div></div></div>`;
   const may = DM.modo === 'mayor', dos = DM.modo === 'dos', off = (may || dos) && t[1] > t[12] ? Math.round((1 - t[12] / t[1]) * 100) : 0;
   const precio = may ? `<div class="dmc-p"><strong>${fmt(t[12])}</strong><small>c/u llevando 12+</small></div>`
@@ -157,7 +162,7 @@ function tarjeta(x, i) {
 const verN = () => (DM.items || []).some(x => x.foto) ? 12 : 6;
 const grilla = () => DM.items.slice(0, verN()).map(tarjeta).join('');
 /* ---- el pedido de prueba: lo que paga el cliente y, solo para vos, tu costo y tu ganancia ---- */
-const unidadEn = (x, q) => { const t = tiers(x.costo); if (DM.modo !== 'mayor') return { u: t[1], k: 1, t }; const k = q >= 12 ? 12 : q >= 6 ? 6 : q >= 3 ? 3 : 1; return { u: t[k], k, t }; };
+const unidadEn = (x, q) => { const t = tiers(x.costo, x.pf); if (DM.modo !== 'mayor') return { u: t[1], k: 1, t }; const k = q >= 12 ? 12 : q >= 6 ? 6 : q >= 3 ? 3 : 1; return { u: t[k], k, t }; };
 const lineas = () => Object.entries(DM.cart).map(([i, q]) => ({ i: +i, q, x: (DM.items || [])[+i] })).filter(l => l.x && !l.x.falta && l.q > 0);
 function cuentas() {
   const L = lineas().map(l => { const { u, k, t } = unidadEn(l.x, l.q); return { ...l, u, k, t, sub: u * l.q, costo: l.x.costo * l.q }; });
@@ -205,7 +210,7 @@ on('dm-modo', d => { if (!MODOS.some(m => m[0] === d.v)) return; DM.modo = d.v; 
 on('dm-editar', d => { DM.edit = +d.i; pintar(); const n = $('#dm-e-n'); if (n) n.focus(); });
 function cerrarEdicion(i, quitar) {
   const x = DM.items && DM.items[i]; if (!x) return;
-  if (!quitar) { const n = ($('#dm-e-n') || {}).value || '', c = Math.round(Number(String(($('#dm-e-c') || {}).value || '').replace(/[^\d]/g, ''))); if (n.trim().length >= 2 && c > 0) { x.nombre = n.trim().slice(0, 120); x.costo = c; x.falta = false; } else if (x.foto) { x.nombre = n.trim().slice(0, 120); x.costo = c > 0 ? c : 0; x.falta = true; } else quitar = !(x.nombre && x.costo > 0); }
+  if (!quitar) { const n = ($('#dm-e-n') || {}).value || '', c = Math.round(Number(String(($('#dm-e-c') || {}).value || '').replace(/[^\d]/g, ''))); if (n.trim().length >= 2 && c > 0) { x.nombre = n.trim().slice(0, 120); ponerValor(x, c); x.falta = false; } else if (x.foto) { x.nombre = n.trim().slice(0, 120); if (c > 0) ponerValor(x, c); else x.costo = 0; x.falta = true; } else quitar = !(x.nombre && x.costo > 0); }
   if (quitar) { DM.items.splice(i, 1); DM.cart = {}; pintarPedido(); }
   DM.edit = -1; if (!DM.items.length) DM.items = null; guardar(); pintar();
 }
@@ -215,22 +220,22 @@ on('dm-f-ok', d => {
   const i = +d.i, x = DM.items && DM.items[i]; if (!x) return;
   const ne = $('#dm-fn-' + i), ce = $('#dm-fc-' + i), n = ((ne || {}).value || '').trim(), c = Math.round(Number(String((ce || {}).value || '').replace(/[^\d]/g, '')));
   if (n.length < 2) { toast('Escribí el nombre del producto'); if (ne) ne.focus(); return; }
-  if (!(c > 0)) { toast('Poné tu costo (lo que te sale a vos)'); if (ce) ce.focus(); return; }
-  Object.assign(x, { nombre: n.slice(0, 120), costo: c, falta: false });
+  if (!(c > 0)) { toast(unico() ? 'Poné el precio de venta' : 'Poné tu costo (lo que te sale a vos)'); if (ce) ce.focus(); return; }
+  Object.assign(x, { nombre: n.slice(0, 120), falta: false }); ponerValor(x, c);
   if (!DM.items.some(y => y.falta)) DM.aviso = '';
   guardar(); pintar();
 });
 // sumar o cambiar la foto de un producto (a mano)
 on('dm-e-foto', async (d, el) => {
   const i = +d.i, x = DM.items && DM.items[i], f = el.files && el.files[0]; el.value = ''; if (!x || !f) return;
-  const n = $('#dm-e-n'), c = $('#dm-e-c'); if (n) x.nombre = n.value; if (c) x.costo = Math.round(Number(String(c.value).replace(/[^\d]/g, ''))) || 0;
+  const n = $('#dm-e-n'), c = $('#dm-e-c'); if (n) x.nombre = n.value; if (c) { const v = valorDe(c); if (v > 0) ponerValor(x, v); else x.costo = 0; }
   const foto = await miniatura(f); if (!foto) return toast('No se pudo usar esa imagen. Probá con una JPG o PNG.');
   x.foto = foto; guardar(); pintar(); const m = $('#dm-e-n'); if (m) m.focus();
 });
 on('dm-e-quitar', d => cerrarEdicion(+d.i, true));
 on('dm-nuevo', () => { DM.err = ''; DM.cart = {}; pintarPedido(); if (!DM.items) { DM.items = []; DM.fuente = 'lo que cargaste'; DM.aviso = ''; } DM.items.unshift({ nombre: '', costo: 0, categoria: '' }); DM.edit = 0; pintar(); const n = $('#dm-e-n'); if (n) n.focus(); });
 on('dm-pegar', () => { const d = document.querySelector('.lp-demo-txt'); if (d) { d.open = true; const t = $('#dm-txt'); if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.focus(); } } });
-on('dm-flyer', d => { const x = DM.items && DM.items[+d.i]; if (x) abrirFlyer({ modo: 'demo', items: [{ nombre: x.nombre, emoji: '🛍️', precio: tiers(x.costo)[1], img: x.foto || null }], badge: '✨ Nuevo Ingreso' }); });
+on('dm-flyer', d => { const x = DM.items && DM.items[+d.i]; if (x) abrirFlyer({ modo: 'demo', items: [{ nombre: x.nombre, emoji: '🛍️', precio: tiers(x.costo, x.pf)[1], img: x.foto || null }], badge: '✨ Nuevo Ingreso' }); });
 const calmo = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
 async function correr(fn, fuente) {
   DM.busy = true; DM.err = ''; DM.aviso = ''; DM.edit = -1; DM.items = null; DM.msg = ''; DM.cart = {}; DM.pedido = false; pintarPedido(); pintar();
