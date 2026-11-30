@@ -24,7 +24,7 @@ const pagos = () => { const a = S.tienda && Array.isArray(S.tienda.pagos_activos
 function usdCfg() {
   const t = S.tienda || {};
   if (S.previa && 'tienda_usd' in t) {
-    const medios = [String(t.usd_cuenta || '').trim() ? 'usd_transferencia' : '', t.usdt_wallet && t.usdt_red ? 'usdt' : '', t.usd_efectivo ? 'usd_efectivo' : ''].filter(Boolean);
+    const medios = [String(t.usd_cuenta || '').trim() ? 'usd_transferencia' : '', t.usdt_wallet && t.usdt_red ? 'usdt' : '', t.usd_pesos ? 'ars_transferencia' : '', t.usd_efectivo ? 'usd_efectivo' : ''].filter(Boolean);
     const cot = Number(t.usd_cotizacion || t.cotizacion_usd) || 0;
     return {
       modo: t.tienda_usd && t.tienda_usd !== 'no' && medios.length && cot > 0 ? t.tienda_usd : 'no',
@@ -51,7 +51,7 @@ function aplicarMoneda() {
   else if (S.usd == null) S.usd = store.get('usd:' + S.slug, false) === true;
   monedaVista(S.usd ? { cot: c.cot } : null);
 }
-const PAGO_USD = { usd_transferencia: ['🏦', 'Transferencia en dólares', 'A una cuenta en dólares: te pasamos los datos en el ticket'], usdt: ['🪙', 'USDT', 'Te pasamos la billetera en el ticket. Revisá la red antes de enviar'], usd_efectivo: ['💵', 'Dólares en efectivo', 'Lo coordinamos por WhatsApp'] };
+const PAGO_USD = { usd_transferencia: ['🏦', 'Transferencia en dólares', 'A una cuenta en dólares: te pasamos los datos en el ticket'], usdt: ['🪙', 'USDT', 'Te pasamos la billetera en el ticket. Revisá la red antes de enviar'], usd_efectivo: ['💵', 'Dólares en efectivo', 'Lo coordinamos por WhatsApp'], ars_transferencia: ['🏦', 'Transferencia en pesos', 'Al dólar del día de la tienda: te pasamos el alias y el total en pesos'] };
 const pagoUsdUi = k => k === 'usdt' && usdCfg().red ? ['🪙', `USDT (red ${usdCfg().red})`, PAGO_USD.usdt[2]] : PAGO_USD[k];
 const usdTog = () => usdCfg().modo !== 'boton' ? '' : `<div class="mon-tog" role="group" aria-label="Moneda de los precios"><button type="button" data-act="st-mon" data-m="ars" class="${S.usd ? '' : 'on'}" aria-pressed="${!S.usd}">$</button><button type="button" data-act="st-mon" data-m="usd" class="${S.usd ? 'on' : ''}" aria-pressed="${!!S.usd}">US$</button></div>`;
 const usdNota = () => {
@@ -657,7 +657,7 @@ const relojHtml = ms => relojTxt(ms).split(' · ').map(x => `<b>${x}</b>`).join(
 function heroSec() {
   const d = S.tienda.diseno, h = heroCfg(d); if (!h) return heroHtml(d);
   const tit = h.titulo || S.tienda.nombre, sub = h.texto || S.tienda.eslogan || '', L = [];
-  bannersLista(d).forEach(b => L.push(['ban', `<div class="hx-s hx-ban${b.imagen ? ' con-img' : ''}">${b.imagen ? `<img class="hx-foto" src="${esc(b.imagen)}" alt="" loading="lazy">` : ''}<div class="hx-btx">${b.titulo ? `<h2>${palabras(b.titulo)}</h2>` : ''}${b.texto ? `<p style="--k:2">${esc(b.texto)}</p>` : ''}${b.boton ? `<button class="btn btn-p btn-sm" style="--k:3" data-act="st-hero" data-ir="${esc(b.ir || '')}">${esc(b.boton)}</button>` : ''}</div></div>`]));
+  bannersLista(d).forEach(b => L.push(['ban', `<div class="hx-s hx-ban${b.imagen ? ' con-img' : ''}${d.destello === true ? ' hx-brillo' : ''}">${b.imagen ? `<img class="hx-foto" src="${esc(b.imagen)}" alt="" loading="lazy">` : ''}<div class="hx-btx">${b.titulo ? `<h2>${palabras(b.titulo)}</h2>` : ''}${b.texto ? `<p style="--k:2">${esc(b.texto)}</p>` : ''}${b.boton ? `<button class="btn btn-p btn-sm" style="--k:3" data-act="st-hero" data-ir="${esc(b.ir || '')}">${esc(b.boton)}</button>` : ''}</div></div>`]));
   if (h.top3) {
     const T = top3(S.prods, (S.vitSrv || {}).vendidos), real = T.length && ((S.vitSrv || {}).vendidos || []).includes(T[0].id);
     if (T.length) L.push(['top', `<div class="hx-s hx-top"><div class="hx-cab"><small>${real ? '🔥 Lo más pedido' : '✨ Para empezar'}</small><h2>${palabras(tit)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
@@ -1082,11 +1082,13 @@ function envioUi() {
 const descRows = T => `${T.dm > 0 ? `<div class="srow"><span>🎁 Descuento por monto</span><span class="v save">-${fmt(T.dm)}</span></div>` : ''}${T.dc > 0 ? `<div class="srow"><span>🎟️ Cupón ${esc(T.cupon.codigo)}</span><span class="v save">-${fmt(T.dc)}</span></div>` : ''}`;
 function resumenCo() {
   const T = totales(), e = envioSel(), c = costoEnvio(e, T.final);
-  if (!envios().length) return `<div class="card">${T.dm || T.dc ? `<div class="srow"><span>Productos</span><span class="v">${fmt(T.total)}</span></div>${descRows(T)}` : ''}<div class="srow tot"><span>Total</span><span class="v">${fmt(T.final)}</span></div></div>`;
-  return `<div class="card"><div class="srow"><span>Productos</span><span class="v">${fmt(T.total)}</span></div>${descRows(T)}<div class="srow"><span>Envío</span><span class="v">${e ? (c ? fmt(c) : e.tipo === 'retiro' ? 'Sin cargo' : (e.tipo === 'acordar' || e.tipo === 'correo') && !+e.costo ? 'A coordinar' : 'Gratis') : '—'}</span></div><div class="srow tot"><span>Total</span><span class="v">${fmt(T.final + c)}</span></div></div>`;
+  if (!envios().length) return `<div class="card">${T.dm || T.dc ? `<div class="srow"><span>Productos</span><span class="v">${fmt(T.total)}</span></div>${descRows(T)}` : ''}<div class="srow tot"><span>Total</span><span class="v">${fmt(T.final)}</span></div>${enPesos(T.final)}</div>`;
+  return `<div class="card"><div class="srow"><span>Productos</span><span class="v">${fmt(T.total)}</span></div>${descRows(T)}<div class="srow"><span>Envío</span><span class="v">${e ? (c ? fmt(c) : e.tipo === 'retiro' ? 'Sin cargo' : (e.tipo === 'acordar' || e.tipo === 'correo') && !+e.costo ? 'A coordinar' : 'Gratis') : '—'}</span></div><div class="srow tot"><span>Total</span><span class="v">${fmt(T.final + c)}</span></div>${enPesos(T.final + c)}</div>`;
 }
 const cp0 = i => { const p = prod(i.producto_id); return !!(p && Array.isArray(i.talles) && i.talles.length); };
 const ctTxt = i => { const L = []; (i.talles || []).forEach(x => { const q = prod(x.id), n = q ? q.nombre : 'Producto', o = L.find(y => y.n === n); const v = x.v + (+x.n > 1 ? ' x' + x.n : ''); o ? o.v.push(v) : L.push({ n, v: [v] }); }); return L.map(o => o.n + ' ' + o.v.join(', ')).join(' · '); };
+// v2.52 · pagando en pesos una tienda en dólares: el total en pesos, a la cotización de la tienda
+const enPesos = ars => S.usd && S.payUsd === 'ars_transferencia' ? `<div class="srow co-ars"><span>A transferir en pesos</span><span class="v">${fmtArs(ars)}</span></div>` : '';
 const totalTk = r => r.moneda === 'USD' && r.total_usd != null ? fmtUsd(r.total_usd) : fmt(r.total);
 export const dirTexto = c => !c.calle ? '' : [c.calle + (c.piso ? ', ' + c.piso : ''), c.localidad, c.provincia, c.cp ? 'CP ' + c.cp : ''].filter(Boolean).join(' · ') + (c.referencias ? ' · Ref.: ' + c.referencias : '');
 function ticket(r, cliente) {
@@ -1105,6 +1107,7 @@ function ticket(r, cliente) {
     t += `\nPago: ${(pagoUsdUi(r.medio_usd) || [])[1] || r.medio_usd}\n`;
     if (r.medio_usd === 'usd_transferencia') t += `Cuenta en dólares: ${r.usd_cuenta || 'pasámela por acá'}\n`;
     if (r.medio_usd === 'usdt') t += `Billetera USDT (red ${r.usdt_red}): ${r.usdt_wallet}\n`;
+    if (r.medio_usd === 'ars_transferencia') t += `Total en pesos: ${fmtArs(r.total)}\nAlias/CBU: ${r.alias_cobro || 'pasámelo por acá'}\n${r.alias_cobro && r.titular_cobro ? `A nombre de: ${r.titular_cobro}\n` : ''}`;
     t += `Cotización de la tienda: US$ 1 = ${fmtArs(r.cotizacion)}\n`;
   } else {
     t += `\nPago: ${PAGO[S.pay] ? pagoUi(S.pay)[1] : S.pay}\n`;
@@ -1131,13 +1134,14 @@ function pantallaOk() {
 // v2.34 · los datos para pagar en dólares o USDT, a mano y con botón de copiar
 function pagoUsdBox(r) {
   if (!r || r.moneda !== 'USD') return '';
-  const dato = r.medio_usd === 'usdt' ? r.usdt_wallet : r.medio_usd === 'usd_transferencia' ? r.usd_cuenta : '';
+  const dato = r.medio_usd === 'usdt' ? r.usdt_wallet : r.medio_usd === 'usd_transferencia' ? r.usd_cuenta : r.medio_usd === 'ars_transferencia' ? r.alias_cobro || '' : '';
   return `<div class="cc usd-pago" style="margin-top:14px;text-align:left"><b>${esc((pagoUsdUi(r.medio_usd) || [])[1] || '')}</b>
-    ${dato ? `<p class="usd-dato" id="usd-dato">${esc(dato)}</p><button class="btn btn-s btn-sm" data-act="st-copiar-usd">Copiar ${r.medio_usd === 'usdt' ? 'la billetera' : 'los datos'}</button>` : '<p class="muted">Lo coordinan por WhatsApp.</p>'}
+    ${dato ? `<p class="usd-dato" id="usd-dato">${esc(dato)}</p><button class="btn btn-s btn-sm" data-act="st-copiar-usd">Copiar ${r.medio_usd === 'usdt' ? 'la billetera' : r.medio_usd === 'ars_transferencia' ? 'el alias' : 'los datos'}</button>` : '<p class="muted">Lo coordinan por WhatsApp.</p>'}
     ${r.medio_usd === 'usdt' ? `<p class="hint">Enviá solo USDT por la red <b>${esc(r.usdt_red)}</b>. Si usás otra red, el envío se puede perder.</p>` : ''}
-    <p class="hint">Total: <b>${fmtUsd(r.total_usd)}</b> · cotización de la tienda: US$ 1 = ${fmtArs(r.cotizacion)}</p></div>`;
+    ${r.medio_usd === 'ars_transferencia' && r.alias_cobro && r.titular_cobro ? `<p class="hint">A nombre de ${esc(r.titular_cobro)}</p>` : ''}
+    <p class="hint">Total: <b>${fmtUsd(r.total_usd)}</b>${r.medio_usd === 'ars_transferencia' ? ` = <b>${fmtArs(r.total)}</b> a transferir` : ''} · cotización de la tienda: US$ 1 = ${fmtArs(r.cotizacion)}</p></div>`;
 }
-on('st-copiar-usd', () => { const u = S.ultimo; if (u && u.r) copiar(u.r.medio_usd === 'usdt' ? u.r.usdt_wallet : u.r.usd_cuenta); });
+on('st-copiar-usd', () => { const u = S.ultimo; if (u && u.r) copiar(u.r.medio_usd === 'usdt' ? u.r.usdt_wallet : u.r.medio_usd === 'ars_transferencia' ? u.r.alias_cobro : u.r.usd_cuenta); });
 
 /* ---------- v2.31 · demo con la tienda real ---------- */
 // el registro está en el sitio principal (si la tienda abre en su subdominio, se va al dominio de Eskalapp)

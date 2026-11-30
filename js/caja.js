@@ -16,7 +16,7 @@ export const CATS_INGRESO = ['Venta en el local', 'Cobro de una deuda', 'Aporte 
 const MEDIOS = { efectivo: ['💵', 'Efectivo'], transferencia: ['🏦', 'Transferencia y MP'], usd: ['🇺🇸', 'Dólares (en pesos)'], usdt: ['🪙', 'USDT (en pesos)'], sin: ['❔', 'Sin indicar'] };
 
 const diaDe = iso => new Date(iso).toLocaleDateString('sv');
-const medioPedido = o => o.cobrado_medio || (esUsd(o) ? (o.medio_usd === 'usdt' ? 'usdt' : 'usd') : o.medio_pago === 'efectivo' ? 'efectivo' : 'transferencia');
+const medioPedido = o => o.cobrado_medio || (esUsd(o) ? (o.medio_usd === 'usdt' ? 'usdt' : o.medio_usd === 'ars_transferencia' ? 'transferencia' : 'usd') : o.medio_pago === 'efectivo' ? 'efectivo' : 'transferencia');
 const usdTxt = (o, ars) => esUsd(o) ? ` · ${fmtUsd(ars / Number(o.cotizacion_cobro))}` : '';
 // Todos los movimientos de caja, con fecha local (AAAA-MM-DD), signo y medio
 export function movimientosCaja() {

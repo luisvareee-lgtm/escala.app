@@ -5,7 +5,7 @@
 // Eskalapp no manda nada solo: abre el chat con el texto escrito y la persona toca Enviar. Las decisiones (confirmar,
 // dar por bueno un pago, cancelar) siempre las toma alguien del comercio.
 import { api } from './api.js';
-import { $, esc, on, toast } from './util.js';
+import { $, esc, on, toast, fmtArs } from './util.js';
 import { P } from './state.js';
 import { esUsd, sena, saldo, enMoneda, totalTxt } from './monto.js';
 
@@ -84,6 +84,9 @@ function pago(o, t) {
   if (esUsd(o)) {
     if (o.medio_usd === 'usdt' && t.usdt_wallet) return `Para pagar con USDT (red ${t.usdt_red}):\n${t.usdt_wallet}\nTotal: ${monto}`;
     if (o.medio_usd === 'usd_transferencia' && t.usd_cuenta) return `Para transferir en dólares:\n${t.usd_cuenta}\nTotal: ${monto}`;
+    if (o.medio_usd === 'ars_transferencia') { const ars = fmtArs(s > 0 ? saldo(o) : o.total_ars); return t.alias_cobro
+      ? `Te paso los datos para la transferencia en pesos 👇\nAlias: ${t.alias_cobro}${t.titular_cobro ? '\nA nombre de ' + t.titular_cobro : ''}\nTotal: ${monto} = ${ars} (US$ 1 = ${fmtArs(o.cotizacion_cobro)})\nCuando puedas, mandame el comprobante así lo dejo anotado.`
+      : `El total es ${monto} = ${ars} en pesos (US$ 1 = ${fmtArs(o.cotizacion_cobro)}). Ahora te paso los datos para la transferencia.`; }
     return `El total es ${monto}.`;
   }
   if (o.medio_pago === 'transferencia') return t.alias_cobro

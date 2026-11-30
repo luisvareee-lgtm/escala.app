@@ -50,21 +50,22 @@ const tiendaVista = () => Object.assign({}, P.t, { envios: lista() }, hayPagos()
 // ---- v2.34 · vender en dólares o USDT (plan Pro): borrador, vista previa y guardado junto con envíos y pagos ----
 const RED_USDT = [['TRC20', 'TRC20 · Tron'], ['BEP20', 'BEP20 · BNB Chain'], ['ERC20', 'ERC20 · Ethereum'], ['Polygon', 'Polygon'], ['Solana', 'Solana'], ['TON', 'TON']];
 const WALLET_RX = /^[A-Za-z0-9_-]{20,120}$/;
-const usdB = () => (E.usd = E.usd || { modo: P.t.tienda_usd || 'no', desde: P.t.usd_desde ?? null, cot: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, cuenta: P.t.usd_cuenta || '', red: P.t.usdt_red || 'TRC20', wallet: P.t.usdt_wallet || '', ef: !!P.t.usd_efectivo });
+const usdB = () => (E.usd = E.usd || { modo: P.t.tienda_usd || 'no', desde: P.t.usd_desde ?? null, cot: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, cuenta: P.t.usd_cuenta || '', red: P.t.usdt_red || 'TRC20', wallet: P.t.usdt_wallet || '', ef: !!P.t.usd_efectivo, ars: !!P.t.usd_pesos });
 function usdCampos() {
   const u = usdB(), w = String(u.wallet || '').trim();
   const o = { tienda_usd: u.modo, usd_cotizacion: u.cot > 0 ? Math.round(u.cot * 100) / 100 : null, usd_cuenta: String(u.cuenta || '').trim() || null, usdt_red: w ? u.red : null, usdt_wallet: w || null, usd_efectivo: !!u.ef };
+  if ('usd_pesos' in P.t) o.usd_pesos = !!u.ars;   // v2.52
   if ('usd_desde' in P.t) { const q = cantidades(P.t); o.usd_desde = u.modo === 'niveles' ? (q.includes(+u.desde) ? +u.desde : q[2]) : (P.t.usd_desde ?? null); }   // v2.43
   return o;
 }
 const usdVista = () => !('tienda_usd' in P.t) ? {} : can('usd') ? usdCampos() : { tienda_usd: 'no' };
-const usdSucio = () => E.usd != null && 'tienda_usd' in P.t && can('usd') && JSON.stringify(usdCampos()) !== JSON.stringify({ tienda_usd: P.t.tienda_usd || 'no', usd_cotizacion: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, usd_cuenta: P.t.usd_cuenta || null, usdt_red: P.t.usdt_wallet ? P.t.usdt_red : null, usdt_wallet: P.t.usdt_wallet || null, usd_efectivo: !!P.t.usd_efectivo, ...('usd_desde' in P.t ? { usd_desde: P.t.usd_desde ?? null } : {}) });
+const usdSucio = () => E.usd != null && 'tienda_usd' in P.t && can('usd') && JSON.stringify(usdCampos()) !== JSON.stringify({ tienda_usd: P.t.tienda_usd || 'no', usd_cotizacion: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, usd_cuenta: P.t.usd_cuenta || null, usdt_red: P.t.usdt_wallet ? P.t.usdt_red : null, usdt_wallet: P.t.usdt_wallet || null, usd_efectivo: !!P.t.usd_efectivo, ...('usd_pesos' in P.t ? { usd_pesos: !!P.t.usd_pesos } : {}), ...('usd_desde' in P.t ? { usd_desde: P.t.usd_desde ?? null } : {}) });
 function usdHtml() {
   if (!('tienda_usd' in P.t)) return '';
   const tit = '<h3 style="margin-top:12px" id="usd">💵 Vender en dólares o USDT</h3>';
   if (!can('usd')) return tit + bloqueo('💵 Vender en dólares o USDT', 'Mostrá tus precios en dólares con tu cotización y cobrá por transferencia a una cuenta en dólares, en USDT o en efectivo.', 'usd');
   const u = usdB(), cot = u.cot > 0 ? u.cot : Number(P.t.cotizacion_usd) || 0, c = usdCampos();
-  const medios = (c.usd_cuenta ? 1 : 0) + (c.usdt_wallet ? 1 : 0) + (c.usd_efectivo ? 1 : 0);
+  const medios = (c.usd_cuenta ? 1 : 0) + (c.usdt_wallet ? 1 : 0) + (c.usd_efectivo ? 1 : 0) + (c.usd_pesos ? 1 : 0);
   const ej = 24900, conNiv = 'usd_desde' in P.t && P.t.modalidad !== 'minorista' && can('escalas'), MODOS = [['no', 'Solo pesos'], ['boton', 'Pesos y dólares'], ['solo', 'Solo dólares'], ...(conNiv || u.modo === 'niveles' ? [['niveles', 'Dólares por mayor']] : [])];
   const q = cantidades(P.t), desde = q.includes(+u.desde) ? +u.desde : q[2];
   return tit + `<p class="hint" style="margin-bottom:8px">En el panel todo sigue en pesos. La tienda muestra cada precio dividido por la cotización del dólar. Mercado Pago cobra solo en pesos, así que en dólares se paga por transferencia a una cuenta en dólares, en USDT o en efectivo.</p>
@@ -79,11 +80,13 @@ function usdHtml() {
     <div class="fg"><label class="flabel" for="us-w">Tu billetera (dirección)</label><input class="fi" id="us-w" maxlength="120" autocomplete="off" spellcheck="false" value="${esc(u.wallet || '')}" data-input="us-set" data-k="wallet" placeholder="Ej: TX9a…"></div></div>
   <p class="hint">Vacía = no aceptás USDT. Revisá bien la dirección y la red: un envío a otra red o a una dirección equivocada no se puede recuperar.</p>
   <label class="chk" style="margin-top:6px"><input type="checkbox" data-change="us-ef" ${u.ef ? 'checked' : ''}><span><b>💵 Dólares en efectivo</b><br><small class="muted">Lo coordinan por WhatsApp.</small></span></label>
+  ${'usd_pesos' in P.t ? `<label class="chk" style="margin-top:6px"><input type="checkbox" data-change="us-ars" ${u.ars ? 'checked' : ''}><span><b>🏦 Transferencia en pesos a tu cotización</b><br><small class="muted">El cliente ve el total en dólares y en pesos, y transfiere los pesos a tu alias${String(aliasV()).trim() ? ` (${esc(aliasV())})` : ''}. Actualizá la cotización cada día.</small></span></label>${u.ars && !String(aliasV()).trim() ? '<p class="hint">Cargá tu alias / CBU arriba, en Medios de pago: si no, el ticket dice “pasámelo por acá”.</p>' : ''}` : ''}
   ${medios ? '' : '<div class="err-box" style="margin-top:8px">Cargá al menos una forma de cobrar en dólares. Mientras tanto, la tienda sigue en pesos.</div>'}`}`;
 }
 on('us-modo', d => { usdB().modo = ['no', 'boton', 'solo', 'niveles'].includes(d.k) ? d.k : 'no'; P.repintar(); previaSync(); });
 on('us-set', (d, el) => { const u = usdB(); if (d.k === 'cot') u.cot = Number(String(el.value).replace(',', '.')) || null; else if (d.k === 'desde') u.desde = Number(el.value) || null; else u[d.k] = el.value; if (d.k === 'red') P.repintar(); previaSync(); });
 on('us-ef', (d, el) => { usdB().ef = el.checked; P.repintar(); previaSync(); });
+on('us-ars', (d, el) => { usdB().ars = el.checked; P.repintar(); previaSync(); });
 
 // v2.26: la pestaña Tienda muestra una sección a la vez (tienda_tab.js); la vista previa es la tienda real (vista_previa.js)
 export const vistaEnviosSec = () => vistaEnvios();
@@ -248,6 +251,7 @@ function vistaDiseno(sec) {
   <fieldset class="dz-fs" data-prev="anuncios"><legend>Barra de anuncios (hasta 6) <label class="dz-sw"><input type="checkbox" data-change="dz-mov" ${d.anuncio_mov ? 'checked' : ''}> que corra</label></legend>
     ${lst(d.anuncios, 6, (x, i) => `<div class="dz-li"><input class="fi" maxlength="100" value="${esc(x)}" data-input="dz-an" data-i="${i}" aria-label="Anuncio ${i + 1}" placeholder="Ej: 📦 Pedidos semanales · despachos de 6 a 8 días"><button class="btn btn-s btn-sm" data-act="dz-del" data-l="anuncios" data-i="${i}" aria-label="Quitar">✕</button></div>`, '+ Anuncio', 'anuncios')}</fieldset>
   <fieldset class="dz-fs" data-prev="banners"><legend>Banners de portada (hasta 4, pasan solos)</legend>
+    ${'usd_pesos' in P.t ? `<label class="chk dz-brillo"><input type="checkbox" data-change="dz-destello" ${d.destello === true ? 'checked' : ''}><span><b>✨ Destello</b> · una franja de luz cruza los banners cada unos segundos</span></label>` : ''}
     ${lst(d.banners, 4, (b, i) => `<div class="dz-ban-ed"><div class="dz-ban-th">${b.imagen ? `<img src="${esc(b.imagen)}" alt="">` : '<span>Sin imagen</span>'}</div><div class="dz-ban-f">
       <input class="fi" maxlength="60" value="${esc(b.titulo || '')}" data-input="dz-li" data-l="banners" data-i="${i}" data-k="titulo" aria-label="Título del banner ${i + 1}" placeholder="Título · Ej: Nueva temporada">
       <input class="fi" maxlength="160" value="${esc(b.texto || '')}" data-input="dz-li" data-l="banners" data-i="${i}" data-k="texto" aria-label="Texto del banner ${i + 1}" placeholder="Texto · Ej: Precios por volumen desde 3 unidades">
@@ -349,6 +353,7 @@ on('dz-set', (d, el) => { ponerK(d.k, el.value); repPrev(); });
 on('dz-an', (d, el) => { dis().anuncios[+d.i] = el.value; repPrev(); });
 on('dz-mov', (d, el) => { dis().anuncio_mov = el.checked; repPrev(); });
 on('dz-li', (d, el) => { const x = (dis()[d.l] || [])[+d.i]; if (x) { x[d.k] = el.value; repPrev(); } });
+on('dz-destello', (d, el) => { if (el.checked) dis().destello = true; else delete dis().destello; repPrev(); });   // v2.52
 on('dz-add', d => { const L = dis()[d.l] = dis()[d.l] || []; if (L.length < MAX[d.l]) L.push(NUEVO[d.l]()); P.repintar(); });
 on('dz-del', d => { (dis()[d.l] || []).splice(+d.i, 1); P.repintar(); });
 on('dz-sec', (d, el) => { const s = dis().secciones = dis().secciones || {}; if (el.checked) delete s[d.k]; else s[d.k] = false; repPrev(); });

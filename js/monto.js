@@ -13,7 +13,7 @@ export const enMoneda = (o, ars) => esUsd(o) ? fmtUsd(Number(ars) / Number(o.cot
 export const totalTxt = o => esUsd(o) ? fmtUsd(o.total_usd) : fmtArs(o.total_ars);
 // para el comercio: los dólares y cuánto es en pesos
 export const totalPanel = o => esUsd(o) ? `${fmtUsd(o.total_usd)} <small class="muted">≈ ${fmtArs(o.total_ars)}</small>` : fmtArs(o.total_ars);
-export const MEDIO_USD = { usd_transferencia: '🏦 Transferencia en dólares', usdt: '🪙 USDT', usd_efectivo: '💵 Dólares en efectivo' };
+export const MEDIO_USD = { usd_transferencia: '🏦 Transferencia en dólares', usdt: '🪙 USDT', usd_efectivo: '💵 Dólares en efectivo', ars_transferencia: '🏦 Transferencia en pesos' };
 export const MEDIO_COBRO = { efectivo: '💵 Efectivo', transferencia: '🏦 Transferencia', usd: '🇺🇸 Dólares', usdt: '🪙 USDT' };
 // los datos para que el cliente pague (alias en pesos, o la cuenta en dólares / la billetera USDT)
 export function datosPago(o, t) {
@@ -21,6 +21,7 @@ export function datosPago(o, t) {
   if (esUsd(o)) {
     if (o.medio_usd === 'usdt' && t.usdt_wallet) return ` USDT (red ${t.usdt_red}): ${t.usdt_wallet}.`;
     if (o.medio_usd === 'usd_transferencia' && t.usd_cuenta) return ` Cuenta en dólares: ${t.usd_cuenta}.`;
+    if (o.medio_usd === 'ars_transferencia' && t.alias_cobro) return ` Transferí ${fmtArs(o.total_ars)} a: ${t.alias_cobro}.`;
     return '';
   }
   return o.medio_pago === 'transferencia' && t.alias_cobro ? ` Podés transferir a: ${t.alias_cobro}.` : '';

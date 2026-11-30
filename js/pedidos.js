@@ -176,7 +176,7 @@ const montoPanel = (o, ars) => esUsd(o) ? `${enMoneda(o, ars)} <small class="mut
 function senaForm(o, m) {
   const s = sena(o), usd = esUsd(o), val = s ? (usd ? (s / Number(o.cotizacion_cobro)).toFixed(2) : Math.round(s)) : '';
   const medios = usd ? ['usd', 'usdt', 'efectivo', 'transferencia'] : ['transferencia', 'efectivo'];
-  const def = o.sena_medio || (usd ? (o.medio_usd === 'usdt' ? 'usdt' : 'usd') : o.medio_pago === 'efectivo' ? 'efectivo' : 'transferencia');
+  const def = o.sena_medio || (usd ? (o.medio_usd === 'usdt' ? 'usdt' : o.medio_usd === 'ars_transferencia' ? 'transferencia' : 'usd') : o.medio_pago === 'efectivo' ? 'efectivo' : 'transferencia');
   return `<details class="ped-sena-f"${m && m.sena ? ' open' : ''}><summary>${s ? '✏️ Cambiar o quitar la seña' : '🤝 Registrar una seña (te pagó una parte)'}</summary>
     <form data-submit="pd-sena" data-id="${o.id}"><div class="row2"><div class="fg"><label class="flabel" for="pd-sm">Cuánto te pagó ${usd ? '(US$)' : '($)'}</label><input class="fi" id="pd-sm" name="monto" type="number" min="0" step="${usd ? '0.01' : '1'}" inputmode="decimal" value="${val}" required></div>
     <div class="fg"><label class="flabel" for="pd-smed">Con qué pagó</label><select class="fi" id="pd-smed" name="medio">${medios.map(k => `<option value="${k}" ${def === k ? 'selected' : ''}>${MEDIO_COBRO[k]}</option>`).join('')}</select></div></div>

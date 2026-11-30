@@ -17,11 +17,12 @@ export function anuncioHtml(d) {
 
 // ---- banners de portada (1 a 4; con más de uno pasan solos) ----
 export const banners = d => !d ? [] : (Array.isArray(d.banners) ? d.banners : d.banner ? [d.banner] : []).filter(b => b && (b.titulo || b.texto || okUrl(b.imagen)));
-const slide = b => `<div class="st-hero${okUrl(b.imagen) ? ' con-img' : ''}">${okUrl(b.imagen) ? `<img src="${esc(b.imagen)}" alt="" loading="lazy">` : ''}<div class="st-hero-tx">${b.titulo ? `<h2>${esc(b.titulo)}</h2>` : ''}${b.texto ? `<p>${esc(b.texto)}</p>` : ''}${b.boton ? `<button class="btn btn-p btn-sm" data-act="st-hero" data-ir="${esc(b.ir || '')}">${esc(b.boton)}</button>` : ''}</div></div>`;
+const slide = (b, br) => `<div class="st-hero${okUrl(b.imagen) ? ' con-img' : ''}${br ? ' hx-brillo' : ''}">${okUrl(b.imagen) ? `<img src="${esc(b.imagen)}" alt="" loading="lazy">` : ''}<div class="st-hero-tx">${b.titulo ? `<h2>${esc(b.titulo)}</h2>` : ''}${b.texto ? `<p>${esc(b.texto)}</p>` : ''}${b.boton ? `<button class="btn btn-p btn-sm" data-act="st-hero" data-ir="${esc(b.ir || '')}">${esc(b.boton)}</button>` : ''}</div></div>`;
 export function heroHtml(d) {
   const L = banners(d); if (!L.length) return '';
-  if (L.length === 1) return `<section class="st-heros">${slide(L[0])}</section>`;
-  return `<section class="st-heros multi" aria-roledescription="carrusel" aria-label="Novedades"><div class="st-track">${L.map(slide).join('')}</div><div class="st-dots">${L.map((b, i) => `<button class="${i ? '' : 'on'}" data-act="st-slide" data-i="${i}" aria-label="Ver ${i + 1} de ${L.length}"></button>`).join('')}</div></section>`;
+  const br = d.destello === true;   // v2.52 · ✨ destello de luz
+  if (L.length === 1) return `<section class="st-heros">${slide(L[0], br)}</section>`;
+  return `<section class="st-heros multi" aria-roledescription="carrusel" aria-label="Novedades"><div class="st-track">${L.map(b => slide(b, br)).join('')}</div><div class="st-dots">${L.map((b, i) => `<button class="${i ? '' : 'on'}" data-act="st-slide" data-i="${i}" aria-label="Ver ${i + 1} de ${L.length}"></button>`).join('')}</div></section>`;
 }
 // avanza el carrusel solo (se frena si la persona lo toca o prefiere menos movimiento)
 let timer = null;
