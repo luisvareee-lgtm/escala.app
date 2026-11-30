@@ -2260,3 +2260,9 @@ input.fi.rev-pct{width:96px;flex:none}
 .arr.fin{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.arr.fin span{color:var(--t2);font-size:.86rem;flex:1;min-width:200px}
 .modo-st{grid-template-columns:repeat(3,minmax(0,1fr))}.modo-st legend,.modo-st .hint{grid-column:1/-1}
 .modo-st label{padding:8px;gap:6px;align-items:center}.modo-st small{display:none}.modo-st b{font-size:.8rem;line-height:1.2}
+.imp-m{color:var(--ac);font-weight:600}.imp-msel{margin-top:4px;max-width:100%}
+/* v2.45 · catálogo maestro */
+.mae-l{display:grid;gap:6px;margin-top:8px}
+.mae-o{display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--bd);border-radius:12px;background:var(--bg)}
+.mae-o img{width:44px;height:44px;object-fit:cover;border-radius:8px;flex:none}
+.mae-o span{flex:1;min-width:0;display:flex;flex-direction:column}.mae-o small{color:var(--t3);font-size:.72rem}
