@@ -45,7 +45,7 @@ export const VIDEOS = {
 };
 export const COD_VIDEO = Object.keys(VIDEOS);
 export const videoDeCodigo = s => { const k = sinTilde(s).trim().replace(/^\//, '').replace(/\s+/g, '-'); return VIDEOS[k] ? k : null; };
-export const DURACIONES = [5, 10, 15];
+export const DURACIONES = [8];   // v2.50: los Shorts duran 8 s (lo que mejor rinde en Estados y lo mismo que el video con IA)
 
 const nombres = its => its.length > 1 ? `los productos de las fotos adjuntas (${its.map(x => '«' + x.nombre + '»').join(', ')})` : `el producto de la foto adjunta («${(its[0] || {}).nombre || 'producto'}»)`;
 const REGLAS_IMG = 'Mantené el producto exactamente igual a la foto (forma, colores, etiqueta y textos del envase). No agregues textos, letras, precios, logos ni marcas de agua. Dejá el tercio de arriba y el cuarto de abajo más despejados, porque ahí va el texto del flyer. Hiperrealista, colores fieles.';

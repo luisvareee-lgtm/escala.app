@@ -232,8 +232,9 @@ function flyerDe(ids, badge) {
   const t = P.t;
   abrirFlyer({ modo: 'comercio', items: L.map(itemFlyer), badge: badge || (L.every(p => ofertaVig(p)) ? '⚡ Oferta' : L.every(encargoP) ? '📦 Por Encargo' : '🔥 En Stock'),
     marca: { nombre: t.nombre, logo: t.logo_url || '', color: t.color, url: urlTienda().replace(/^https?:\/\//, '').replace(/\/$/, ''), wsp: '+' + t.whatsapp },
-    // v2.37: estética según el rubro; foto con IA y Shorts en Eskala IA (el dueño)
-    rubro: rubroDe(t, P.prods), ia: P.miembro ? null : { foto: can('flyerIA'), video: can('shorts'), crear: d => api.flyerIA(d), guardar: guardarEscena,
+    // v2.37: estética según el rubro; foto con IA y Shorts (el dueño) · v2.50: video con IA desde Pro, con sus cupos
+    rubro: rubroDe(t, P.prods), ia: P.miembro ? null : { foto: can('flyerIA'), video: can('shorts'), videoIA: can('videoIA'), crear: d => api.flyerIA(d), guardar: guardarEscena,
+      videoEmpezar: d => api.videoIA(d), videoEstado: j => api.videoIAEstado(j), cupos: () => api.iaMisCupos(),
       sugerir: can('fichas') ? d => api.fichaIA({ ...d, modo: 'beneficios' }) : null } });
   // v2.46: sin descripción, se busca en el catálogo maestro (para las notas del perfume o los beneficios del flyer)
   if (L.length === 1 && !L[0].descripcion) buscarMaestro([L[0].nombre]).then(M => { const r = decidir(L[0].nombre, M.get(L[0].nombre)); if (r && r.tipo === 'seguro' && r.m.descripcion) completarDesc(0, r.m.descripcion); }).catch(() => { });

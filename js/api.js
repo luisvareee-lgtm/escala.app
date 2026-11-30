@@ -216,6 +216,24 @@ export const api = {
   maestroResolver: async (id, si, datos) => ok(await sb.rpc('maestro_resolver', { p_id: id, p_ok: !!si, p_datos: datos || null })),
   maestroLote: async filas => ok(await sb.rpc('maestro_guardar_lote', { p: filas })),
   maestroTotales: async () => ok(await sb.rpc('maestro_totales')),
+  // v2.50 · Video con IA: empezar (foto 9:16 armada en el panel) y preguntar cómo va; al terminar vuelve el video
+  videoIA: async datos => {
+    const ses = (await sb.auth.getSession()).data.session; if (!ses || !ses.access_token) throw new Error('Iniciá sesión de nuevo.');
+    let r; try { r = await fetch('/api/video-ia', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + ses.access_token }, body: JSON.stringify(datos) }); } catch (e) { throw new Error(amable('Failed to fetch')); }
+    const d = await leerIA(r, 'el video con IA');
+    if (r.status === 503 && d.sinIA) throw new Error('El video con IA todavía no está activado. Escribinos a soporte.');
+    if (!d.job) throw new Error('No se pudo empezar el video. Probá de nuevo.');
+    return d;
+  },
+  videoIAEstado: async job => {
+    const ses = (await sb.auth.getSession()).data.session; if (!ses || !ses.access_token) throw new Error('Iniciá sesión de nuevo.');
+    let r; try { r = await fetch('/api/video-ia?job=' + encodeURIComponent(job), { headers: { authorization: 'Bearer ' + ses.access_token } }); } catch (e) { return { estado: 'generando', red: true }; }
+    if (r.ok && /^video\//.test(r.headers.get('content-type') || '')) return { estado: 'listo', blob: await r.blob() };
+    return leerIA(r, 'el video con IA');
+  },
+  iaMisCupos: async () => ok(await sb.rpc('ia_mis_cupos')),
+  adminIA: async () => ok(await sb.rpc('admin_ia')),
+  adminIAGuardar: async p => ok(await sb.rpc('admin_ia_guardar', { p })),
   demosPublicas: async () => { try { return ok(await sb.rpc('demos_publicas')) || []; } catch (e) { return []; } },
   adminDemos: async () => { try { return ok(await sb.rpc('admin_demos')) || []; } catch (e) { return []; } },
   adminDemoPortada: async (slug, valor, orden) => ok(await sb.rpc('admin_demo_portada', { p_slug: slug, p_valor: valor, p_orden: orden ?? null })),

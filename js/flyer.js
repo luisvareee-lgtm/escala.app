@@ -8,6 +8,7 @@ import { ESTILOS_AG, CLAVES_AG, CON_FICHA, TIPOS, tipoDeLook, FUENTES_CANVAS } f
 import { fichaAuto, fichaManual, esPerfume } from './ficha_flyer.js';
 import { LOOKS, lookAuto, VIDEOS, COD_VIDEO, videoDeCodigo, DURACIONES, promptImagen, promptVideo } from './estudio_ia.js';
 import { previa, parar, grabar, formatoVideo, W as VW, H as VH } from './shorts.js';
+import { cuadroInicial, componer } from './video_ia.js';
 
 export const ESTILOS = { oscuro: 'Oscuro elegante', claro: 'Claro minimalista', vibrante: 'Vibrante oferta' };
 export const BADGES = ['🔥 En Stock', '✨ Nuevo Ingreso', '📦 Por Encargo', '⚡ Oferta'];
@@ -16,7 +17,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 
 const F = { abierto: false, modo: 'reventa', items: [], marca: null, estilo: 'oscuro', badge: BADGES[0], precios: 'unico', pie: { nombre: '', wsp: '' }, fallos: 0, textos: [], puedeEscalas: false,
   // v2.37: pestaña Imagen/Video, estética, foto con IA y Shorts (solo en el panel)
-  tab: 'img', rubro: 'otro', look: 'auto', iaCfg: null, ia: null, iaEstado: '', iaErr: '', vid: { estilo: 'retail-commercial', seg: 10, cod: '', prog: 0, res: null, err: '' } };
+  tab: 'img', rubro: 'otro', look: 'auto', iaCfg: null, ia: null, iaEstado: '', iaErr: '', vid: { estilo: 'retail-commercial', seg: 8, cod: '', prog: 0, res: null, err: '', modo: 'anim', mov: 'giro', iaEst: '', job: '', cupos: null } };
 const lookDe = () => F.look === 'auto' ? lookAuto(F.rubro, F.items) : F.look;
 const cache = new Map();   // url -> Promise<HTMLImageElement|null>
 
@@ -397,18 +398,53 @@ on('fl-fiia', async () => {
 on('fl-look', d => { F.look = d.v; store.set('fly:look', d.v); pintar(); });
 on('fl-tab', d => { F.tab = d.v === 'video' ? 'video' : 'img'; pintar(); });
 
-/* ---------- v2.37 · Shorts 9:16 ---------- */
+/* ---------- v2.37 · Shorts 9:16 (v2.50: de 8 s, animados o con IA) ---------- */
+const MOVS = { giro: { n: 'Giro lento', ico: '🔄', desc: 'La cámara rodea el producto con luz de estudio.' },
+  acerca: { n: 'Acercamiento', ico: '🎥', desc: 'La cámara se acerca despacio, con reflejos.' },
+  ambiente: { n: 'Ambiente', ico: '🌫️', desc: '' } };
+const AMB = { lujo: 'bruma y pétalos', beauty: 'gotas de agua', moda: 'tela con brisa', urbano: 'neón y humo', tech: 'luces LED', gourmet: 'vapor y luz cálida',
+  hogar: 'luz de mañana', industrial: 'chispas', kids: 'burbujas y confeti', natural: 'hojas y sol', creativo: 'papeles que flotan', estudio: 'luces suaves' };
+const puedeIA = () => !!(F.iaCfg && F.iaCfg.videoIA && F.items.length === 1 && F.items[0].id);
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+function cuposTxt() {
+  const k = F.vid.cupos && F.vid.cupos.video; if (!k) return '';
+  if (F.vid.cupos.plan === 'prueba') return k.quedan > 0 ? `En la prueba tenés ${k.max_mes === 1 ? '1 video con IA' : k.max_mes + ' videos con IA'}.` : 'Ya usaste el video con IA de la prueba.';
+  return k.quedan > 0 ? `Te quedan <b>${k.max_mes - k.mes}</b> de ${k.max_mes} este mes${k.max_dia - k.hoy < k.max_mes - k.mes ? ` (hoy, ${Math.max(0, k.max_dia - k.hoy)})` : ''}.` : k.mes >= k.max_mes ? `Usaste los ${k.max_mes} del mes: se liberan a los 30 días de cada uno.` : 'Por hoy llegaste al máximo: mañana seguimos.';
+}
+function videoIAHtml() {
+  const V = F.vid, it = F.items[0], look = lookDe(), ocupado = !!V.iaEst, seg = V.iaT0 ? Math.round((Date.now() - V.iaT0) / 1000) : 0;
+  if (!it.img && !it.escena && !F.ia) return '<p class="hint">Para animarlo con IA, el producto necesita una foto.</p>';
+  return `<div class="fg"><span class="flabel">Movimiento</span><div class="fl-cards fl-cards-v">${Object.entries(MOVS).map(([k, m]) => `<button type="button" class="fl-card ${V.mov === k ? 'on' : ''}" data-act="fl-vmov" data-v="${k}" aria-pressed="${V.mov === k}" ${ocupado ? 'disabled' : ''}><b>${m.ico} ${esc(m.n)}</b><small>${esc(m.desc || `Efectos de ${LOOKS[look].n}: ${AMB[look] || AMB.estudio}.`)}</small></button>`).join('')}</div></div>
+    <p class="hint">6 s de tu producto en movimiento + 2 s de cierre con tu precio y tu logo. Tarda 1 o 2 minutos.</p>
+    ${F.ia ? '<p class="hint fl-iaok">✨ Parte de tu escena IA: queda más profesional.</p>' : F.iaCfg.foto ? '<p class="hint">Tip: para que quede más profesional, primero transformá la foto con IA en la pestaña <b>Flyer</b> (usa 1 foto IA): el video parte de esa escena.</p>' : ''}
+    ${V.cupos ? `<p class="hint fl-cupo">✨ ${cuposTxt()}</p>` : ''}
+    ${V.err ? `<div class="err-box">${esc(V.err)}</div>` : ''}
+    ${V.res ? `<div class="ok-box fl-vok">🎬 Video con IA listo (8 s, .${V.res.ext}).</div>` : ''}
+    <div class="stack">${V.iaEst === 'armando' ? '<button class="btn btn-p" disabled><span class="spin"></span> Armando el cierre…</button>'
+      : ocupado ? `<button class="btn btn-p" disabled><span class="spin"></span> Creando tu video… <span id="fl-viat">${mmss(seg)}</span></button><small class="muted">Podés cerrar el estudio: sigue haciéndose y lo retomás al volver.</small>`
+      : V.res ? `<button class="btn btn-wa" data-act="fl-vcomp">📲 Compartir el video</button><button class="btn btn-s" data-act="fl-vbajar">⬇️ Descargar video</button><button class="btn btn-s" data-act="fl-viacrear">✨ Crear otro</button>`
+      : `<button class="btn btn-p" data-act="fl-viacrear">✨ Crear video con IA</button>`}
+      <button class="btn btn-s" data-act="fl-cerrar">Cerrar</button></div>`;
+}
 function videoHtml(chips) {
-  const V = F.vid, c = F.iaCfg, fmtOk = !!formatoVideo(), ocupado = V.prog > 0 && V.prog < 1, est = VIDEOS[V.estilo];
-  return `<div class="fl-grid"><div class="fl-prev"><canvas id="fl-video" width="${VW}" height="${VH}" role="img" aria-label="Vista previa del video"></canvas>
-      <p class="hint">${ocupado ? `<b>Grabando… ${Math.round(V.prog * V.seg)} de ${V.seg} s.</b> No cambies de pestaña.` : 'Vista previa en movimiento.'}</p>${ocupado ? `<div class="fl-barra"><i style="width:${Math.round(V.prog * 100)}%"></i></div>` : ''}</div>
+  const V = F.vid, c = F.iaCfg, fmtOk = !!formatoVideo(), ocupado = V.prog > 0 && V.prog < 1, est = VIDEOS[V.estilo], ia = V.modo === 'ia' && puedeIA();
+  const modos = c && c.video ? `<div class="fl-modo" role="group" aria-label="Tipo de video">${[['anim', '🎞️ Animado', 'gratis, al instante'], ['ia', '✨ Con IA', 'movimiento real']].map(([k, t, s]) => `<button type="button" class="${(ia ? 'ia' : 'anim') === k ? 'on' : ''}" data-act="fl-vmodo" data-v="${k}" aria-pressed="${(ia ? 'ia' : 'anim') === k}" ${ocupado || V.iaEst ? 'disabled' : ''}><b>${t}</b><small>${s}</small></button>`).join('')}</div>` : '';
+  const prev = ia ? `<div class="fl-prev">${V.res && V.url ? `<video class="fl-vres" src="${esc(V.url)}" autoplay loop muted playsinline controls aria-label="Video con IA"></video>`
+      : `<div class="fl-vstill">${V.cuadro ? `<img src="${esc(V.cuadro)}" alt="Foto de partida del video">` : '<div class="fl-vph" aria-hidden="true">🎬</div>'}${V.iaEst ? `<div class="fl-vover"><span class="spin"></span><b>${V.iaEst === 'armando' ? 'Armando el cierre…' : 'La IA está animando tu producto…'}</b></div>` : ''}</div>`}
+      <p class="hint">${V.res ? 'Así queda: 8 s, listo para Estados, Reels y TikTok.' : 'Esta es la foto que la IA va a animar.'}</p>${V.iaEst === 'armando' ? `<div class="fl-barra"><i style="width:${Math.round((V.prog2 || 0) * 100)}%"></i></div>` : ''}</div>`
+    : `<div class="fl-prev"><canvas id="fl-video" width="${VW}" height="${VH}" role="img" aria-label="Vista previa del video"></canvas>
+      <p class="hint">${ocupado ? `<b>Grabando… ${Math.round(V.prog * V.seg)} de ${V.seg} s.</b> No cambies de pestaña.` : 'Vista previa en movimiento.'}</p>${ocupado ? `<div class="fl-barra"><i style="width:${Math.round(V.prog * 100)}%"></i></div>` : ''}</div>`;
+  return `<div class="fl-grid">${prev}
     <div class="fl-ctrl">
+      ${modos}
+      ${V.modo === 'ia' && !puedeIA() ? `<p class="hint">${c && c.videoIA ? 'El video con IA es de un producto por vez: abrí el estudio con uno solo.' : 'El video con IA es desde el plan <b>Pro</b>. <span class="tag warn">🔒</span>'}</p>` : ''}
+      ${ia ? videoIAHtml() : `
       <div class="fg"><span class="flabel">Elegí un estilo</span><div class="fl-cards fl-cards-v">${COD_VIDEO.map(k => `<button type="button" class="fl-card ${V.estilo === k ? 'on' : ''}" data-act="fl-vest" data-v="${k}" aria-pressed="${V.estilo === k}"><b>${VIDEOS[k].ico} ${esc(VIDEOS[k].n)}</b><small>${esc(VIDEOS[k].desc)}</small></button>`).join('')}</div></div>
-      <div class="fg"><span class="flabel">Duración</span><div class="fl-dur" role="group" aria-label="Duración">${DURACIONES.map(n => `<button type="button" class="${V.seg === n ? 'on' : ''}" data-act="fl-vseg" data-v="${n}" aria-pressed="${V.seg === n}">${n}s</button>`).join('')}</div></div>
+      ${DURACIONES.length > 1 ? `<div class="fg"><span class="flabel">Duración</span><div class="fl-dur" role="group" aria-label="Duración">${DURACIONES.map(n => `<button type="button" class="${V.seg === n ? 'on' : ''}" data-act="fl-vseg" data-v="${n}" aria-pressed="${V.seg === n}">${n}s</button>`).join('')}</div></div>` : ''}
       ${F.ia && F.items.length === 1 ? '<p class="hint fl-iaok">✨ Usa tu foto transformada con IA, a pantalla completa.</p>' : c.foto && F.items.length === 1 ? '<p class="hint">Tip: con <b>✨ Transformar foto con IA</b> (pestaña Flyer) el video usa la escena a pantalla completa.</p>' : ''}
       ${V.err ? `<div class="err-box">${esc(V.err)}</div>` : ''}
       ${V.res ? `<div class="ok-box fl-vok">🎬 Video listo (${V.seg} s, .${V.res.ext}).</div>` : ''}
-      <div class="stack">${!c.video ? `<p class="hint">Crear el video es del plan <b>Eskala IA</b>. <span class="tag warn">🔒</span></p>`
+      <div class="stack">${!c.video ? `<p class="hint">Crear el video es desde el plan <b>Pro</b>. <span class="tag warn">🔒</span></p>`
         : !fmtOk ? '<p class="hint">Este navegador no puede crear videos. Probá con Chrome actualizado.</p>'
         : V.res ? `<button class="btn btn-wa" data-act="fl-vcomp">📲 Compartir el video</button><button class="btn btn-s" data-act="fl-vbajar">⬇️ Descargar video</button><button class="btn btn-s" data-act="fl-vgrabar">🎬 Crear de nuevo</button>`
         : `<button class="btn btn-p" data-act="fl-vgrabar" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Grabando…' : `🎬 Crear video (tarda ${V.seg} s)`}</button>`}
@@ -418,8 +454,60 @@ function videoHtml(chips) {
         <div class="fg"><span class="flabel">Etiqueta</span><div class="fl-chips">${chips('fl-badge', [...BADGES.map(b => [b, b]), ['', 'Sin etiqueta']], F.badge)}</div></div>
         <div class="fg"><span class="flabel">Código de video</span><input class="fi fl-cod" id="fl-vcod" placeholder="/detail-closeup, /retail-commercial, /tabletop-ad, /unboxing" data-input="fl-vcod" aria-label="Código de estilo de video" autocomplete="off" autocapitalize="none" value="${esc(V.cod)}"></div>
         <div class="fg"><span class="flabel">🤖 Prompt para una IA de video <small class="muted">(Veo, Sora, Kling…)</small></span><textarea class="fi" id="fl-vprompt" rows="5" readonly aria-label="Prompt para IA de video">${esc(promptVideo(V.estilo, lookDe(), F.items, V.seg))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-vprompt">📋 Copiar prompt</button></div>
-      </details>
+      </details>`}
     </div></div>`;
+}
+// ---- v2.50 · video con IA ----
+function cargarCupos(forzar) {
+  const c = F.iaCfg; if (!c || !c.cupos || (F.vid.cupos && !forzar)) return;
+  c.cupos().then(r => { if (r && r.video) { F.vid.cupos = r; if (F.abierto && F.tab === 'video') pintar(); } }).catch(() => { });
+}
+const colorVideo = () => F.marca && HEX.test(F.marca.color || '') ? F.marca.color : LOOKS[lookDe()].color;
+async function prepararIA() {
+  cargarCupos();
+  if (F.vid.iaEst === 'generando' && !F.vid.poll) esperarVideo();
+  if (F.vid.cuadro || F.vid.res) return;
+  const it = F.items[0], img = await cargar(it.img);
+  if (!F.abierto || F.items[0] !== it) return;
+  F.vid.cuadro = cuadroInicial({ escena: F.ia || null, img, color: colorVideo() }); if (F.tab === 'video' && F.vid.modo === 'ia') pintar();
+}
+on('fl-vmodo', d => { if (F.vid.iaEst || (F.vid.prog > 0 && F.vid.prog < 1)) return; F.vid.modo = d.v === 'ia' ? 'ia' : 'anim'; nuevoVideo(); pintar(); });
+on('fl-vmov', d => { if (F.vid.iaEst || !MOVS[d.v]) return; F.vid.mov = d.v; store.set('fly:vmov', d.v); nuevoVideo(); pintar(); });
+on('fl-viacrear', async () => {
+  const c = F.iaCfg, it = F.items[0]; if (!puedeIA() || F.vid.iaEst) return;
+  nuevoVideo(); F.vid.iaEst = 'empezando'; F.vid.iaT0 = Date.now(); pintar();
+  try {
+    const img = await cargar(it.img); if (!F.ia && !img) throw new Error('Para animarlo con IA, el producto necesita una foto.');
+    F.vid.cuadro = cuadroInicial({ escena: F.ia || null, img, color: colorVideo() });
+    const d = await c.videoEmpezar({ producto: it.id, imagen: F.vid.cuadro, mov: F.vid.mov, look: lookDe() });
+    Object.assign(F.vid, { job: d.job, iaEst: 'generando', iaT0: Date.now() });
+    if (F.vid.cupos && F.vid.cupos.video) { F.vid.cupos.video.mes++; F.vid.cupos.video.hoy++; F.vid.cupos.video.quedan = Math.max(0, Number(d.quedan) || 0); }
+    store.set('fly:vjob', { job: d.job, prod: it.id, t: Date.now() });
+    if (F.abierto) pintar(); esperarVideo();
+  } catch (e) { F.vid.iaEst = ''; F.vid.err = e.message || 'No se pudo empezar el video.'; if (F.abierto) pintar(); }
+});
+async function esperarVideo() {
+  const job = F.vid.job; if (!job || F.vid.poll) return; F.vid.poll = true;
+  const reloj = setInterval(() => { const el = document.getElementById('fl-viat'); if (el && F.vid.iaT0) el.textContent = mmss((Date.now() - F.vid.iaT0) / 1000); }, 1000);
+  try {
+    while (F.vid.job === job && F.vid.iaEst === 'generando') {
+      await new Promise(r => setTimeout(r, ESPERA_VIDEO));
+      if (F.vid.job !== job || !F.abierto) return;   // se cerró el estudio: se retoma al volver
+      let d; try { d = await F.iaCfg.videoEstado(job); }
+      catch (e) { store.set('fly:vjob', null); F.vid.iaEst = ''; F.vid.job = ''; F.vid.err = e.message || 'No se pudo crear el video.'; cargarCupos(true); if (F.abierto) pintar(); return; }
+      if (d && d.estado === 'listo' && d.blob) { store.set('fly:vjob', null); await armarVideo(d.blob); return; }
+    }
+  } finally { clearInterval(reloj); F.vid.poll = false; }
+}
+async function armarVideo(blob) {
+  F.vid.iaEst = 'armando'; F.vid.prog2 = 0; if (F.abierto) pintar();
+  try {
+    await fuentes(); const V = await datosVideo(), x = V.its[0]; let ult = 0;
+    F.vid.res = await componer(blob, { nombre: x.nombre, precio: x.precio, pre: x.pre, antes: x.antes, logo: V.logo, marca: V.marca, color: V.color, badge: F.badge }, p => {
+      F.vid.prog2 = p; if (p - ult > 0.08) { ult = p; const b = document.querySelector('.fl-prev .fl-barra i'); if (b) b.style.width = Math.round(p * 100) + '%'; } });
+    if (F.vid.url) URL.revokeObjectURL(F.vid.url); F.vid.url = URL.createObjectURL(F.vid.res.blob); toast('🎬 Video con IA listo');
+  } catch (e) { F.vid.err = e.message || 'No se pudo armar el video.'; }
+  F.vid.iaEst = ''; F.vid.job = ''; if (F.abierto) pintar();
 }
 on('fl-avv', (d, el) => { F.avV = !el.parentElement.open; });
 async function datosVideo() {
@@ -428,8 +516,12 @@ async function datosVideo() {
   return { its: its.map(it => { const pr = precioDe(it); return { nombre: it.nombre, emoji: it.emoji, precio: pr.p, pre: pr.pre, antes: antesDe(it), pct: it.pct }; }), ims,
     ia: its.length === 1 ? F.ia : null, logo, marca: F.marca, color: col, estilo: F.vid.estilo, seg: F.vid.seg, badge: F.badge, fam: { t: TIPOS[tipoDeLook(lookDe())], p: TIPOS.sans } };
 }
-async function arrancarPrevia() { await fuentes(); const V = await datosVideo(), c = document.getElementById('fl-video'); if (c && F.tab === 'video' && !(F.vid.prog > 0 && F.vid.prog < 1)) previa(c, V); }
-const nuevoVideo = () => { F.vid.res = null; F.vid.err = ''; };
+async function arrancarPrevia() {
+  if (F.vid.modo === 'ia' && puedeIA()) { parar(); prepararIA(); return; }
+  await fuentes(); const V = await datosVideo(), c = document.getElementById('fl-video'); if (c && F.tab === 'video' && !(F.vid.prog > 0 && F.vid.prog < 1)) previa(c, V);
+}
+const nuevoVideo = () => { F.vid.res = null; F.vid.err = ''; if (F.vid.url) { URL.revokeObjectURL(F.vid.url); F.vid.url = ''; } };
+const ESPERA_VIDEO = 6000;
 on('fl-vest', d => { F.vid.estilo = d.v; F.vid.cod = ''; nuevoVideo(); store.set('fly:vest', d.v); pintar(); });
 on('fl-vcod', (d, el) => { F.vid.cod = el.value; const k = videoDeCodigo(el.value); if (!k || k === F.vid.estilo) return; F.vid.estilo = k; nuevoVideo(); F.avV = true; pintar(); const i = document.getElementById('fl-vcod'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } });
 on('fl-vseg', d => { F.vid.seg = DURACIONES.includes(+d.v) ? +d.v : 10; nuevoVideo(); pintar(); });
@@ -463,7 +555,12 @@ export function abrirFlyer(cfg) {
   // v2.37: rubro para la estética, y en el panel la foto con IA y los videos (cfg.ia = { foto, video, crear })
   F.rubro = cfg.rubro || 'otro'; F.iaCfg = F.modo === 'comercio' && cfg.ia ? cfg.ia : null; F.tab = 'img'; F.ia = null; F.iaEstado = ''; F.iaErr = '';
   F.look = store.get('fly:look', 'auto'); if (F.look !== 'auto' && !LOOKS[F.look]) F.look = 'auto';
-  F.vid = { estilo: VIDEOS[store.get('fly:vest', '')] ? store.get('fly:vest', '') : 'retail-commercial', seg: 10, cod: '', prog: 0, res: null, err: '' };
+  if (F.vid.url) URL.revokeObjectURL(F.vid.url);
+  F.vid = { estilo: VIDEOS[store.get('fly:vest', '')] ? store.get('fly:vest', '') : 'retail-commercial', seg: 8, cod: '', prog: 0, res: null, err: '',
+    modo: 'anim', mov: MOVS[store.get('fly:vmov', '')] ? store.get('fly:vmov', '') : 'giro', iaEst: '', job: '', cupos: null, cuadro: '', url: '', poll: false };
+  // v2.50: si quedó un video con IA haciéndose para este producto (se cerró el estudio), se retoma al abrir la pestaña Video
+  const pj = store.get('fly:vjob', null);
+  if (F.iaCfg && F.iaCfg.videoIA && items.length === 1 && pj && pj.prod === items[0].id && Date.now() - pj.t < 8 * 60e3) Object.assign(F.vid, { modo: 'ia', job: pj.job, iaEst: 'generando', iaT0: pj.t });
   F.estilo = estiloInicial(); F.av = false; F.avV = false; F.fotoSubida = null; F.iaUrl = ''; F.iaSubir = false; F.iaDe = ''; F.iaGuardando = false; F.iaGuardaErr = '';
   F.fiAb = false; fichaInicial();
   const g = store.get('fly:pie', null); F.pie = { nombre: g && typeof g.nombre === 'string' ? g.nombre.slice(0, 40) : '', wsp: g && typeof g.wsp === 'string' ? g.wsp.slice(0, 24) : '' };
@@ -471,7 +568,7 @@ export function abrirFlyer(cfg) {
   if (F.iaCfg && F.items.length === 1 && F.items[0].escena) usarGuardada();   // v2.46: la escena IA guardada sale sola
 }
 export const flyerAbierto = () => F.abierto;
-const cerrar = () => { if (F.vid.prog > 0 && F.vid.prog < 1) return; F.abierto = false; pintar(); };
+const cerrar = () => { if ((F.vid.prog > 0 && F.vid.prog < 1) || F.vid.iaEst === 'armando') return; F.abierto = false; pintar(); };
 on('fl-cerrar', cerrar);
 on('fl-bg', (d, b, e) => { if (e.target === b) cerrar(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && F.abierto) cerrar(); });
