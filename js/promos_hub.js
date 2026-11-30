@@ -55,7 +55,7 @@ const SUGERIDAS = {
   otro: ['ult3', 'ult2', 'nx', 'cupon'],
 };
 // tienda mayorista: las promos por cantidad y la barra de descuento por monto son para vender al público (híbrida)
-const candado = () => `<div class="ph-lock"><p><b>🔒 3x2, 2x1, 2da al 50 %, "2 x $" y la barra de descuento por monto</b> son para vender al público. Tu tienda es mayorista: tu descuento ya son los precios x1 · x3 · x6 · x12.</p>
+const candado = () => `<div class="ph-lock"><p><b>🔒 3x2, 2x1, 2da al 50 %, "2 x $" y la barra de descuento por monto</b> son para vender al público. Tu tienda es mayorista: tu descuento ya son los precios por cantidad.</p>
   <p>Si también le vendés al público, pasala a <b>Híbrida</b> (lista aparte para revendedores): el público ve tu precio minorista con todas estas promos y tus revendedores entran con su código a la lista mayorista (con tu mínimo de compra).</p>
   <button type="button" class="btn btn-s btn-sm" data-act="ph-a-ajustes">Activar la lista aparte en Ajustes</button></div>`;
 on('ph-a-ajustes', () => { P.tab = 'ajustes'; P.modal = null; P.repintar(); setTimeout(() => { const s = document.querySelector('#aj-priv'); if (s) { const dd = s.closest('details'); if (dd) dd.open = true; s.scrollIntoView({ block: 'center' }); s.focus(); } }, 60); });

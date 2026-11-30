@@ -47,6 +47,7 @@ function aplicarMoneda() {
   const c = usdCfg();
   if (c.modo === 'no' || !(c.cot > 0)) S.usd = false;
   else if (c.modo === 'solo') S.usd = true;
+  else if (c.modo === 'niveles') S.usd = pedidoUsd();   // v2.43: si el pedido llega a un precio en dólares, va todo en dólares
   else if (S.usd == null) S.usd = store.get('usd:' + S.slug, false) === true;
   monedaVista(S.usd ? { cot: c.cot } : null);
 }
@@ -56,25 +57,47 @@ const usdTog = () => usdCfg().modo !== 'boton' ? '' : `<div class="mon-tog" role
 const usdNota = () => {
   if (!S.usd) return '';
   const c = usdCfg();
+  if (c.modo === 'niveles') return `<div class="usd-nota" role="note">💵 Tu pedido llegó al precio en dólares: se paga todo en dólares${c.mostrarCot ? ` · <b>US$ 1 = ${fmtArs(c.cot)}</b>` : ''}</div>`;
   return `<div class="usd-nota" role="note">💵 Precios en dólares${c.mostrarCot ? ` · cotización de la tienda: <b>US$ 1 = ${fmtArs(c.cot)}</b>` : ''}</div>`;
 };
 const PAGO = { transferencia: ['🏦', 'Transferencia bancaria', 'Te pasamos alias / CBU en el ticket'], efectivo: ['💵', 'Efectivo / contra entrega', 'Lo coordinamos por WhatsApp'], link: ['📲', 'Link de pago (tarjeta / Mercado Pago)', 'Te lo enviamos por WhatsApp'] };
 
 /* ---------- modo y precios (la base de datos ya calculó los precios; acá solo se elige cuál mostrar) ---------- */
 const vista = () => { const m = S.tienda.modalidad; return m === 'minorista' ? 'min' : m === 'mayorista' ? 'may' : (S.may ? 'may' : 'min'); };
+// v2.43 · escalas a medida: cada producto trae sus niveles [{q, p, u, n}] (x1 · x3 · x6 · x12 o los de su escala;
+// u = ese nivel se cobra en dólares; n = su nombre). Con una base vieja, los x1 · x3 · x6 · x12 de siempre.
 function tramos(p) {
   if (vista() !== 'may') return null;
   const src = S.tienda.modalidad === 'mayorista' ? p : (S.may && S.may.get(p.id));
   if (!src) return null;
+  const uno = +src.precio_1, L = Array.isArray(src.niveles) && src.niveles.length > 1 ? src.niveles.map(n => ({ q: +n.q, p: +n.p, u: !!n.u, n: n.n || null }))
+    : src.precio_3 != null ? [1, 3, 6, 12].map(q => ({ q, p: +src['precio_' + q], u: false, n: null })) : null;
   // precio único (o sin escalas cargadas): el mismo precio para cualquier cantidad, y se muestra como uno solo
-  if (p.precio_unico || src.precio_3 == null) return { 1: +src.precio_1, 3: +src.precio_1, 6: +src.precio_1, 12: +src.precio_1, unico: true };
-  return { 1: +src.precio_1, 3: +src.precio_3, 6: +src.precio_6, 12: +src.precio_12 };
+  if (p.precio_unico || !L) { const n = { q: 1, p: uno, u: false, n: null }; return { 1: uno, L: [n], top: n, unico: true }; }
+  return { 1: L[0].p, L, top: L[L.length - 1] };
+}
+const nivelEn = (t, q) => { let r = t.L[0]; t.L.forEach(n => { if ((q || 0) >= n.q) r = n; }); return r; };   // el nivel alcanzado con q unidades
+const sigNivel = (t, q) => t.L.find((n, i) => i > 0 && n.q > (q || 0)) || null;   // el próximo precio por cantidad (nunca el x1)
+const hayEsc = t => !!t && !t.unico && t.L.length > 1 && t.top.p < t[1];
+const topTxt = t => 'x' + t.top.q + '+';
+// un precio por cantidad: los niveles en dólares se muestran en dólares aunque el resto del pedido vaya en pesos
+const fmtN = n => n && n.u && !S.usd && usdCfg().cot > 0 ? fmtUsd(n.p / usdCfg().cot) : fmt(n.p);
+function pedidoUsd() {
+  if (usdCfg().modo !== 'niveles' || vista() !== 'may') return false;
+  return S.cart.some(l => { const p = prod(l.id), t = p && tramos(p); return !!t && !t.unico && nivelEn(t, qtyEsc(p)).u; });
+}
+// al sumar o sacar unidades: si cruzó el nivel en dólares, se repinta toda la tienda en la otra moneda
+function monedaCambio() {
+  if (usdCfg().modo !== 'niveles' || !(usdCfg().cot > 0)) return false;
+  const u = pedidoUsd(); if (u === !!S.usd) return false;
+  const y = window.scrollY; pintar(); if (S.det) pintarDet(); try { window.scrollTo(0, y); } catch (e) { }   // la ficha abierta queda abierta
+  toast(u ? '💵 Llegaste al precio en dólares: todo tu pedido va en dólares' : 'Tu pedido volvió a pesos'); return true;
 }
 // "por caja x12", "por kg"… (vacío si se vende por unidad)
 const UNI = { par: 'par', docena: 'docena', pack: 'pack', bulto: 'bulto', caja: 'caja', display: 'display', kg: 'kg', gramos: 'gramo', litro: 'litro', metro: 'metro', m2: 'm²', rollo: 'rollo', placa: 'placa', bolsa: 'bolsa', bidon: 'bidón', set: 'juego' };
 export const unidadTxt = (u, n) => !u || u === 'unidad' || !UNI[u] ? '' : UNI[u] + (n && ['pack', 'bulto', 'caja', 'display'].includes(u) ? ' x' + n : '');
 const porUnidad = p => { const u = unidadTxt(p.unidad, p.contenido); return u ? `<div class="flat-note">por ${esc(u)}</div>` : ''; };
-const unidad = (p, q) => { const t = tramos(p); if (!t) return +p.precio_1; return q >= 12 ? t[12] : q >= 6 ? t[6] : q >= 3 ? t[3] : t[1]; };
+const unidad = (p, q) => { const t = tramos(p); if (!t) return +p.precio_1; return nivelEn(t, q).p; };
 const qtyDe = id => S.cart.filter(l => l.id === id).reduce((a, l) => a + l.qty, 0);
 const prod = id => S.prods.find(p => p.id === id);
 // Escalas acumulables (mismo criterio que el servidor): se cuentan por producto, sumando la misma categoría o todo el carrito.
@@ -155,12 +178,12 @@ function pista() {
   S.cart.forEach(l => {
     const p = prod(l.id); const t = p && tramos(p); if (!t || t.unico) return;
     const k = grupoDe(p); if (visto[k]) return; visto[k] = 1;
-    const q = qtyEsc(p), nx = [3, 6, 12].find(x => x > q); if (!nx) return;
+    const q = qtyEsc(p), sn = sigNivel(t, q); if (!sn) return; const nx = sn.q;
     // lo que baja todo lo que ya está en el grupo + las unidades que faltan (tomando este producto de referencia)
     let ahorro = 0;
-    S.cart.forEach(m => { const o = prod(m.id), to = o && tramos(o); if (to && !to.unico && grupoDe(o) === k) ahorro += Math.max(0, unidad(o, q) - to[nx]) * m.qty; });
+    S.cart.forEach(m => { const o = prod(m.id), to = o && tramos(o); if (to && !to.unico && grupoDe(o) === k) ahorro += Math.max(0, unidad(o, q) - unidad(o, nx)) * m.qty; });
     if (!(ahorro > 0)) return;
-    const falta = nx - q; ahorro += falta * Math.max(0, unidad(p, q) - t[nx]);
+    const falta = nx - q; ahorro += falta * Math.max(0, unidad(p, q) - sn.p);
     const m = grupoModo(), de = m === 'categoria' ? 'de ' + nombreCat(p) : m === 'carrito' ? 'de cualquier producto' : 'de ' + p.nombre;
     if (!mejor || falta < mejor.falta) mejor = { falta, nombre: p.nombre, de, ahorro, q, nx };
   });
@@ -173,24 +196,31 @@ const guardarCarrito = () => { if (!S.previa) store.set(claveCart(S.slug), S.car
 /* ---------- barra de escalas: cuánto falta para el próximo precio y cuánto se ahorra ---------- */
 // q = unidades que cuentan para la escala (las del producto o, si la tienda lo eligió, las de su categoría o todo el carrito)
 function escala(p) {
-  const t = tramos(p); if (!t || t.unico || !S.tienda.escalas_activas || !(t[12] < t[1])) return null;
-  const q = qtyEsc(p), nx = [3, 6, 12].find(x => x > q) || null, pu = unidad(p, Math.max(1, q));
-  const pos = q >= 12 ? 100 : q >= 6 ? 66.6 + (q - 6) / 6 * 33.4 : q >= 3 ? 33.3 + (q - 3) / 3 * 33.3 : q / 3 * 33.3;
+  const t = tramos(p); if (!hayEsc(t) || !S.tienda.escalas_activas) return null;
+  const q = qtyEsc(p), sn = sigNivel(t, q), nx = sn ? sn.q : null, pu = unidad(p, Math.max(1, q)), ni = t.L.indexOf(nivelEn(t, q));
+  const pos = posEn(t, q);
   // ahorro de todo lo que suma en el grupo frente al precio x1
   const k = grupoDe(p); let ahorro = 0;
   S.cart.forEach(l => { const o = prod(l.id), to = o && tramos(o); if (to && !to.unico && grupoDe(o) === k) ahorro += Math.max(0, to[1] - unidad(o, q)) * l.qty; });
-  return { t, q, nx, falta: nx ? nx - q : 0, pu, pn: nx ? t[nx] : pu, ahorro, nivel: q >= 12 ? 3 : q >= 6 ? 2 : q >= 3 ? 1 : 0, pos: Math.round(pos) };
+  return { t, q, nx, sn, falta: nx ? nx - q : 0, pu, pn: nx ? sn.p : pu, pnTxt: sn ? fmtN(sn) : fmt(pu), ahorro, ni, nivel: Math.round(ni / (t.L.length - 1) * 3), pos: Math.round(pos) };
 }
+// dónde va la barra: las marcas de cada nivel quedan repartidas en partes iguales (x1 al principio, el mejor al final)
+function posEn(t, q) {
+  const L = t.L, k = L.length - 1; if (q >= L[k].q) return 100;
+  for (let i = 0; i < k; i++) if (q < L[i + 1].q) { const a = i === 0 ? 0 : L[i].q, w = L[i + 1].q - a; return (i + Math.max(0, q - a) / w) / k * 100; }
+  return 0;
+}
+const marcas = t => t.L.slice(1).map((n, i, A) => [n, (i + 1) / A.length * 100]);
 function escalaHtml(p, compacta) {
   const e = escala(p); if (!e || (compacta && !e.q)) return '';
   const q = e.q, u = e.falta === 1 ? '1 unidad' : e.falta + ' unidades', gr = grupoTxt(p), m = grupoModo();
   const msg = !e.nx ? `🎉 ¡Mejor precio desbloqueado${m === 'producto' ? '' : gr}!${e.ahorro > 0 ? ` Ahorrás <b>${fmt(e.ahorro)}</b>` : ''}`
-    : !q ? `Llevando ${e.nx} pagás <b>${fmt(e.pn)}</b> c/u${m === 'categoria' ? ` · <small>podés combinar productos${gr}</small>` : m === 'carrito' ? ' · <small>podés combinar cualquier producto</small>' : ''}`
-    : `Te ${e.falta === 1 ? 'falta' : 'faltan'} <b>${u}</b>${gr} para el precio x${e.nx}${e.nx === 12 ? '+' : ''} · ${fmt(e.pn)} c/u${e.ahorro > 0 ? ` · ya ahorrás <b>${fmt(e.ahorro)}</b>` : ''}`;
-  return `<div class="esc-bar lvl${e.nivel}" data-falta="${e.falta}" role="status"><div class="esc-msg">${msg}</div><div class="esc-track" aria-hidden="true"><i style="width:${e.pos}%"></i>${[3, 6, 12].map((n, i) => `<span class="${q >= n ? 'ok' : ''}" style="left:${[33.3, 66.6, 100][i]}%">x${n}</span>`).join('')}</div></div>`;
+    : !q ? `Llevando ${e.nx} pagás <b>${e.pnTxt}</b> c/u${m === 'categoria' ? ` · <small>podés combinar productos${gr}</small>` : m === 'carrito' ? ' · <small>podés combinar cualquier producto</small>' : ''}`
+    : `Te ${e.falta === 1 ? 'falta' : 'faltan'} <b>${u}</b>${gr} para el precio x${e.nx}${e.sn === e.t.top ? '+' : ''} · ${e.pnTxt} c/u${e.sn.u && !S.usd ? ' <small>(todo el pedido en dólares)</small>' : ''}${e.ahorro > 0 ? ` · ya ahorrás <b>${fmt(e.ahorro)}</b>` : ''}`;
+  return `<div class="esc-bar lvl${e.nivel}" data-falta="${e.falta}" role="status"><div class="esc-msg">${msg}</div><div class="esc-track" aria-hidden="true"><i style="width:${e.pos}%"></i>${marcas(e.t).map(([n, x]) => `<span class="${q >= n.q ? 'ok' : ''}" style="left:${x.toFixed(1)}%">x${n.q}${n.u ? ' US$' : ''}</span>`).join('')}</div></div>`;
 }
 // aclaración en la ficha cuando las escalas se suman entre productos
-const escNota = p => { const t = tramos(p), m = grupoModo(); if (!t || t.unico || m === 'producto') return ''; return `<div class="flat-note">x3 · x6 · x12 ${m === 'categoria' ? 'sumando todos los productos' + grupoTxt(p) : 'sumando todo lo que lleves en el carrito'}</div>`; };
+const escNota = p => { const t = tramos(p), m = grupoModo(); if (!t || t.unico || m === 'producto') return ''; return `<div class="flat-note">${t.L.map(n => 'x' + n.q).join(' · ')} ${m === 'categoria' ? 'sumando todos los productos' + grupoTxt(p) : 'sumando todo lo que lleves en el carrito'}</div>`; };
 // "Tu ganancia estimada de reventa" para lo que lleva de un producto
 function ganQty(p) {
   const q = qtyDe(p.id); if (!ganOn() || !q) return '';
@@ -488,8 +518,9 @@ function golpe(btn) {
 
 /* ---------- carrusel de productos ("vitrina"): arriba del catálogo, pasa solo y se desliza ---------- */
 function vtCard(p) {
-  const t = tramos(p), q = qtyDe(p.id), escalas = t && !t.unico && S.tienda.escalas_activas;
-  const precio = `<b>${fmt(t ? t[1] : p.precio_1)}${!t || vista() === 'min' || S.tienda.modalidad === 'mayorista' ? tachado(p, t ? t[1] : p.precio_1) : ''}</b>${escalas ? `<small>x12: ${fmt(t[12])} c/u</small>` : ''}`;
+  const t = tramos(p), q = qtyDe(p.id), escalas = hayEsc(t) && S.tienda.escalas_activas;
+  const precio = escalas ? `<b>${fmtN(t.top)}</b><small class="vt-pq">c/u llevando ${t.top.q} o más</small><small>Por unidad: ${fmt(t[1])}</small>`   // v2.43: grande el mejor precio
+    : `<b>${fmt(t ? t[1] : p.precio_1)}${!t || vista() === 'min' || S.tienda.modalidad === 'mayorista' ? tachado(p, t ? t[1] : p.precio_1) : ''}</b>`;
   return `<article class="vt-card${q ? ' in-cart' : ''}" data-id="${p.id}"><div class="vt-img${p.imagen_url ? ' con-img' : ''}" data-act="st-ver" data-id="${p.id}" role="button" tabindex="0" aria-label="Ver ${esc(p.nombre)}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}>${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : conPlaca(p) ? placaHtml(p) : `<span class="vt-em">${esc(p.emoji)}</span>`}${ofPct(p) ? `<span class="badge badge-of">-${ofPct(p)}%</span>` : ''}${comboTxt(p) ? '<span class="badge badge-cat badge-cb">🧩 Combo</span>' : ''}<span class="vt-q"${q ? '' : ' hidden'}>${q} u</span></div>
     <div class="vt-tx"><div class="vt-n" data-act="st-ver" data-id="${p.id}">${esc(p.nombre)}</div><div class="vt-p">${precio}</div><button class="vt-add" data-act="st-add" data-id="${p.id}" aria-label="Agregar ${esc(p.nombre)}">+ Agregar</button></div></article>`;
 }
@@ -584,7 +615,7 @@ function banner() {
   const aviso = S.avisoPago ? `<div class="ok-box" role="status" style="margin:12px 16px">${esc(S.avisoPago)}</div>` : '';
   const t = S.tienda, m = vista();
   let chips = m === 'min' ? `<span class="chip">${minimoPastilla()}</span>`
-    : `<span class="chip">📦 ${t.escalas_activas ? 'Precios por volumen x1 · x3 · x6 · x12' + (grupoModo() === 'categoria' ? ' · sumando la misma categoría' : grupoModo() === 'carrito' ? ' · sumando todo el carrito' : '') : 'Lista mayorista'}${minimoChip() ? ' · ' + minimoChip() : ''}</span>`;
+    : `<span class="chip">📦 ${t.escalas_activas ? 'Precios por volumen' + qsTienda() + (grupoModo() === 'categoria' ? ' · sumando la misma categoría' : grupoModo() === 'carrito' ? ' · sumando todo el carrito' : '') : 'Lista mayorista'}${minimoChip() ? ' · ' + minimoChip() : ''}</span>`;
   if (t.modalidad === 'hibrido') chips += S.may ? '<button class="chip" data-act="may-salir">✓ Lista mayorista activa · Salir</button>' : '<button class="chip" data-act="may-abrir">💼 Acceso Mayorista</button>';
   const caja = S.pedirCodigo && !S.may ? `<form data-submit="may-codigo" id="gremio-box"><input class="fi" name="codigo" placeholder="Código de revendedor" autocomplete="off" aria-label="Código de revendedor" required><button class="btn btn-p btn-sm" type="submit">Activar</button></form><div class="ferr" id="may-err" hidden></div>` : '';
   if (t.modo_stock === 'encargo') chips += `<span class="chip">📦 Por encargo · llega en ${+t.demora_encargo || 7} días</span>`;
@@ -602,8 +633,14 @@ function banner() {
 const conPlaca = p => !p.imagen_url && (!!estiloDe(S.tienda.diseno) || !p.emoji || p.emoji === '📦');
 const placaHtml = (p, chica) => `<div class="pplaca${chica ? ' chica' : ''}" aria-hidden="true">${chica ? `<b>${esc(String(p.nombre || '?').trim().charAt(0).toUpperCase())}</b>` : `<small>${esc(p.marca || p.categoria || S.tienda.nombre)}</small><b>${esc(String(p.nombre || '').slice(0, 48))}</b>`}</div>`;
 function precioCorto(p) {
-  const t = tramos(p), b = t ? t[1] : +p.precio_1, may = t && !t.unico && S.tienda.escalas_activas && vista() === 'may' && t[12] < t[1];
-  return `${fmt(b)}${!t || vista() === 'min' || S.tienda.modalidad === 'mayorista' ? tachado(p, b) : ''}${may ? ` <small>x12: ${fmt(t[12])} c/u</small>` : ''}`;
+  const t = tramos(p), b = t ? t[1] : +p.precio_1, may = hayEsc(t) && S.tienda.escalas_activas && vista() === 'may';
+  if (may) return `${fmtN(t.top)} <small>c/u llevando ${t.top.q}+ · por unidad ${fmt(b)}</small>`;   // v2.43: grande el mejor precio
+  return `${fmt(b)}${!t || vista() === 'min' || S.tienda.modalidad === 'mayorista' ? tachado(p, b) : ''}`;
+}
+// " x1 · x3 · x6 · x12" si todos los productos usan las mismas cantidades (si no, nada: cada uno muestra las suyas)
+function qsTienda() {
+  const f = new Set(); for (const p of S.prods || []) { const t = tramos(p); if (t && !t.unico) f.add(t.L.map(n => n.q).join(' · x')); if (f.size > 1) return ''; }
+  return f.size === 1 ? ' x' + [...f][0] : '';
 }
 // "+": suma directo; si hay que elegir talle, color o tamaño, abre la ficha
 const masAct = p => (p.variantes || []).length > 1 ? 'st-ver' : 'st-add';
@@ -730,14 +767,14 @@ function pintarGrid() {
   g.innerHTML = lista.slice(0, S.limite).map(p => {
     const t = tramos(p), qty = qtyDe(p.id), qe = qtyEsc(p), vi = selVar(p), vars = p.variantes || [];
     const div = separar && p.categoria !== previa ? `<div class="pg-div"><b>${esc(p.categoria)}</b><span>${lista.filter(x => x.categoria === p.categoria).length} productos</span></div>` : ''; previa = p.categoria;
-    const hl = n => qe > 0 && ((n === 12 && qe >= 12) || (n === 6 && qe >= 6 && qe < 12) || (n === 3 && qe >= 3 && qe < 6) || (n === 1 && qe < 3)) ? 'hl' : '';
     const usd = n => S.tienda.mostrar_usd && S.tienda.cotizacion_usd && !enUsd() ? `<div class="flat-note">≈ USD ${(n / S.tienda.cotizacion_usd).toFixed(2).replace('.', ',')}</div>` : '';
-    const limpio = L.limpia && m === 'may' && t && !t.unico && esc_ && t[12] < t[1];
+    const limpio = L.limpia && m === 'may' && hayEsc(t) && esc_;
     const hoy = limpio && qty && qe >= 3 && unidad(p, qe) < t[1];
-    const precio = (limpio ? `${porUnidad(p)}<div class="price-clean"><div class="pc-l">Precio supermayorista</div><div class="pc-p">${fmt(t[12])} <small>c/u</small></div><div class="pc-q">llevando 12 o más</div><div class="pc-1">Precio por 1 unidad: ${fmt(t[1])}</div>${hoy ? `<div class="pc-hoy">✓ En tu pedido hoy: ${fmt(unidad(p, qe))} c/u</div>` : ''}</div>`
+    const precio = (limpio ? `${porUnidad(p)}<div class="price-clean"><div class="pc-l">Precio supermayorista</div><div class="pc-p">${fmtN(t.top)} <small>c/u</small></div><div class="pc-q">llevando ${t.top.q} o más</div><div class="pc-1">Precio por 1 unidad: ${fmt(t[1])}</div>${hoy ? `<div class="pc-hoy">✓ En tu pedido hoy: ${fmt(unidad(p, qe))} c/u</div>` : ''}</div>`
       : m === 'min' || !t ? `<div><span class="retail-price">${fmt(p.precio_1)}</span>${tachado(p, p.precio_1)}${porUnidad(p)}${usd(+p.precio_1)}</div>`
       : t.unico ? `<div><span class="retail-price">${fmt(t[1])}</span>${m === 'may' && S.tienda.modalidad === 'mayorista' ? tachado(p, t[1]) : ''}${porUnidad(p)}<div class="flat-note">precio mayorista único</div>${usd(t[1])}</div>`
-      : esc_ ? `<div><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}${usd(t[1])}${desdeMay(p, t, qe)}</div>`
+      : esc_ && precioMay(p, t, qe) ? `<div>${precioMay(p, t, qe, S.tienda.modalidad === 'mayorista')}${porUnidad(p)}${usd(t.top.p)}</div>`
+      : esc_ ? `<div><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}${usd(t[1])}</div>`
       : `<div><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}<div class="flat-note">precio mayorista</div>${usd(t[1])}</div>`) + ofertaNota(p);
     const enFly = S.fly.includes(p.id);
     const ctrl = p.agotado ? '<button class="qadd" disabled>Agotado</button>' : qty > 0
@@ -751,11 +788,11 @@ function pintarGrid() {
   $('#mas').innerHTML = lista.length > S.limite ? `<div class="more"><button class="btn btn-s" data-act="st-mas">Ver más (${lista.length - S.limite} restantes)</button></div>` : '';
   revelar(); fxTienda();
 }
-// una fila del pedido rápido: mini foto, nombre y código, opción en línea, precio x12 (y x1 chico) y − [cantidad] +
+// una fila del pedido rápido: mini foto, nombre y código, opción en línea, el mejor precio por cantidad (y x1 chico) y − [cantidad] +
 function filaTabla(p) {
   const t = tramos(p), vars = p.variantes || [], vi = selVar(p), vr = vars[vi] || '', qv = vr ? qtyVar(p.id, vr) : qtyDe(p.id), tot = qtyDe(p.id);
-  const escalas = S.tienda.escalas_activas && t && !t.unico && t[12] < t[1];
-  const pr = escalas ? `<b>${fmt(t[12])}</b><small>c/u x12+ · x1 ${fmt(t[1])}</small>` : `<b>${fmt(t ? t[1] : p.precio_1)}</b><small>${t && t.unico ? 'precio único' : 'c/u'}</small>`;
+  const escalas = S.tienda.escalas_activas && hayEsc(t);
+  const pr = escalas ? `<b>${fmtN(t.top)}</b><small>c/u ${topTxt(t)} · x1 ${fmt(t[1])}</small>` : `<b>${fmt(t ? t[1] : p.precio_1)}</b><small>${t && t.unico ? 'precio único' : 'c/u'}</small>`;
   const img = p.imagen_url ? `<span class="tr-img"><img src="${esc(p.imagen_url)}" alt="" loading="lazy" decoding="async"></span>` : `<span class="tr-img tr-em">${esc(p.emoji || '📦')}</span>`;
   const sel = vars.length ? `<select class="tr-var" data-change="st-tvar" data-id="${p.id}" aria-label="${esc(palP(p).w)} de ${esc(p.nombre)}">${vars.map((v, i) => `<option value="${i}" ${i === vi ? 'selected' : ''} ${varAgot(p, v) ? 'disabled' : ''}>${esc(v)}${varAgot(p, v) ? ' · sin stock' : ''}</option>`).join('')}</select>` : '';
   const q = p.agotado ? '<span class="tr-agot">Agotado</span>' : pideTalles(p) ? `<button type="button" class="btn btn-s btn-sm" data-act="st-ver" data-id="${p.id}">Elegir</button>`
@@ -846,11 +883,11 @@ const guiaHtml = p => (p.variantes || []).length && S.tienda.guia_talles && (rub
 // v2.33: cada tienda puede cambiar los nombres en Ajustes (diseno.niveles); si no, los de siempre
 const NIV_DEF = ['Inicial', 'Mayorista', 'Especial', '🏆 Super'];
 const nivelesNom = () => { const n = S.tienda && S.tienda.diseno && S.tienda.diseno.niveles; return Array.isArray(n) && n.length === 4 && n.every(x => typeof x === 'string' && x.trim()) ? n : NIV_DEF; };
-const NIVELES = [1, 3, 6, 12].map((q, i) => [q, NIV_DEF[i]]);
-const niveles = () => { const n = nivelesNom(); return NIVELES.map(([q], i) => [q, n[i]]); };
+// v2.43: los niveles son los de la escala del producto; cada uno con su nombre, o el de Ajustes (4 niveles) o uno de estos
+const NOM_N = { 2: ['Inicial', '🏆 Super'], 3: ['Inicial', 'Mayorista', '🏆 Super'], 5: ['Inicial', 'Mayorista', 'Especial', 'Premium', '🏆 Super'], 6: ['Inicial', 'Mayorista', 'Especial', 'Premium', 'Distribuidor', '🏆 Super'] };
+const niveles = t => { const k = t.L.length, d = k === 4 ? nivelesNom() : NOM_N[k] || NIV_DEF; return t.L.map((n, i) => [n.q, n.n || d[i] || 'x' + n.q, n]); };
 const gamiOn = () => lookDe(S.tienda.diseno).barra && vista() === 'may' && !!S.tienda.escalas_activas;
-const nivelDe = q => (q >= 12 ? 3 : q >= 6 ? 2 : q >= 3 ? 1 : 0);
-const posNivel = q => (q >= 12 ? 100 : q >= 6 ? 66.67 + (q - 6) / 6 * 33.33 : q >= 3 ? 33.33 + (q - 3) / 3 * 33.34 : Math.max(0, (q - 1) / 2 * 33.33));
+const nivelDe = e => e.ni;
 // el producto que se muestra: el último que tocó el cliente; si ese no tiene escala, el último del carrito que sí tenga
 function focoEsc() {
   const ids = [S.foco, ...S.cart.map(l => l.id).reverse()];
@@ -867,17 +904,18 @@ function celebrar(cb, nivel) {
 function pintarGami(cb, T) {
   const me = minimoDe(T), f = focoEsc(), mini = !!store.get('gbmini:' + S.slug, false);
   // niveles ya alcanzados al entrar (no se festejan de nuevo)
-  if (!S.niveles) { S.niveles = {}; S.cart.forEach(l => { const p = prod(l.id), e = p && escala(p); if (e) S.niveles[grupoDe(p)] = nivelDe(e.q); }); }
+  if (!S.niveles) { S.niveles = {}; S.cart.forEach(l => { const p = prod(l.id), e = p && escala(p); if (e) S.niveles[grupoDe(p)] = nivelDe(e); }); }
   let msg, track = '', nivel = -1, subio = false;
   if (f) {
     const { p, e } = f, k = grupoDe(p), antes = S.niveles[k] === undefined ? -1 : S.niveles[k];
-    nivel = nivelDe(e.q); subio = nivel > antes && nivel >= 1; S.niveles[k] = nivel;
-    msg = e.nx ? `Sumá <b>${e.falta} u.</b> más ${esc(deGrupo(p))} y desbloqueá el precio ${esc(niveles()[nivel + 1][1])} · <b>${fmt(e.pn)} c/u</b>`
-      : `🏆 ¡Desbloqueaste el precio ${esc(niveles()[3][1].replace(/^🏆\s*/u, ''))}!${e.ahorro > 0 ? ` · ahorrás <b>${fmt(e.ahorro)}</b>` : ''} ${esc(deGrupo(p).replace(/^de /, 'en '))}`;
-    track = `<div class="gb-track" aria-hidden="true"><div class="gb-rail"><i style="width:${posNivel(e.q).toFixed(1)}%"></i></div>${niveles().map(([n, nm], i) => `<span class="gb-cp${e.q >= n ? ' ok' : ''}${subio && i === nivel ? ' pop' : ''}" style="left:${[0, 33.33, 66.67, 100][i]}%"><b></b><small>${n}u${n === 12 ? '+' : ''} · ${esc(nm)}</small></span>`).join('')}</div>`;
+    const N = niveles(e.t), k2 = N.length - 1, corto = N.length > 4;
+    nivel = nivelDe(e); subio = nivel > antes && nivel >= 1; S.niveles[k] = nivel;
+    msg = e.nx ? `Sumá <b>${e.falta} u.</b> más ${esc(deGrupo(p))} y desbloqueá el precio ${esc(N[nivel + 1][1])} · <b>${e.pnTxt} c/u</b>${e.sn.u && !S.usd ? ' <small>· en dólares</small>' : ''}`
+      : `🏆 ¡Desbloqueaste el precio ${esc(N[k2][1].replace(/^🏆\s*/u, ''))}!${e.ahorro > 0 ? ` · ahorrás <b>${fmt(e.ahorro)}</b>` : ''} ${esc(deGrupo(p).replace(/^de /, 'en '))}`;
+    track = `<div class="gb-track" aria-hidden="true"><div class="gb-rail"><i style="width:${posEn(e.t, e.q).toFixed(1)}%"></i></div>${N.map(([n, nm, nv], i) => `<span class="gb-cp${e.q >= n ? ' ok' : ''}${subio && i === nivel ? ' pop' : ''}" style="left:${(i / k2 * 100).toFixed(2)}%"><b></b><small>${n}u${i === k2 ? '+' : ''}${corto ? (nv.u ? ' US$' : '') : ' · ' + esc(nm)}</small></span>`).join('')}</div>`;
   } else msg = me && !me.ok ? `Te faltan <b>${me.falta}</b> para la compra mínima` : 'Tu pedido está listo para enviar';
   const mcTxt = me ? (me.ok ? '✓ Mínimo cubierto' : `Faltan ${me.falta} para el mínimo`) : '';
-  cb.className = `gami lvl${Math.max(0, nivel)}${mini ? ' mini' : ''}`;
+  cb.className = `gami lvl${f ? f.e.nivel : 0}${mini ? ' mini' : ''}`;
   cb.innerHTML = `<div class="gb-top"><div class="gb-msg" role="status">${msg}</div><button type="button" class="gb-tg" data-act="gb-min" aria-expanded="${!mini}">${mini ? '▴ Ver escala' : '▾ Minimizar'}</button></div>${track}
     <div class="gb-foot"><span class="gb-tot"><b>${T.n} u.</b> · ${fmt(T.total)}</span>${mcTxt ? `<span class="gb-mc${me.ok ? ' ok' : ''}">${mcTxt}</span>` : ''}<span class="gb-go">Ver pedido →</span></div>${subio ? '<span class="gb-pill" role="status">¡Nivel desbloqueado!</span>' : ''}`;
   if (subio) celebrar(cb, nivel);
@@ -1136,14 +1174,15 @@ on('st-dec', d => {
 });
 on('st-lx', d => { const l = S.cart[+d.i]; if (!l) return; const p = prod(l.id); S.cart.splice(+d.i, 1); guardarCarrito(); pintar(); toast(`Sacamos ${p ? p.nombre : 'el producto'} del pedido`); });
 on('st-lq', d => { const l = S.cart[+d.i]; if (!l) return; l.qty += +d.d; if (l.qty < 1) S.cart.splice(+d.i, 1); guardarCarrito(); pintar(); });
-function refrescar() { const T = totales(); const f = $('#cart-fab'); if (f) f.innerHTML = fabHtml(T); const sn = $('#sr-n'); if (sn) sn.textContent = T.n || ''; pintarGrid(); pintarBarra(); pintarDet(); pintarVitrina(); }
+function refrescar() { if (monedaCambio()) return; const T = totales(); const f = $('#cart-fab'); if (f) f.innerHTML = fabHtml(T); const sn = $('#sr-n'); if (sn) sn.textContent = T.n || ''; pintarGrid(); pintarBarra(); pintarDet(); pintarVitrina(); }
 // en el carrusel solo se actualiza el "N u" (así no salta de lugar mientras la persona agrega)
 function pintarVitrina() { document.querySelectorAll('section.vt .vt-card').forEach(c => { const q = qtyDe(c.dataset.id), b = c.querySelector('.vt-q'); c.classList.toggle('in-cart', !!q); if (b) { b.hidden = !q; b.textContent = q + ' u'; } }); }
-// v2.39 · "Desde $X llevando 12 o más": el mejor precio por cantidad, sutil, debajo del precio por unidad (nunca "-0%")
-function desdeMay(p, t, qe) {
-  if (!t || t.unico || !S.tienda.escalas_activas || !(t[12] < t[1])) return '';
-  const hoy = qe >= 3 && unidad(p, qe) < t[1] ? `<div class="desde-hoy">✓ En tu pedido: ${fmt(unidad(p, qe))} c/u</div>` : '';
-  return `<div class="desde-may">Desde <b>${fmt(t[12])}</b> c/u llevando 12 o más</div>${hoy}`;
+// v2.43 · mayorista por escalas: grande el mejor precio ("c/u llevando 10 o más") y abajo, discreto, el precio por unidad.
+// null si no hay escalas que mostrar (precio único, plan Gratis o todos los niveles iguales).
+function precioMay(p, t, qe, tach) {
+  if (!hayEsc(t) || !S.tienda.escalas_activas) return null;
+  const hoy = qe >= t.L[1].q && unidad(p, qe) < t[1] ? `<div class="desde-hoy">✓ En tu pedido: ${fmtN(nivelEn(t, qe))} c/u</div>` : '';
+  return `<div class="pmay"><span class="retail-price">${fmtN(t.top)}</span><span class="pmay-q">c/u llevando ${t.top.q} o más</span></div><div class="desde-may">Por unidad: <b>${fmt(t[1])}</b>${tach ? tachado(p, t[1]) : ''}</div>${hoy}`;
 }
 // v2.39 · descripción editorial: párrafos, viñetas, "Dato: valor" como ficha técnica y notas de perfume (Salida · Corazón · Fondo)
 const NOTAS = /^(notas?\s+de\s+)?(salida|corazón|corazon|fondo|top|heart|base)\b/i;
@@ -1167,8 +1206,9 @@ function pintarDet() {
   const r = $('#pdet-root'); if (!r) return;
   const p = S.det && prod(S.det); if (!p) { r.innerHTML = ''; return; }
   const t = tramos(p), qty = qtyDe(p.id), qe = qtyEsc(p), vi = selVar(p), vars = p.variantes || [], matriz = vars.length > 1 && !p.agotado;
-  // v2.39: el precio por unidad manda; la tabla x1 · x3 · x6 · x12 queda en la barra, el carrito y "Cómo comprar"
-  const precios = t && S.tienda.escalas_activas && !t.unico ? `<div class="pdet-precio"><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}${desdeMay(p, t, qe)}${escNota(p)}</div>` : `<div class="retail-price" style="margin:8px 0">${fmt(t ? t[1] : p.precio_1)}</div>${porUnidad(p)}${t && t.unico ? '<div class="flat-note">precio mayorista único: el mismo para cualquier cantidad</div>' : ''}`;
+  // v2.39: el precio por unidad manda; la tabla por cantidad queda en la barra, el carrito y "Cómo comprar"
+  const pm = t && precioMay(p, t, qe, S.tienda.modalidad === 'mayorista');
+  const precios = pm ? `<div class="pdet-precio">${pm}${porUnidad(p)}${escNota(p)}</div>` : t && S.tienda.escalas_activas && !t.unico ? `<div class="pdet-precio"><span class="retail-price">${fmt(t[1])}</span>${porUnidad(p)}${escNota(p)}</div>` : `<div class="retail-price" style="margin:8px 0">${fmt(t ? t[1] : p.precio_1)}</div>${porUnidad(p)}${t && t.unico ? '<div class="flat-note">precio mayorista único: el mismo para cualquier cantidad</div>' : ''}`;
   const entra = !r.querySelector('.modal');   // v2.41: la animación de entrada solo al abrir (no cada vez que cambia la cantidad)
   r.innerHTML = `<div class="modal-bg${entra ? ' entra' : ''}" data-act="st-det-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(p.nombre)}">
     <div class="pdet-img${p.imagen_url ? ' con-img' : ' noimg'}"${p.imagen_url ? ` style="${cssImg(p.imagen_url)}"` : ''}>${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="${esc(p.nombre)}">` : conPlaca(p) ? placaHtml(p) : esc(p.emoji)}</div>
@@ -1279,7 +1319,7 @@ on('st-pedir', async (d, f) => {
 on('st-copiar', () => copiar(S.ultimo.tk));
 
 // v2.29 · PDF: en la lista por menor se descarga con los precios oficiales; en la mayorista además el revendedor
-// arma su propia lista (precio base x1/x3/x6/x12 + su % de ganancia, redondeado a $100, con su nombre y WhatsApp)
+// arma su propia lista (su precio de compra según cuántas lleva + su % de ganancia, redondeado a $100, con su nombre y WhatsApp)
 function gruposPdf(precioDe, conSku) {
   const g = new Map();
   S.prods.filter(p => !p.agotado).forEach(p => { const tr = tramos(p); const l = g.get(p.categoria) || []; l.push({ sku: conSku ? p.sku : '', nombre: p.nombre, variantes: p.variantes, stock: '—', precio: precioDe(p, tr) }); g.set(p.categoria, l); });
@@ -1289,10 +1329,12 @@ const NOTA_PDF_ARS = 'Precios en pesos argentinos, sujetos a cambio sin previo a
 const notaPdf = () => enUsd() ? `Precios en dólares estadounidenses (US$ 1 = ${fmtArs(usdCfg().cot)}, cotización de la tienda), sujetos a cambio sin previo aviso.` : NOTA_PDF_ARS;
 function pdfOficial() { const t = S.tienda; imprimir(htmlCatalogo({ nombre: t.nombre, logo: t.logo_url, color: t.color, eslogan: t.eslogan, titulo: vista() === 'may' ? 'Lista mayorista' : 'Lista de precios', grupos: gruposPdf((p, tr) => tr ? tr[1] : +p.precio_1, true), conStock: false, nota: notaPdf() })); }
 const redondeo = (u, pct) => Math.ceil(u * (1 + pct / 100) / 100) * 100;
-const baseDe = (p, tr, b) => { if (!tr) return +p.precio_1; return tr[b] != null ? tr[b] : tr[1]; };
+const baseDe = (p, tr, b) => { if (!tr) return +p.precio_1; return nivelEn(tr, b).p; };   // v2.43: el precio llevando b unidades (con la escala de cada producto)
+// las cantidades para elegir: las del producto más común de la tienda (x1 · x3 · x6 · x12 o las que eligió)
+const basesRev = () => { const c = new Map(); S.prods.forEach(p => { const t = tramos(p); if (hayEsc(t)) { const k = t.L.map(n => n.q).join(','); c.set(k, (c.get(k) || 0) + 1); } }); const m = [...c.entries()].sort((a, b) => b[1] - a[1])[0]; return m ? m[0].split(',').map(Number) : [1]; };
 // catálogo PDF con los precios del revendedor: desde el plan Pro (en Gratis queda la lista de precios de la tienda)
 const revOk = () => vista() === 'may' && !S.tienda.plan_gratis;
-function revCfg() { const c = store.get('rev:' + S.slug, null) || {}; return { base: [1, 3, 6, 12].includes(+c.base) ? +c.base : (S.tienda.escalas_activas ? 12 : 1), pct: Number.isFinite(+c.pct) && c.pct !== '' ? Math.max(0, Math.min(500, +c.pct)) : 50, nombre: String(c.nombre || '').slice(0, 60), wsp: String(c.wsp || '').slice(0, 30) }; }
+function revCfg() { const c = store.get('rev:' + S.slug, null) || {}, B = basesRev(); return { base: B.includes(+c.base) ? +c.base : (S.tienda.escalas_activas ? B[B.length - 1] : 1), pct: Number.isFinite(+c.pct) && c.pct !== '' ? Math.max(0, Math.min(500, +c.pct)) : 50, nombre: String(c.nombre || '').slice(0, 60), wsp: String(c.wsp || '').slice(0, 30) }; }
 function pintarRev() {
   let r = $('#rev-root'); if (!r) { r = document.createElement('div'); r.id = 'rev-root'; document.body.appendChild(r); }
   if (!S.rev) { r.innerHTML = ''; return; }
@@ -1303,7 +1345,7 @@ function pintarRev() {
     <button type="button" class="btn btn-s" style="width:100%" data-act="rev-oficial">Descargar con los precios de ${esc(S.tienda.nombre)}</button>
     <div class="rev-sep"><span>o</span></div>
     <div class="rev-box"><b>💼 Soy revendedor</b><p class="muted">Armá tu propia lista para tus clientes: con tu ganancia sumada, tu nombre y tu WhatsApp. No aparece el nombre de ${esc(S.tienda.nombre)}.</p>
-    ${bases ? `<div class="flabel">Tu precio de compra</div><div class="rev-ch" role="group" aria-label="Tu precio de compra">${[1, 3, 6, 12].map(n => `<button type="button" class="chipf${c.base === n ? ' on' : ''}" data-act="rev-base" data-n="${n}" aria-pressed="${c.base === n}">x${n}${n === 12 ? '+' : ''}</button>`).join('')}</div>` : ''}
+    ${bases ? `<div class="flabel">Tu precio de compra</div><div class="rev-ch" role="group" aria-label="Tu precio de compra">${basesRev().map((n, i, B) => `<button type="button" class="chipf${c.base === n ? ' on' : ''}" data-act="rev-base" data-n="${n}" aria-pressed="${c.base === n}">x${n}${i === B.length - 1 ? '+' : ''}</button>`).join('')}</div>` : ''}
     <label class="flabel" for="rev-pct">Tu ganancia (%)</label><div class="rev-ch"><input id="rev-pct" class="fi rev-pct" type="number" inputmode="numeric" min="0" max="500" step="1" value="${c.pct}" data-change="rev-pct">${[30, 50, 80].map(n => `<button type="button" class="chipf${c.pct === n ? ' on' : ''}" data-act="rev-p" data-n="${n}">+${n}%</button>`).join('')}</div>
     <label class="flabel" for="rev-nom">Tu nombre o el de tu negocio</label><input id="rev-nom" class="fi" maxlength="60" value="${esc(c.nombre)}" placeholder="Ej: Cosmética Sofi" data-change="rev-nom">
     <label class="flabel" for="rev-wsp">Tu WhatsApp (opcional)</label><input id="rev-wsp" class="fi" inputmode="tel" maxlength="30" value="${esc(c.wsp)}" placeholder="Ej: 11 2345 6789" data-change="rev-wsp">

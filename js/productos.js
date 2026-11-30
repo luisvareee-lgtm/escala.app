@@ -145,7 +145,7 @@ export function modalMasivo(m) {
     marca: `<div class="fg"><label class="flabel" for="mz-marca">Marca (vacío = sin marca)</label><input class="fi" id="mz-marca" name="marca" maxlength="60" list="mz-marcas"><datalist id="mz-marcas">${marcas.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>`,
     activo: radio('vis', [['1', 'Sí, que se vean'], ['0', 'No, ocultarlos']], '1'),
     a_pedido: radio('enc', [['1', 'Sí, por encargo'], ['0', 'No, los tengo en stock']], '1'),
-    precio_unico: radio('pu', [['1', 'Sí, precio único (sin x3 · x6 · x12)'], ['0', 'No, con precios por cantidad']], '1')
+    precio_unico: radio('pu', [['1', 'Sí, precio único (sin descuento por cantidad)'], ['0', 'No, con precios por cantidad']], '1')
   };
   const abiertas = new Set(m.s ? [m.s] : []);
   return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal mz" role="dialog" aria-modal="true" aria-labelledby="mz-t"><div class="view-title" id="mz-t">Editar ${n} ${n === 1 ? 'producto' : 'productos'}</div><div id="mz-m"></div>

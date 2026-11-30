@@ -2,7 +2,7 @@
 // Más: valor del stock, productos más rentables, sin rotación, por agotarse y ventas por zona.
 import { api } from './api.js';
 import { $, esc, fmt, on, toast, confirmar } from './util.js';
-import { P, precioArs, can, bloqueo } from './state.js';
+import { P, precioArs, can, bloqueo, escalaDe, precioNivel } from './state.js';
 import { barras } from './charts.js';
 import { saldo, cobradoDe } from './monto.js';
 
@@ -68,10 +68,9 @@ function stock() {
   const t = P.t, cot = Number(t.cotizacion_usd), con = P.prods.filter(p => p.activo && p.stock != null && p.stock > 0);
   let c = 0, min = 0, may = 0, u = 0;
   for (const p of con) {
-    const ovr = p.margen_override, m1 = ovr == null ? Number(t.margen_1) : Number(ovr), sh = ovr == null ? 0 : Number(ovr) - Number(t.margen_1);
     c += Number(p.costo_usd) * cot * p.stock; u += p.stock;
-    min += precioArs(p.costo_usd, cot, m1) * p.stock;
-    may += precioArs(p.costo_usd, cot, Math.max(0, (p.precio_unico ? Number(t.margen_1) : Number(t.margen_12)) + sh)) * p.stock;
+    min += precioNivel(t, p, 1, false, can('escalas')) * p.stock;   // v2.43: respeta el precio de venta fijo
+    { const e = escalaDe(t, p.escala || null, p.categoria); may += precioNivel(t, p, p.precio_unico ? 1 : e.niveles[e.niveles.length - 1].q, true, can('escalas')) * p.stock; }   // v2.43: al mejor precio de su escala
   }
   const hace60 = Date.now() - 60 * 864e5, vendidos = new Set();
   const recientes = new Set(P.pedidos.filter(o => o.estado !== 'cancelado' && new Date(o.created_at) >= hace60).map(o => o.id));

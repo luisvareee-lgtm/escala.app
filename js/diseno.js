@@ -3,7 +3,7 @@
 // con vista previa celular / computadora.
 import { api } from './api.js';
 import { $, esc, fmt, on, toast } from './util.js';
-import { P, can, aviso, bloqueo } from './state.js';
+import { P, can, aviso, bloqueo, cantidades, escalasPropias } from './state.js';
 import { redimensionar } from './img.js';
 import { pasosAuto, faqSugeridas, banners as bannersDe, anuncios as anunciosDe, vitrinasCfg, fotoCategoria, fotosRubro, TEMAS_RB, lookDe } from './bloques.js';
 import { asisSwitch } from './asistente.js';
@@ -50,23 +50,27 @@ const tiendaVista = () => Object.assign({}, P.t, { envios: lista() }, hayPagos()
 // ---- v2.34 · vender en dólares o USDT (plan Pro): borrador, vista previa y guardado junto con envíos y pagos ----
 const RED_USDT = [['TRC20', 'TRC20 · Tron'], ['BEP20', 'BEP20 · BNB Chain'], ['ERC20', 'ERC20 · Ethereum'], ['Polygon', 'Polygon'], ['Solana', 'Solana'], ['TON', 'TON']];
 const WALLET_RX = /^[A-Za-z0-9_-]{20,120}$/;
-const usdB = () => (E.usd = E.usd || { modo: P.t.tienda_usd || 'no', cot: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, cuenta: P.t.usd_cuenta || '', red: P.t.usdt_red || 'TRC20', wallet: P.t.usdt_wallet || '', ef: !!P.t.usd_efectivo });
+const usdB = () => (E.usd = E.usd || { modo: P.t.tienda_usd || 'no', desde: P.t.usd_desde ?? null, cot: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, cuenta: P.t.usd_cuenta || '', red: P.t.usdt_red || 'TRC20', wallet: P.t.usdt_wallet || '', ef: !!P.t.usd_efectivo });
 function usdCampos() {
   const u = usdB(), w = String(u.wallet || '').trim();
-  return { tienda_usd: u.modo, usd_cotizacion: u.cot > 0 ? Math.round(u.cot * 100) / 100 : null, usd_cuenta: String(u.cuenta || '').trim() || null, usdt_red: w ? u.red : null, usdt_wallet: w || null, usd_efectivo: !!u.ef };
+  const o = { tienda_usd: u.modo, usd_cotizacion: u.cot > 0 ? Math.round(u.cot * 100) / 100 : null, usd_cuenta: String(u.cuenta || '').trim() || null, usdt_red: w ? u.red : null, usdt_wallet: w || null, usd_efectivo: !!u.ef };
+  if ('usd_desde' in P.t) { const q = cantidades(P.t); o.usd_desde = u.modo === 'niveles' ? (q.includes(+u.desde) ? +u.desde : q[2]) : (P.t.usd_desde ?? null); }   // v2.43
+  return o;
 }
 const usdVista = () => !('tienda_usd' in P.t) ? {} : can('usd') ? usdCampos() : { tienda_usd: 'no' };
-const usdSucio = () => E.usd != null && 'tienda_usd' in P.t && can('usd') && JSON.stringify(usdCampos()) !== JSON.stringify({ tienda_usd: P.t.tienda_usd || 'no', usd_cotizacion: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, usd_cuenta: P.t.usd_cuenta || null, usdt_red: P.t.usdt_wallet ? P.t.usdt_red : null, usdt_wallet: P.t.usdt_wallet || null, usd_efectivo: !!P.t.usd_efectivo });
+const usdSucio = () => E.usd != null && 'tienda_usd' in P.t && can('usd') && JSON.stringify(usdCampos()) !== JSON.stringify({ tienda_usd: P.t.tienda_usd || 'no', usd_cotizacion: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, usd_cuenta: P.t.usd_cuenta || null, usdt_red: P.t.usdt_wallet ? P.t.usdt_red : null, usdt_wallet: P.t.usdt_wallet || null, usd_efectivo: !!P.t.usd_efectivo, ...('usd_desde' in P.t ? { usd_desde: P.t.usd_desde ?? null } : {}) });
 function usdHtml() {
   if (!('tienda_usd' in P.t)) return '';
   const tit = '<h3 style="margin-top:12px" id="usd">💵 Vender en dólares o USDT</h3>';
   if (!can('usd')) return tit + bloqueo('💵 Vender en dólares o USDT', 'Mostrá tus precios en dólares con tu cotización y cobrá por transferencia a una cuenta en dólares, en USDT o en efectivo.', 'usd');
   const u = usdB(), cot = u.cot > 0 ? u.cot : Number(P.t.cotizacion_usd) || 0, c = usdCampos();
   const medios = (c.usd_cuenta ? 1 : 0) + (c.usdt_wallet ? 1 : 0) + (c.usd_efectivo ? 1 : 0);
-  const ej = 24900, MODOS = [['no', 'Solo pesos'], ['boton', 'Pesos y dólares'], ['solo', 'Solo dólares']];
+  const ej = 24900, conNiv = 'usd_desde' in P.t && P.t.modalidad !== 'minorista' && can('escalas'), MODOS = [['no', 'Solo pesos'], ['boton', 'Pesos y dólares'], ['solo', 'Solo dólares'], ...(conNiv || u.modo === 'niveles' ? [['niveles', 'Dólares por mayor']] : [])];
+  const q = cantidades(P.t), desde = q.includes(+u.desde) ? +u.desde : q[2];
   return tit + `<p class="hint" style="margin-bottom:8px">En el panel todo sigue en pesos. La tienda muestra cada precio dividido por la cotización del dólar. Mercado Pago cobra solo en pesos, así que en dólares se paga por transferencia a una cuenta en dólares, en USDT o en efectivo.</p>
   <div class="seg" role="group" aria-label="Moneda de la tienda">${MODOS.map(([k, n]) => `<button type="button" class="${u.modo === k ? 'on' : ''}" data-act="us-modo" data-k="${k}" aria-pressed="${u.modo === k}">${n}</button>`).join('')}</div>
-  <p class="hint" style="margin:6px 0 10px">${u.modo === 'boton' ? 'Tu cliente ve los precios en pesos y con un botón ($ / US$) los pasa a dólares.' : u.modo === 'solo' ? 'Tu cliente ve y paga todo en dólares.' : 'La tienda vende en pesos, como siempre.'}</p>
+  <p class="hint" style="margin:6px 0 10px">${u.modo === 'boton' ? 'Tu cliente ve los precios en pesos y con un botón ($ / US$) los pasa a dólares.' : u.modo === 'solo' ? 'Tu cliente ve y paga todo en dólares.' : u.modo === 'niveles' ? 'Hasta la cantidad que elijas, en pesos. Si el pedido llega a esa cantidad, todo el pedido va en dólares.' : 'La tienda vende en pesos, como siempre.'}</p>
+  ${u.modo === 'niveles' ? `<div class="fg"><label class="flabel" for="us-desde">En dólares desde</label><select class="fi" id="us-desde" data-change="us-set" data-k="desde">${q.map(n => `<option value="${n}" ${desde === n ? 'selected' : ''}>x${n}${n === q[2] ? ' o más' : ''}</option>`).join('')}</select>${escalasPropias(P.t).length ? '<p class="hint">Tus otras escalas eligen el suyo en Ajustes.</p>' : ''}</div>` : ''}
   ${u.modo === 'no' ? '' : `<p class="hint us-cot-h">Se usa la cotización del dólar de Ajustes (${fmt(P.t.cotizacion_usd)})${u.cot > 0 ? `, salvo la tuya de abajo (${fmt(u.cot)})` : ''}. ${cot > 0 ? `Ejemplo: un producto de ${fmt(ej)} se ve a <b>US$ ${(ej / cot).toFixed(2).replace('.', ',')}</b>.` : ''}</p>
   <details class="aj-avz us-cot-av"${u.cot > 0 ? ' open' : ''}><summary>Otra cotización para el público (opcional)</summary><div class="fg"><label class="flabel" for="us-cot">Cuántos pesos vale US$ 1 para tus clientes</label><input class="fi" id="us-cot" type="number" min="1" step="0.01" inputmode="decimal" value="${u.cot > 0 ? u.cot : ''}" placeholder="${Number(P.t.cotizacion_usd) || ''}" data-input="us-set" data-k="cot">
     <p class="hint">Solo si a tus clientes les cobrás a otro valor (MEP, blue o cripto). Vacía, se usa la de Ajustes. Cada pedido guarda la que tenía.</p></div></details>
@@ -77,8 +81,8 @@ function usdHtml() {
   <label class="chk" style="margin-top:6px"><input type="checkbox" data-change="us-ef" ${u.ef ? 'checked' : ''}><span><b>💵 Dólares en efectivo</b><br><small class="muted">Lo coordinan por WhatsApp.</small></span></label>
   ${medios ? '' : '<div class="err-box" style="margin-top:8px">Cargá al menos una forma de cobrar en dólares. Mientras tanto, la tienda sigue en pesos.</div>'}`}`;
 }
-on('us-modo', d => { usdB().modo = ['no', 'boton', 'solo'].includes(d.k) ? d.k : 'no'; P.repintar(); previaSync(); });
-on('us-set', (d, el) => { const u = usdB(); if (d.k === 'cot') u.cot = Number(String(el.value).replace(',', '.')) || null; else u[d.k] = el.value; if (d.k === 'red') P.repintar(); previaSync(); });
+on('us-modo', d => { usdB().modo = ['no', 'boton', 'solo', 'niveles'].includes(d.k) ? d.k : 'no'; P.repintar(); previaSync(); });
+on('us-set', (d, el) => { const u = usdB(); if (d.k === 'cot') u.cot = Number(String(el.value).replace(',', '.')) || null; else if (d.k === 'desde') u.desde = Number(el.value) || null; else u[d.k] = el.value; if (d.k === 'red') P.repintar(); previaSync(); });
 on('us-ef', (d, el) => { usdB().ef = el.checked; P.repintar(); previaSync(); });
 
 // v2.26: la pestaña Tienda muestra una sección a la vez (tienda_tab.js); la vista previa es la tienda real (vista_previa.js)
@@ -224,7 +228,7 @@ function estiloEditor(d) {
     ${sw('modo', '☀️/🌙 Botón claro u oscuro', 'para que cada cliente elija cómo ver la tienda (se recuerda en su celular).')}
     ${sw('barra', '🏆 Barra del pedido con niveles', '1u · 3u · 6u · 12u+. Al desbloquear un nivel el celular vibra y la barra lo festeja. Se puede minimizar y muestra la compra mínima.')}
     ${sw('compacto', '📱 Encabezado compacto', 'más lugar para los productos: el buscador queda arriba y se esconde al bajar, “Cómo comprar” y la lista PDF pasan a botones chicos, y suma “Ordenar por precio”.')}
-    ${sw('limpia', '🏷️ Tarjeta de precio limpia', 'en lugar de los 4 precios muestra grande el precio x12 y chico el de 1 unidad. El flyer pasa a un botón 📲 sobre la foto.')}</fieldset>`;
+    ${sw('limpia', '🏷️ Tarjeta de precio limpia', 'en lugar de los precios por cantidad muestra grande el mejor y chico el de 1 unidad. El flyer pasa a un botón 📲 sobre la foto.')}</fieldset>`;
 }
 
 const lst = (arr, max, fila, add, l) => `${arr.map(fila).join('')}${arr.length < max ? `<button class="btn btn-s btn-sm" data-act="dz-add" data-l="${l}">${add}</button>` : ''}`;

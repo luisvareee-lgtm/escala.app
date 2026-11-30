@@ -442,7 +442,7 @@ export const ESTILOS_PRO = {
         etiqueta(ctx, K, 120, 120, P, { px: 32 }); K.sticker(ctx, it.pct, W - 170, 190, 78);
         K.parrafo(ctx, it.nombre, 90, 1150, { px: 60, peso: 800, color: P.fg, max: W - 180, n: 2, fam: S.fam });
         precio(ctx, K, it, 90, 1390, P, 124, 'left');
-        const e = it.escalas; if (K.F.precios === 'escalas' && e && e[12] < e[1]) K.txt(ctx, [1, 3, 6, 12].map(q => 'x' + q + ' ' + K.fmt(e[q])).join('  ·  '), 90, 1490, { px: 36, peso: 700, color: P.sub, max: W - 180, fam: S.fam });
+        const e = it.escalas; if (K.F.precios === 'escalas' && K.hayEsc(e)) K.txt(ctx, K.escMuestra(e).map(q => 'x' + q + ' ' + K.fmt(e[q])).join('  ·  '), 90, 1490, { px: 36, peso: 700, color: P.sub, max: W - 180, fam: S.fam });
       }
       K.pie(ctx, { fg: P.fg, sub: P.sub, tileB: '#e5e7eb' }, S.logo, H - 240);
     },

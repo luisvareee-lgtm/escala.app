@@ -2,13 +2,13 @@
 import { api, modoEquipo } from './api.js';
 import { usuariosHtml, resetUsuarios, catalogoEquipo, deRol, rolNombre, sinAccesoHtml, ROLES } from './usuarios.js';
 import { $, esc, fmt, on, toast, copiar, normWsp, waLink, store, confirmar } from './util.js';
-import { P, can, aviso, bloqueo, usarFlyer, flyersUsados, FLYERS_GRATIS, planEf, PLAN_NOMBRE, precioArs, limiteProductos, idsEnCupo, pausarFueraDeCupo, limiteDe } from './state.js';
+import { P, can, aviso, bloqueo, usarFlyer, flyersUsados, FLYERS_GRATIS, planEf, PLAN_NOMBRE, precioArs, limiteProductos, idsEnCupo, pausarFueraDeCupo, limiteDe, escalaDe, precioNivel, escalasPropias, cantidades } from './state.js';
 import { vistaResumen, refrescarStats } from './dash.js';
 import { vistaImportar, resetImp } from './imp_ui.js';
 import { vistaCatalogo } from './catalogo.js';
 import { vistaPrecios } from './precios.js';
 import { vistaEquipo } from './equipo.js';
-import { vistaAjustes, resetAj, NIV_DEF, modoDe } from './ajustes.js';
+import { vistaAjustes, resetAj, NIV_DEF, modoDe, escalasForm, resetEscalas } from './ajustes.js';
 import { redimensionar } from './img.js';
 import { fichaDesdeEnlace, promptFoto, limpiarNombre } from './webprov.js';
 import { vistaPedidos, modalPedido, resetPed } from './pedidos.js';
@@ -72,12 +72,14 @@ export async function mostrarPanel(app) {
   const qs = new URLSearchParams(location.hash.split('?')[1] || ''), qt = qs.get('tab'), qp = qs.get('pedido');
   Object.assign(P, { tab: todasTabs().some(t => t[0] === qt) ? qt : P.miembro ? todasTabs()[0][0] : 'resumen', modal: null }); Object.assign(Q, { q: '', lim: 60, filtro: 'todos', pq: '' }); resetProd(); resetAj(); resetImp(); resetPed(); resetRes(); resetCaja(); resetPresu(); P.presus = []; resetDis(); resetInt(); irIA(qs.get('ia')); resetAvisos(); P.gastos = [];
   P.repintar = pintar; P.recargarPedidos = recargarPedidos; P.flyerDe = flyerDe; P.irSeccion = irSeccion; Q.fly = null; resetTT();
-  setAyudas({ precioDe: p => { const pr = preciosDe(p.costo_usd, p.margen_override); return precioFinal(p, P.t.modalidad === 'mayorista' ? pr[1] : pr.min); }, flyerDe, fila: filaProd, abrirCombo });
-  // v2.30: precios de lista de un producto (presupuestos): al público y x1 · x3 · x6 · x12, con combo y oferta
-  P.preciosProd = p => { const pr = preciosDe(p.costo_usd, p.margen_override), o = {}; Object.keys(pr).forEach(k => { o[k] = precioFinal(p, pr[k]); }); return o; };
-  usarPrecioPromo(p => { const pr = preciosDe(p.costo_usd, p.margen_override); return precioFinal(p, pr.min); });   // promos: precio al público
+  setAyudas({ precioDe: p => { const pr = preciosDe(p.costo_usd, p.margen_override, p); return precioFinal(p, P.t.modalidad === 'mayorista' ? pr[1] : pr.min); }, flyerDe, fila: filaProd, abrirCombo });
+  // v2.30: precios de lista de un producto (presupuestos): al público y por cantidad (L = niveles de su escala), con combo y oferta
+  P.preciosProd = p => finales(p, preciosDe(p.costo_usd, p.margen_override, p));
+  usarPrecioPromo(p => { const pr = preciosDe(p.costo_usd, p.margen_override, p); return precioFinal(p, pr.min); });   // promos: precio al público
   // v2.35 · Ventas y Depósito no tienen costos: usan los precios de venta que manda la base
-  if (P.miembro && P.miembro.rol !== 'admin') P.preciosProd = p => { const a = +p.precio_1 || 0; return { 1: a, 3: +(p.precio_3 ?? a), 6: +(p.precio_6 ?? a), 12: +(p.precio_12 ?? a), min: a }; };
+  if (P.miembro && P.miembro.rol !== 'admin') P.preciosProd = p => { const a = +p.precio_1 || 0, o = { 1: a, 3: +(p.precio_3 ?? a), 6: +(p.precio_6 ?? a), 12: +(p.precio_12 ?? a), min: a };
+    o.L = Array.isArray(p.niveles) && p.niveles.length ? p.niveles.map(n => ({ q: +n.q, p: +n.p, n: n.n || null })) : [1, 3, 6, 12].filter((q, i, A) => i === 0 || o[q] < o[A[i - 1]]).map(q => ({ q, p: o[q] }));
+    o.L.forEach(n => { o[n.q] = n.p; }); o.top = o.L[o.L.length - 1]; return o; };
   await cargar();
   if (P.tab === 'caja' || P.tab === 'resultado') await cargarGastos(); if (P.tab === 'presupuestos') await cargarPresupuestos();
   if (qp) { const o = P.pedidos.find(x => x.id === qp); if (o) { P.tab = 'pedidos'; P.modal = { tipo: 'ped', o, items: P.items.filter(i => i.order_id === o.id) }; } }
@@ -172,13 +174,26 @@ function productos() {
 }
 const usd = n => 'USD ' + (Math.round(Number(n) * 100) / 100).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 // Precios que ve el comprador (mismo cálculo que el servidor; el pedido siempre lo recalcula la base).
-function preciosDe(costo, ovr) {
-  const t = P.t, c = Number(costo) || 0, sh = ovr == null || ovr === '' ? 0 : Number(ovr) - Number(t.margen_1);
-  const m1 = ovr == null || ovr === '' ? Number(t.margen_1) : Number(ovr);
-  const o = { min: precioArs(c, t.cotizacion_usd, m1), 1: precioArs(c, t.cotizacion_usd, Math.max(0, Number(t.margen_1) + sh)), 3: precioArs(c, t.cotizacion_usd, Math.max(0, Number(t.margen_3) + sh)), 6: precioArs(c, t.cotizacion_usd, Math.max(0, Number(t.margen_6) + sh)), 12: precioArs(c, t.cotizacion_usd, Math.max(0, Number(t.margen_12) + sh)) };
-  if (!can('escalas')) o[3] = o[6] = o[12] = o[1];   // v2.33: en Gratis, un solo precio para cualquier cantidad (igual que la base)
+// v2.43: cada producto con su escala (la de su categoría, una elegida o la general) y su precio de venta fijo, si tiene.
+// Devuelve { min (al público), 1, 3, 6, 12 (llevando esa cantidad), L: [{q, p, n}] (los niveles de su escala), top, esc }.
+// En Gratis o con precio único, un solo nivel (igual que la base).
+function preciosDe(costo, ovr, x = {}) {
+  const t = P.t, ce = can('escalas'), p = { ...x, costo_usd: Number(costo) || 0, margen_override: ovr == null || ovr === '' ? null : Number(ovr) };
+  const en = (q, may) => precioNivel(t, p, q, may, ce), esc = escalaDe(t, p.escala || null, p.categoria);
+  const o = { min: en(1, false), 1: en(1, true), 3: en(3, true), 6: en(6, true), 12: en(12, true), esc };
+  o.L = ce && !p.precio_unico ? esc.niveles.map(n => ({ q: +n.q, p: en(+n.q, true), n: n.n || null })) : [{ q: 1, p: o[1], n: null }];
+  o.L.forEach(n => { o[n.q] = n.p; }); o.top = o.L[o.L.length - 1];
   return o;
 }
+// lo mismo con el combo y la oferta aplicados
+function finales(p, pr) {
+  const o = {}; Object.keys(pr).forEach(k => { if (/^\d+$|^min$/.test(k)) o[k] = precioFinal(p, pr[k]); });
+  o.L = pr.L.map(n => ({ ...n, p: precioFinal(p, n.p) })); o.top = o.L[o.L.length - 1]; o.esc = pr.esc; return o;
+}
+// el nivel en dólares (tienda en modo "en dólares desde…")
+const usdDesde = esc => P.t.tienda_usd === 'niveles' && esc && esc.usd_desde != null ? +esc.usd_desde : null;
+const cotPublico = () => Number(P.t.usd_cotizacion) > 0 ? Number(P.t.usd_cotizacion) : Number(P.t.cotizacion_usd) || 0;
+const enUsd = n => { const c = cotPublico(); return c > 0 ? 'US$ ' + (Math.round(n / c * 100) / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; };
 // mismo cálculo que la base: primero el descuento del combo y después la oferta vigente (redondeado a $10)
 const conDesc = (x, pct) => !(Number(pct) > 0) || x == null ? x : Math.ceil(x * (1 - Math.min(90, Number(pct)) / 100) / 10) * 10;
 const ofertaVig = p => Number(p.oferta_pct) > 0 && (!p.oferta_desde || new Date(p.oferta_desde) <= new Date()) && (!p.oferta_hasta || new Date(p.oferta_hasta) > new Date()) ? Number(p.oferta_pct) : 0;
@@ -188,23 +203,22 @@ const diaLocal = iso => { if (!iso) return ''; const d = new Date(iso); return i
 const finDia = v => v ? new Date(v + 'T23:59:59').toISOString() : null, inicioDia = v => v ? new Date(v + 'T00:00:00').toISOString() : null;
 const UNIDADES_P = [['unidad', 'Unidad'], ['par', 'Par'], ['docena', 'Docena'], ['pack', 'Pack'], ['bulto', 'Bulto'], ['caja', 'Caja'], ['display', 'Display'], ['kg', 'Kilo (kg)'], ['gramos', 'Gramos'], ['litro', 'Litro'], ['metro', 'Metro'], ['m2', 'Metro cuadrado (m²)'], ['rollo', 'Rollo'], ['placa', 'Placa / Hoja'], ['bolsa', 'Bolsa'], ['bidon', 'Bidón / Balde'], ['set', 'Juego / Set']];
 function filaProd(p, extra) {
-  const pr0 = preciosDe(p.costo_usd, p.margen_override), may = P.t.modalidad !== 'minorista', pr = {};
-  Object.keys(pr0).forEach(k => { pr[k] = precioFinal(p, pr0[k]); });
+  const pr = finales(p, preciosDe(p.costo_usd, p.margen_override, p)), may = P.t.modalidad !== 'minorista';
   const of = Number(p.oferta_pct) > 0 ? (ofertaVig(p) ? `🏷️ -${Math.round(p.oferta_pct)}% hasta ${new Date(p.oferta_hasta).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })}` : p.oferta_desde && new Date(p.oferta_desde) > new Date() ? `🏷️ -${Math.round(p.oferta_pct)}% desde ${new Date(p.oferta_desde).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })}` : '') : '';
-  const det = [Array.isArray(p.combo) && p.combo.length ? `🧩 combo de ${p.combo.reduce((a, c) => a + (+c.cant || 0), 0)} u.` : '', of, promoChip(p), p.categoria, p.unidad && p.unidad !== 'unidad' ? 'por ' + p.unidad + (p.contenido ? ' x' + p.contenido : '') : '', p.precio_unico ? 'precio único' : '', P.t.modo_stock === 'mixto' && p.a_pedido ? 'por encargo' : '', usd(p.costo_usd), p.margen_override != null ? 'margen propio ' + Math.round(p.margen_override * 100) + '%' : '', p.stock_talles ? resumenTalles(p) : p.stock != null ? (p.stock > 0 ? 'stock ' + p.stock : 'sin stock') : '', p.activo ? '' : 'oculto'].filter(Boolean).join(' · ');
+  const det = [Array.isArray(p.combo) && p.combo.length ? `🧩 combo de ${p.combo.reduce((a, c) => a + (+c.cant || 0), 0)} u.` : '', of, promoChip(p), p.categoria, p.unidad && p.unidad !== 'unidad' ? 'por ' + p.unidad + (p.contenido ? ' x' + p.contenido : '') : '', p.precio_unico ? 'precio único' : '', Number(p.precio_fijo) > 0 ? 'precio fijo' : '', p.escala && p.escala !== 'def' && pr.esc.id ? 'escala ' + pr.esc.nombre : '', P.t.modo_stock === 'mixto' && p.a_pedido ? 'por encargo' : '', usd(p.costo_usd), p.margen_override != null ? 'margen propio ' + Math.round(p.margen_override * 100) + '%' : '', p.stock_talles ? resumenTalles(p) : p.stock != null ? (p.stock > 0 ? 'stock ' + p.stock : 'sin stock') : '', p.activo ? '' : 'oculto'].filter(Boolean).join(' · ');
   const sel = Q.fly && Q.fly.includes(p.id), fuera = CUPO && p.activo && !CUPO.has(p.id);
   return `<div class="prow${p.activo ? '' : ' off'}${fuera ? ' fuera' : ''}${sel ? ' sel' : ''}" data-act="${Q.fly ? 'pf-sel' : 'p-editar'}" data-id="${p.id}" role="button" tabindex="0" aria-label="${Q.fly ? 'Elegir' : 'Editar'} ${esc(p.nombre)}"${Q.fly ? ` aria-pressed="${!!sel}"` : ''}>
     ${Q.fly ? `<span class="pf-chk" aria-hidden="true">${sel ? '✓' : ''}</span>` : ''}<span class="th">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : esc(p.emoji)}</span>
     <span style="min-width:0"><div class="nm">${esc(p.nombre)}</div><div class="ds">${fuera ? `<span class="tag warn">No se ve: plan Gratis (hasta ${limiteDe(P.t)})</span> ` : ''}${esc(det)}</div>${extra || ''}</span>
-    <span class="pr">${fmt(P.t.modalidad === 'mayorista' ? pr[1] : pr.min)}${may && can('escalas') ? `<small>x12: ${fmt(pr[12])}</small>` : ''}</span></div>`;
+    <span class="pr">${fmt(P.t.modalidad === 'mayorista' ? pr[1] : pr.min)}${may && pr.L.length > 1 ? `<small>x${pr.top.q}: ${fmt(pr.top.p)}</small>` : ''}</span></div>`;
 }
 /* ---------- flyers del comercio (con su marca) ---------- */
 // Los precios que se estampan dependen de cómo vende la tienda: mayorista/híbrida → escalas; minorista → un solo precio.
 function itemFlyer(p) {
-  const b = preciosDe(p.costo_usd, p.margen_override), m = P.t.modalidad, may = m !== 'minorista', pr = {}; Object.keys(b).forEach(k => { pr[k] = precioFinal(p, b[k]); });
+  const b = preciosDe(p.costo_usd, p.margen_override, p), m = P.t.modalidad, may = m !== 'minorista', pr = finales(p, b);
   const base = m === 'mayorista' ? b[1] : b.min, precio = m === 'mayorista' ? pr[1] : pr.min;
   return { nombre: p.nombre, categoria: p.categoria, img: p.imagen_url || '', emoji: p.emoji, precio, antes: precio < base ? base : 0, pct: Math.round(ofertaVig(p) || 0),
-    escalas: may && !p.precio_unico && can('escalas') ? { 1: pr[1], 3: pr[3], 6: pr[6], 12: pr[12] } : null, min: m === 'hibrido' ? pr.min : 0 };
+    escalas: may && pr.L.length > 1 ? Object.fromEntries(pr.L.filter((n, i, A) => i === 0 || n.p < A[i - 1].p).map(n => [n.q, n.p])) : null, min: m === 'hibrido' ? pr.min : 0 };   // v2.43: un nivel que no baja el precio (por el precio fijo) no se estampa
 }
 const encargoP = p => P.t.modo_stock === 'encargo' || (P.t.modo_stock === 'mixto' && !!p.a_pedido);
 function flyerDe(ids, badge) {
@@ -249,19 +263,21 @@ function modal() {
     return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true"><div class="view-title">${p.id ? 'Editar producto' : 'Nuevo producto'}</div><div id="mm"></div>
     <form data-submit="p-prod">
     <div class="fg"><label class="flabel">Nombre</label><input class="fi" name="nombre" value="${esc(p.nombre || '')}" maxlength="160" required></div>
-    <div class="row2"><div class="fg"><label class="flabel">Categoría</label><input class="fi" name="categoria" value="${esc(p.categoria || 'General')}" maxlength="60" required></div><div class="fg"><label class="flabel">Código / SKU</label><input class="fi" name="sku" value="${esc(p.sku || '')}" maxlength="60"></div></div>
+    <div class="row2"><div class="fg"><label class="flabel">Categoría</label><input class="fi" name="categoria" value="${esc(p.categoria || 'General')}" maxlength="60" required data-input="p-prev"></div><div class="fg"><label class="flabel">Código / SKU</label><input class="fi" name="sku" value="${esc(p.sku || '')}" maxlength="60"></div></div>
     <div class="row2"><div class="fg"><label class="flabel">Costo en USD</label><input class="fi" name="costo_usd" type="number" step="any" min="0" value="${p.costo_usd != null ? Number(p.costo_usd) : ''}" data-input="p-prev" required${(m.combo || []).length ? ' readonly title="En un combo, el costo es la suma de lo que trae"' : ''}></div><div class="fg"><label class="flabel">Marca</label><input class="fi" name="marca" value="${esc(p.marca || '')}" maxlength="60"></div></div>
     <div class="row2"><div class="fg"><label class="flabel">Se vende por</label><select class="fi" name="unidad" data-change="p-uni">${UNIDADES_P.map(([k, n]) => `<option value="${k}" ${(p.unidad || 'unidad') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fg" id="p-cont" ${['pack', 'bulto', 'caja', 'display'].includes(p.unidad) ? '' : 'hidden'}><label class="flabel">Unidades que trae</label><input class="fi" name="contenido" type="number" min="1" max="100000" value="${p.contenido || ''}" placeholder="Ej: 12"></div></div>
-    ${P.t.modalidad !== 'minorista' && can('escalas') ? `<div class="fg"><label class="flabel"><input type="checkbox" name="precio_unico" ${p.precio_unico ? 'checked' : ''}> Precio único (sin descuento por cantidad x3 · x6 · x12)</label></div>` : p.precio_unico ? '<input type="hidden" name="precio_unico" value="on">' : ''}
+    ${P.t.modalidad !== 'minorista' && can('escalas') ? `<div class="fg"><label class="flabel"><input type="checkbox" name="precio_unico" data-change="p-prev" ${p.precio_unico ? 'checked' : ''}> Precio único (sin descuento por cantidad)</label></div>` : p.precio_unico ? '<input type="hidden" name="precio_unico" value="on">' : ''}
+    ${escalaSel(p)}
     <div class="fg tl-box"><label class="flabel" for="p-vars">${esc(campoVar().campo)} (separados por coma)</label><input class="fi" id="p-vars" name="variantes" value="${esc(m.vars.join(', '))}" data-input="p-vars" placeholder="${esc(campoVar().ej)}"><div id="p-pre">${presetsHtml(m.vars)}</div><div id="p-tl">${tallesHtml(m)}</div></div>
     <div class="fg"><span class="flabel">Foto</span><div id="foto-box">${fotoHtml(foto)}</div></div>
     <div class="row2"><div class="fg"><label class="flabel">Emoji (si no hay foto)</label><input class="fi" name="emoji" value="${esc(p.emoji || '📦')}" maxlength="4"></div><div class="fg"><label class="flabel">Stock (vacío = sin control)${can('stock') ? '' : ' <small class="muted">· se descuenta solo desde el plan Pro</small>'}</label><input class="fi" name="stock" type="number" min="0" value="${p.stock != null ? p.stock : ''}"${(m.combo || []).length ? ' disabled title="El stock de un combo sale de lo que trae"' : porT ? ' disabled title="Se calcula solo: es la suma de los talles"' : ''}></div></div>
-    <div class="fg"><label class="flabel">Margen propio % para este producto (vacío = el general)</label><input class="fi" name="margen_propio" type="number" min="0" max="900" step="any" value="${p.margen_override != null ? Math.round(Number(p.margen_override) * 10000) / 100 : ''}" data-input="p-prev" placeholder="General: ${Math.round(Number(P.t.margen_1) * 100)}%"></div>
+    <div class="row2"><div class="fg"><label class="flabel">Margen propio % (vacío = el general)</label><input class="fi" name="margen_propio" type="number" min="0" max="900" step="any" value="${p.margen_override != null ? Math.round(Number(p.margen_override) * 10000) / 100 : ''}" data-input="p-prev" placeholder="General: ${Math.round(Number(P.t.margen_1) * 100)}%"></div>
+    ${'escalas' in P.t ? `<div class="fg"><label class="flabel" for="p-pf">Precio de venta fijo $ (opcional)</label><input class="fi" id="p-pf" name="precio_fijo" type="number" min="1" step="any" inputmode="decimal" value="${Number(p.precio_fijo) > 0 ? Number(p.precio_fijo) : ''}" data-input="p-prev" placeholder="Vacío = automático"></div>` : '<div></div>'}</div>
     ${(P.t.modo_stock || 'stock') !== 'stock' ? `<div class="fg">${P.t.modo_stock === 'mixto' ? `<label class="flabel"><input type="checkbox" name="a_pedido" ${p.a_pedido ? 'checked' : ''}> Por encargo (no lo tengo en stock: lo compro cuando me lo piden)</label>` : '<div class="hint">Tu tienda trabaja por encargo: este producto se vende aunque no tengas stock.</div>'}
       <label class="flabel" for="p-dem" style="margin-top:6px">Demora propia en días (vacío = ${Number(P.t.demora_encargo || 7)})</label><input class="fi" id="p-dem" name="demora_dias" type="number" min="1" max="120" value="${p.demora_dias || ''}"></div>` : ''}
     ${P.t.modalidad !== 'minorista' ? `<div class="fg"><label class="flabel" for="p-pvp">Precio sugerido de venta al público $ (opcional)</label><input class="fi" id="p-pvp" name="pvp_sugerido" type="number" min="0" step="any" value="${p.pvp_sugerido != null ? Number(p.pvp_sugerido) : ''}" placeholder="Vacío = lo calcula la app"><div class="hint">Es a cuánto puede venderlo tu cliente revendedor. Se usa en “Tu ganancia” (Tienda → 🚚 Envíos y pagos).</div></div>` : ''}
-    <div class="flabel">Así lo ve tu cliente</div><div class="pprev" id="pprev">${prevHtml(p.costo_usd, p.margen_override)}</div>
+    <div class="flabel">Así lo ve tu cliente</div><div class="pprev" id="pprev">${prevHtml(p.costo_usd, p.margen_override, p)}</div>
     <div class="fg"><label class="flabel">Descripción</label><textarea class="fi" name="descripcion" rows="2" maxlength="2000">${esc(p.descripcion || '')}</textarea>${fichaBtn()}<div id="p-ficha" aria-live="polite"></div></div>
     ${hayV216() ? `<details class="pm-sec"${Number(p.oferta_pct) > 0 ? ' open' : ''}><summary>🏷️ Oferta con fechas</summary>
       <div class="row2"><div class="fg"><label class="flabel" for="p-ofp">Descuento %</label><input class="fi" id="p-ofp" name="oferta_pct" type="number" min="1" max="90" step="any" value="${Number(p.oferta_pct) > 0 ? Number(p.oferta_pct) : ''}" placeholder="Ej: 15" data-input="p-cb-prev"></div>
@@ -280,13 +296,25 @@ function modal() {
   if (m.tipo === 'rec') return recepcionModal();
   return '';
 }
-function prevHtml(costo, ovr) {
-  if (!(Number(costo) > 0)) return '<div style="grid-column:1/-1"><small>Cargá el costo para ver los precios</small></div>';
-  const pr = preciosDe(costo, ovr);
+function prevHtml(costo, ovr, x = {}) {
+  if (!(Number(costo) > 0) && !(Number(x.precio_fijo) > 0)) return '<div style="grid-column:1/-1"><small>Cargá el costo para ver los precios</small></div>';
+  const pr = preciosDe(costo, ovr, x);
   if (P.t.modalidad === 'minorista') return `<div style="grid-column:1/-1"><small>Precio de venta</small><b>${fmt(pr.min)}</b></div>`;
-  if (!can('escalas')) return `<div style="grid-column:1/-1"><small>Precio de venta (cualquier cantidad)</small><b>${fmt(pr[1])}</b></div>`;
-  return [1, 3, 6, 12].map(n => `<div><small>x${n}${n === 12 ? '+' : ''}</small><b>${fmt(pr[n])}</b></div>`).join('') + (P.t.modalidad === 'hibrido' ? `<div style="grid-column:1/-1"><small>Minorista (público)</small><b>${fmt(pr.min)}</b></div>` : '');
+  if (pr.L.length < 2) return `<div style="grid-column:1/-1"><small>Precio de venta (cualquier cantidad)</small><b>${fmt(pr[1])}</b></div>`;
+  const ud = usdDesde(pr.esc), nom = pr.esc.id ? `<div class="pp-esc" style="grid-column:1/-1"><small>Escala ${esc(pr.esc.nombre)}</small></div>` : '';
+  return nom + pr.L.map(n => `<div${ud != null && n.q >= ud ? ' class="pp-usd"' : ''}><small>x${n.q}${n === pr.top ? '+' : ''}${n.n ? ' · ' + esc(n.n) : ''}</small><b>${ud != null && n.q >= ud ? enUsd(n.p) : fmt(n.p)}</b></div>`).join('') + (P.t.modalidad === 'hibrido' ? `<div style="grid-column:1/-1"><small>Minorista (público)</small><b>${fmt(pr.min)}</b></div>` : '');
 }
+// v2.43 · qué escala usa el producto (solo si la tienda armó escalas propias)
+function escalaSel(p) {
+  const L = escalasPropias(P.t); if (P.t.modalidad === 'minorista' || !can('escalas') || !L.length) return '';
+  const q = e => e.niveles.map(n => 'x' + n.q).join(' · '), g = escalaDe(P.t, 'def', null), auto = escalaDe(P.t, null, p.categoria);
+  return `<div class="fg"><label class="flabel" for="p-esc">Escala de precios</label><select class="fi" id="p-esc" name="escala" data-change="p-prev">
+    <option value="" ${!p.escala ? 'selected' : ''}>Según la categoría (${esc(auto.id ? auto.nombre : 'General')})</option>
+    <option value="def" ${p.escala === 'def' ? 'selected' : ''}>General · ${q(g)}</option>
+    ${L.map(e => `<option value="${esc(e.id)}" ${p.escala === e.id ? 'selected' : ''}>${esc(e.nombre)} · ${q(e)}</option>`).join('')}</select></div>`;
+}
+// lo que está escrito en el formulario del producto, para la vista previa
+const datosForm = f => ({ ...(P.modal && P.modal.p || {}), categoria: f.categoria.value.trim(), precio_fijo: f.precio_fijo ? f.precio_fijo.value : null, escala: f.escala ? f.escala.value || null : (P.modal && P.modal.p || {}).escala, precio_unico: f.precio_unico ? (f.precio_unico.type === 'hidden' || f.precio_unico.checked) : false });
 const fotoHtml = foto => `${foto ? `<img src="${esc(foto)}" alt="Foto actual" style="height:84px;border-radius:10px;display:block;margin-bottom:8px">` : ''}<label class="filebtn">📷 ${foto ? 'Cambiar foto' : 'Subir foto'}<input type="file" accept="image/*" data-change="p-foto"></label>${foto ? ' <button type="button" class="btn btn-s btn-sm" data-act="p-nofoto">Quitar</button>' : ''}<div class="hint" style="margin-top:4px">La achicamos automáticamente para que cargue rápido.</div>${fotoAlt()}`;
 // sin foto propia: buscar la oficial, traerla de un enlace (marca o proveedor) o pedirla a una IA (v2.18)
 const fotoAlt = () => `<details class="foto-alt" data-asistente="foto"><summary>¿No tenés foto? Buscala o traela de la web</summary>
@@ -296,10 +324,10 @@ const fotoAlt = () => `<details class="foto-alt" data-asistente="foto"><summary>
   <p class="hint">Primero buscá la página oficial de la marca o la de tu proveedor, copiá su enlace y pegalo acá. Usá fotos ajenas solo si te autorizan. Si creás la foto con IA, tiene que mostrar el producto real: aclará “imagen ilustrativa”.</p></details>`;
 // ---- combo: qué trae, cuántos de cada uno, descuento y cómo queda el precio ----
 const cbProd = id => (P.prods || []).find(p => p.id === id);
-const precioX1 = p => { const pr = preciosDe(p.costo_usd, p.margen_override); return precioFinal(p, P.t.modalidad === 'mayorista' ? pr[1] : pr.min); };
+const precioX1 = p => { const pr = preciosDe(p.costo_usd, p.margen_override, p); return precioFinal(p, P.t.modalidad === 'mayorista' ? pr[1] : pr.min); };
 usarPrecio(() => {   // precio al público con lo que está escrito en el formulario (costo, margen propio y la oferta vigente)
-  const f = document.querySelector('form[data-submit=p-prod]'); if (!f || !(Number(f.costo_usd.value) > 0)) return 0;
-  const mp = f.margen_propio.value; return precioFinal({ ...(P.modal && P.modal.p || {}), combo_desc: 0 }, preciosDe(f.costo_usd.value, mp === '' ? null : Number(mp) / 100).min);
+  const f = document.querySelector('form[data-submit=p-prod]'); if (!f || !(Number(f.costo_usd.value) > 0 || (f.precio_fijo && Number(f.precio_fijo.value) > 0))) return 0;
+  const mp = f.margen_propio.value; return precioFinal({ ...(P.modal && P.modal.p || {}), combo_desc: 0 }, preciosDe(f.costo_usd.value, mp === '' ? null : Number(mp) / 100, datosForm(f)).min);
 });
 function comboPrev() {
   const L = (P.modal && P.modal.combo || []).map(c => ({ p: cbProd(c.id), c })).filter(x => x.p); if (!L.length) return '';
@@ -405,7 +433,7 @@ on('p-ficha-no', () => { const bx = $('#p-ficha'); if (bx) bx.innerHTML = ''; })
 on('p-nofoto', () => { P.modal.foto = null; const bx = $('#foto-box'); if (bx) bx.innerHTML = fotoHtml(null); });
 // v2.39.1 · "desde 1 unidad, sin mínimo": se ofrece si la tienda tiene compra mínima (o el producto ya está exento) y la base tiene la migración 34
 const hayExento = p => (P.prods || []).some(x => 'exento_minimo' in x) && (p.exento_minimo || Number(P.t.compra_minima) > 0 || Number(P.t.compra_minima_unidades) > 0);
-on('p-prev', () => { const f = document.querySelector('form[data-submit=p-prod]'), bx = $('#pprev'); if (!f || !bx) return; const mp = f.margen_propio.value; bx.innerHTML = prevHtml(f.costo_usd.value, mp === '' ? null : Number(mp) / 100); const t = $('#pr-t'); if (t) t.dispatchEvent(new Event('change', { bubbles: true })); });
+on('p-prev', () => { const f = document.querySelector('form[data-submit=p-prod]'), bx = $('#pprev'); if (!f || !bx) return; const mp = f.margen_propio.value; bx.innerHTML = prevHtml(f.costo_usd.value, mp === '' ? null : Number(mp) / 100, datosForm(f)); const t = $('#pr-t'); if (t) t.dispatchEvent(new Event('change', { bubbles: true })); });
 on('p-uni', (d, el) => { const c = $('#p-cont'); if (c) c.hidden = !['pack', 'bulto', 'caja', 'display'].includes(el.value); });
 on('p-prod', async (d, f) => {
   const fd = new FormData(f), st = fd.get('stock'), mp = fd.get('margen_propio');
@@ -418,6 +446,8 @@ on('p-prod', async (d, f) => {
   if (fd.has('pvp_sugerido')) datos.pvp_sugerido = Number(fd.get('pvp_sugerido')) > 0 ? Math.round(Number(fd.get('pvp_sugerido')) * 100) / 100 : null;
   datos.contenido = ['pack', 'bulto', 'caja', 'display'].includes(datos.unidad) && Number(fd.get('contenido')) >= 1 ? Math.floor(Number(fd.get('contenido'))) : null;
   datos.precio_unico = fd.get('precio_unico') === 'on';
+  if (fd.has('precio_fijo')) datos.precio_fijo = Number(fd.get('precio_fijo')) >= 1 ? Math.round(Number(fd.get('precio_fijo')) * 100) / 100 : null;   // v2.43
+  if (fd.has('escala')) datos.escala = fd.get('escala') || null;
   if (fd.has('exento_campo')) datos.exento_minimo = fd.get('exento_minimo') === 'on';   // v2.39.1
   tallesDatos(P.modal, fd, datos);
   if (hayV216()) {
@@ -460,6 +490,16 @@ on('p-guardar', async (d, f) => {
   if (fd.has('alias_cobro')) c.alias_cobro = String(fd.get('alias_cobro')).trim() || null;   // v2.39: el alias pasó a Tienda → Cobros y envíos
   if (RUBROS[fd.get('rubro')]) c.rubro = fd.get('rubro');
   if (fd.has('escala_grupo')) c.escala_grupo = ['categoria', 'carrito'].includes(fd.get('escala_grupo')) ? fd.get('escala_grupo') : 'producto';
+  const mal = msg => { $('#aj-m').innerHTML = `<div class="err-box">${esc(msg)}</div>`; b.disabled = false; window.scrollTo(0, 0); };
+  if (fd.has('q0')) {   // v2.43: cantidades de los precios por mayor (x3 · x6 · x12 o las que elija)
+    const q = [0, 1, 2].map(i => Math.floor(Number(fd.get('q' + i))));
+    if (!(q[0] >= 2 && q[0] < q[1] && q[1] < q[2] && q[2] <= 9999)) return mal('Las cantidades van de menor a mayor, desde 2 (por ejemplo x3 · x6 · x12).');
+    c.escala_cant = q;
+    const u = P.t.usd_desde, k = cantidades(P.t).indexOf(+u);
+    if (u != null && +u !== 1 && !q.includes(+u)) c.usd_desde = k >= 0 ? q[k] : null;   // "en dólares desde" sigue al mismo nivel
+  }
+  if (!(c.margen_1 >= c.margen_3 && c.margen_3 >= c.margen_6 && c.margen_6 >= c.margen_12)) return mal('Los márgenes van de mayor a menor: llevando más, se paga menos.');
+  const ef = escalasForm(); if (ef.err) return mal(ef.err); if (ef.v) c.escalas = ef.v;
   if (fd.has('niv0')) {   // v2.33: nombres de los niveles (vacíos o iguales a los de siempre = se quitan)
     const n = [0, 1, 2, 3].map(i => String(fd.get('niv' + i) || '').replace(/[<>\r\n\t]/g, '').trim().slice(0, 20)), d = Object.assign({}, P.t.diseno || {});
     if (n.every(Boolean) && JSON.stringify(n) !== JSON.stringify(NIV_DEF)) d.niveles = n; else delete d.niveles;
@@ -473,7 +513,7 @@ on('p-guardar', async (d, f) => {
     c.ga4_id = g || null;
   }
   if (can('webhook')) c.webhook_url = (fd.get('webhook_url') || '').trim() || null;
-  try { P.t = await api.guardarTienda(P.t.id, c) || P.t; toast('Cambios guardados'); pintar(); }
+  try { P.t = await api.guardarTienda(P.t.id, c) || P.t; resetEscalas(); toast('Cambios guardados'); pintar(); }
   catch (e) { $('#aj-m').innerHTML = `<div class="err-box">${esc(e.message)}</div>`; b.disabled = false; window.scrollTo(0, 0); }
 });
 on('p-codigo', async (d, f) => {

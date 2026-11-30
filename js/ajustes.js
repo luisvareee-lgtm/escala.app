@@ -2,7 +2,7 @@
 import { datosHtml } from './planes.js';
 import { api } from './api.js';
 import { esc, fmt, on, toast, $, copiar } from './util.js';
-import { P, can, aviso, planEf, PLAN_NOMBRE, limiteDe } from './state.js';
+import { P, can, aviso, planEf, PLAN_NOMBRE, limiteDe, cantidades, escalasPropias } from './state.js';
 import { redimensionar } from './img.js';
 import { asisSwitch } from './asistente.js';
 import { pruebaFrase } from './fundadores.js';
@@ -12,7 +12,7 @@ import { previaSync } from './vista_previa.js';
 import { RUBROS, inferirRubro, queAdapta } from './rubro.js';
 
 const S = { integ: undefined, color: null, tema: null, eslogan: null, nombre: null, usd: null, logo: undefined, msg: '', err: '' };
-export const resetAj = () => Object.assign(S, { integ: undefined, color: null, tema: null, eslogan: null, nombre: null, usd: null, logo: undefined, msg: '', err: '' });
+export const resetAj = () => { Object.assign(S, { integ: undefined, color: null, tema: null, eslogan: null, nombre: null, usd: null, logo: undefined, msg: '', err: '' }); resetEscalas(); };
 const v = k => S[k] !== null && S[k] !== undefined ? S[k] : (k === 'usd' ? P.t.mostrar_usd : k === 'logo' ? P.t.logo_url : P.t[k]);
 const msgs = () => (S.err ? `<div class="err-box">${esc(S.err)}</div>` : '') + (S.msg ? `<div class="ok-box">${esc(S.msg)}</div>` : '');
 
@@ -86,10 +86,11 @@ on('ig-notif', async (d, f) => {
 const upg = que => `<div class="plan-aviso aj-upg" role="status"><span>⭐ ${que} es parte del plan <b>${esc(PLAN_NOMBRE.pro)}</b>. Lo activás cuando quieras y tus precios de hoy no cambian.</span><button type="button" class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
 
 // v2.39 · "Precios por mayor" prendido / apagado. Usa la modalidad de siempre, así que no cambia ningún precio:
-// apagado = minorista (un precio por unidad) · prendido = mayorista (x3 · x6 · x12 para todos)
+// apagado = minorista (un precio por unidad) · prendido = mayorista (precios por cantidad para todos: x3 · x6 · x12 o las que elijas)
 // · prendido + "lista aparte para revendedores" = híbrido (el público ve el precio por unidad; los revendedores, por mayor).
 export const modoDe = (pxm, priv) => pxm ? (priv ? 'hibrido' : 'mayorista') : 'minorista';
-const PXM_TXT = { minorista: 'Apagado: un solo precio por unidad para todos.', mayorista: 'Prendido: llevando 3, 6 o 12 unidades pagan menos (x3 · x6 · x12).', hibrido: 'Prendido, con lista aparte: el público ve tu precio por unidad y tus revendedores, los precios por mayor.' };
+const qsTxt = () => { const q = cantidades(P.t); return `llevando ${q[0]}, ${q[1]} o ${q[2]} unidades pagan menos (x${q.join(' · x')})`; };
+const PXM_TXT = { minorista: 'Apagado: un solo precio por unidad para todos.', get mayorista() { return 'Prendido: ' + qsTxt() + '.'; }, hibrido: 'Prendido, con lista aparte: el público ve tu precio por unidad y tus revendedores, los precios por mayor.' };
 const CMIN_H = { minorista: 'Se aplica a todos los pedidos. Con 0 en los dos, se compra desde 1 unidad.', mayorista: 'Se aplica a todos los pedidos.', hibrido: 'Se aplica solo a la lista de revendedores: el público compra sin mínimo.' };
 const modoForm = () => { const a = $('#aj-pxm'), b = $('#aj-priv'); return modoDe(!!(a && a.checked), b ? b.checked : P.t.modalidad === 'hibrido'); };
 function pintarModo() {   // muestra u oculta lo de "por mayor" sin repintar (no se pierde lo que ya escribiste)
@@ -100,7 +101,7 @@ function pintarModo() {   // muestra u oculta lo de "por mayor" sin repintar (no
 }
 on('aj-pxm', (d, el) => {
   const box = $('#aj-upg-mod');
-  if (el.checked && !can('escalas')) { el.checked = false; if (box) box.innerHTML = upg('Vender con precios por mayor (x3 · x6 · x12: tus clientes ven cuánto les falta para pagar menos y llevan más)'); return; }
+  if (el.checked && !can('escalas')) { el.checked = false; if (box) box.innerHTML = upg('Vender con precios por mayor (tus clientes ven cuánto les falta para pagar menos y llevan más)'); return; }
   if (box) box.innerHTML = ''; pintarModo();
 });
 on('aj-priv', (d, el) => {
@@ -117,23 +118,103 @@ on('aj-ir-codigo', () => {
 
 // Nombres de los niveles de precio (v2.33): se ven en la barra del pedido de la tienda ("desbloqueá el precio Mayorista").
 export const NIV_DEF = ['Inicial', 'Mayorista', 'Especial', '🏆 Super'];
-const NIV_PRESETS = { may: NIV_DEF, min: ['Unidad', 'Pack x3', 'Pack x6', 'Pack x12'] };
+// v2.43: las cantidades se eligen (x3 · x6 · x12 de siempre, o x2 · x5 · x10…), así que las etiquetas siguen a las del formulario
+const qForm = () => { const c = cantidades(P.t); return [0, 1, 2].map(i => { const e = document.querySelector(`#aj [name=q${i}]`); return e && Number(e.value) >= 2 ? Math.floor(Number(e.value)) : c[i]; }); };
+const NIV_PRESETS = { may: () => NIV_DEF, min: q => ['Unidad', ...q.map(n => 'Pack x' + n)] };
 export const nivelesDe = t => { const n = t && t.diseno && t.diseno.niveles; return Array.isArray(n) && n.length === 4 && n.every(x => typeof x === 'string' && x.trim()) ? n : NIV_DEF; };
-const nivelesHtml = t => { const n = nivelesDe(t);
-  return `<div class="fg" id="aj-niv"><label class="flabel">Cómo se llama cada precio por cantidad</label><div class="niv-in">${['x1', 'x3', 'x6', 'x12+'].map((k, i) => `<label><small>${k}</small><input class="fi" name="niv${i}" maxlength="20" required value="${esc(n[i])}" aria-label="Nombre del precio ${k}"></label>`).join('')}</div>
-    <p class="hint">Se ven en la barra del pedido de tu tienda: “desbloqueá el precio ${esc(n[1])}”. Rápido: <button type="button" class="linkb" data-act="aj-niv" data-k="may">Inicial · Mayorista · Especial · Super</button> o <button type="button" class="linkb" data-act="aj-niv" data-k="min">Unidad · Pack x3 · Pack x6 · Pack x12</button></p></div>`; };
-on('aj-niv', d => { const n = NIV_PRESETS[d.k]; if (!n) return; n.forEach((v, i) => { const e = document.querySelector(`#aj-niv [name=niv${i}]`); if (e) e.value = v; }); });
+const etiq = q => ['x1', 'x' + q[0], 'x' + q[1], 'x' + q[2] + '+'];
+const nivelesHtml = t => { const n = nivelesDe(t), q = cantidades(t);
+  return `<div class="fg" id="aj-niv"><label class="flabel">Cómo se llama cada precio por cantidad</label><div class="niv-in">${etiq(q).map((k, i) => `<label><small class="aj-nl">${k}</small><input class="fi" name="niv${i}" maxlength="20" required value="${esc(n[i])}" aria-label="Nombre del precio ${i + 1}"></label>`).join('')}</div>
+    <p class="hint">Se ven en la barra del pedido de tu tienda: “desbloqueá el precio ${esc(n[1])}”. Rápido: <button type="button" class="linkb" data-act="aj-niv" data-k="may">Inicial · Mayorista · Especial · Super</button> o <button type="button" class="linkb" id="aj-niv-min" data-act="aj-niv" data-k="min">${NIV_PRESETS.min(q).join(' · ')}</button></p></div>`; };
+on('aj-niv', d => { const f = NIV_PRESETS[d.k]; if (!f) return; f(qForm()).forEach((v, i) => { const e = document.querySelector(`#aj-niv [name=niv${i}]`); if (e) e.value = v; }); });
+on('aj-q', () => { const q = qForm(); document.querySelectorAll('#aj-niv .aj-nl').forEach((e, i) => { e.textContent = etiq(q)[i]; }); const b = $('#aj-niv-min'); if (b) b.textContent = NIV_PRESETS.min(q).join(' · '); });
+
+// ---- v2.43 · Escalas propias: otras cantidades (y márgenes) para algunas categorías o productos ----
+// Borrador en memoria: se edita sin repintar todo y se guarda con "Guardar cambios". Márgenes en fracción (0,4 = 40 %).
+const ES = { d: null };
+export const resetEscalas = () => { ES.d = null; };
+const escB = () => (ES.d = ES.d || JSON.parse(JSON.stringify(escalasPropias(P.t))).map(e => ({ ...e, cats: Array.isArray(e.cats) ? e.cats : [] })));
+const pctN = x => Math.round(Number(x) * 1000) / 10;
+const catsTienda = () => [...new Set((P.prods || []).map(p => String(p.categoria || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+const usdOpts = e => `<option value="">Nunca (siempre en pesos)</option>${e.niveles.slice(1).map(n => `<option value="${n.q}" ${+e.usd_desde === +n.q ? 'selected' : ''}>x${n.q}</option>`).join('')}`;
+function escCard(e, i, L, cats) {
+  const N = e.niveles, usd = P.t.tienda_usd === 'niveles' && can('usd');
+  const filas = N.map((n, j) => `<div class="esc-f">
+      <span class="esc-q">${j === 0 ? '<b>x1</b>' : `<b>x</b><input class="fi" type="number" min="2" max="9999" step="1" inputmode="numeric" value="${n.q}" data-input="es-set" data-i="${i}" data-j="${j}" data-k="q" aria-label="Cantidad del nivel ${j + 1}">`}</span>
+      <input class="fi" type="number" min="0" max="900" step="any" inputmode="decimal" value="${pctN(n.m)}" data-input="es-set" data-i="${i}" data-j="${j}" data-k="m" aria-label="Margen % del nivel ${j + 1}">
+      <input class="fi" maxlength="20" value="${esc(n.n || '')}" placeholder="${j === 0 ? 'Ej: Unidad' : 'Opcional'}" data-input="es-set" data-i="${i}" data-j="${j}" data-k="n" aria-label="Nombre del nivel ${j + 1}">
+      ${j > 0 && N.length > 2 ? `<button type="button" class="esc-x" data-act="es-quitar-n" data-i="${i}" data-j="${j}" aria-label="Quitar el nivel x${n.q}">✕</button>` : '<span></span>'}</div>`).join('');
+  const chips = cats.map(c => { const on = e.cats.includes(c), otra = L.find((x, k) => k !== i && x.cats.includes(c));
+    return `<button type="button" class="chipf${on ? ' on' : ''}" data-act="es-cat" data-i="${i}" data-c="${esc(c)}" aria-pressed="${on}">${esc(c)}${otra && !on ? ` <small>· ${esc(otra.nombre || 'otra')}</small>` : ''}</button>`; }).join('');
+  return `<div class="esc-card">
+    <div class="esc-h"><input class="fi" maxlength="40" value="${esc(e.nombre || '')}" placeholder="Nombre (ej: Perfumes árabes)" data-input="es-set" data-i="${i}" data-k="nombre" aria-label="Nombre de la escala"><button type="button" class="linkb esc-del" data-act="es-borrar" data-i="${i}">Borrar</button></div>
+    <div class="esc-t"><div class="esc-f esc-hd"><small>Desde</small><small>Margen %</small><small>Nombre</small><span></span></div>${filas}</div>
+    ${N.length < 6 ? `<button type="button" class="btn btn-s btn-sm" data-act="es-mas-n" data-i="${i}">+ Nivel</button>` : ''}
+    ${usd ? `<div class="fg" style="margin-top:10px"><label class="flabel" for="es-u${i}">En dólares desde</label><select class="fi" id="es-u${i}" data-change="es-usd" data-i="${i}">${usdOpts(e)}</select></div>` : ''}
+    <div class="fg" style="margin-top:10px"><span class="flabel">Categorías que la usan${cats.length > 1 ? ` <button type="button" class="linkb" data-act="es-todas" data-i="${i}">Todas</button>` : ''}</span><div class="esc-cats">${chips || '<small class="muted">Todavía no cargaste productos.</small>'}</div></div>
+  </div>`;
+}
+function escalasHtml() {
+  const L = escB(), cats = catsTienda();
+  return `<div id="aj-escs">${L.map((e, i) => escCard(e, i, L, cats)).join('')}${L.length < 12 ? `<button type="button" class="btn btn-s btn-sm" data-act="es-nueva">+ Nueva escala</button>` : ''}
+    <p class="hint">${L.length ? 'Un producto también puede elegir la suya: Editar producto → Escala de precios.' : 'Ej: perfumes x3 · x6 · x12 y bijou x3 · x6 · x8 · x10.'}</p></div>`;
+}
+const escPintar = foco => { const b = $('#aj-escs'); if (!b) return; b.outerHTML = escalasHtml(); if (foco) { const e = document.querySelector(foco); if (e) e.focus(); } };
+on('es-set', (d, el) => {
+  const e = escB()[+d.i]; if (!e) return;
+  if (d.k === 'nombre') { e.nombre = el.value; return; }
+  const n = e.niveles[+d.j]; if (!n) return;
+  if (d.k === 'n') { if (el.value.trim()) n.n = el.value; else delete n.n; return; }
+  if (d.k === 'm') { n.m = Number(String(el.value).replace(',', '.')) / 100; return; }
+  const viejo = n.q; n.q = Math.floor(Number(el.value)) || 0;
+  if (+e.usd_desde === +viejo) e.usd_desde = n.q;   // "en dólares desde" sigue al mismo nivel
+  const sel = $('#es-u' + d.i); if (sel) sel.innerHTML = usdOpts(e);
+});
+on('es-usd', (d, el) => { const e = escB()[+d.i]; if (e) { if (el.value) e.usd_desde = +el.value; else delete e.usd_desde; } });
+on('es-mas-n', d => { const e = escB()[+d.i]; if (!e || e.niveles.length >= 6) return; const a = e.niveles[e.niveles.length - 1];
+  e.niveles.push({ q: Math.min(9999, a.q * 2), m: Math.max(0, Math.round((a.m - 0.05) * 100) / 100) }); escPintar(); });
+on('es-quitar-n', d => { const e = escB()[+d.i]; if (!e || e.niveles.length <= 2) return; const [x] = e.niveles.splice(+d.j, 1); if (+e.usd_desde === +x.q) delete e.usd_desde; escPintar(); });
+on('es-cat', d => { const L = escB(), e = L[+d.i]; if (!e) return; const c = d.c;
+  if (e.cats.includes(c)) e.cats = e.cats.filter(x => x !== c); else { L.forEach(x => { x.cats = x.cats.filter(y => y !== c); }); e.cats.push(c); }   // cada categoría, en una sola escala
+  escPintar(); });
+on('es-todas', d => { const L = escB(), e = L[+d.i]; if (!e) return; const cs = catsTienda(); L.forEach(x => { x.cats = x === e ? cs.slice() : []; }); escPintar(); });
+on('es-nueva', () => { const L = escB(); if (L.length >= 12) return; const g = cantidades(P.t), t = P.t;
+  let id; do { id = 'e' + Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, ''); } while (L.some(x => x.id === id));
+  L.push({ id, nombre: '', niveles: [{ q: 1, m: +t.margen_1 }, { q: g[0], m: +t.margen_3 }, { q: g[1], m: +t.margen_6 }, { q: g[2], m: +t.margen_12 }], cats: [] });
+  escPintar(`#aj-escs .esc-card:nth-of-type(${L.length}) [data-k=nombre]`); });
+on('es-borrar', d => { escB().splice(+d.i, 1); escPintar(); });
+const limpio = v => String(v || '').replace(/[<>\r\n\t]/g, '').trim();
+// lo que se guarda (undefined = no tocó nada) o un error para mostrar
+export function escalasForm() {
+  if (ES.d == null) return {};
+  const v = [];
+  for (const [i, e] of ES.d.entries()) {
+    const nom = limpio(e.nombre).slice(0, 40); if (!nom) return { err: `Ponele un nombre a la escala ${i + 1}.` };
+    const N = e.niveles.map((n, j) => { const x = { q: j === 0 ? 1 : Math.floor(Number(n.q)), m: Math.round(Number(n.m) * 10000) / 10000 }, nn = limpio(n.n).slice(0, 20); if (nn) x.n = nn; return x; });
+    if (N.some((n, j) => !(n.q >= 1 && n.q <= 9999) || (j > 0 && n.q <= N[j - 1].q))) return { err: `En “${nom}”, las cantidades van de menor a mayor (hasta 9999).` };
+    if (N.some(n => !(n.m >= 0 && n.m <= 9))) return { err: `En “${nom}”, cada margen va de 0 a 900 %.` };
+    if (N.some((n, j) => j > 0 && n.m > N[j - 1].m)) return { err: `En “${nom}”, los márgenes van de mayor a menor: llevando más, se paga menos.` };
+    const x = { id: e.id, nombre: nom, niveles: N, cats: e.cats.slice(0, 200) };
+    if (e.usd_desde != null && N.some((n, j) => j > 0 && n.q === +e.usd_desde)) x.usd_desde = +e.usd_desde;
+    v.push(x);
+  }
+  return { v };
+}
 
 // Lo de "por mayor": márgenes x3 · x6 · x12, nombres de los niveles, lista aparte y cómo se suman las unidades.
 // Queda en el formulario aunque esté apagado (oculto), así al prenderlo ya está todo como lo dejaste.
 function pxmCampos(t, pc) {
   const m = t.modalidad, escOk = can('escalas');
-  if (!escOk) return `<div class="aj-may" id="aj-may"${m === 'minorista' ? ' hidden' : ''}><p class="hint">Tus precios x3 · x6 · x12 se activan con el plan <b>${esc(PLAN_NOMBRE.pro)}</b>. Mientras tanto, tu tienda muestra un solo precio por unidad.</p><button type="button" class="btn btn-s btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
-  const marg = `<div class="fg"><label class="flabel">Márgenes por cantidad % (de mayor a menor)</label><div class="aj-m3">${[3, 6, 12].map(n => `<label><small>x${n}${n === 12 ? ' o más' : ''}</small><input class="fi" name="m${n}" type="number" min="0" max="900" step="1" value="${pc(n)}" aria-label="Margen x${n}"></label>`).join('')}</div></div>`;
-  const eg = 'escala_grupo' in t ? `<div class="fg"><label class="flabel" for="aj-eg">Cómo se suman las unidades para x3 · x6 · x12</label><select class="fi" id="aj-eg" name="escala_grupo">${[['producto', 'Por producto (cada producto por separado)'], ['categoria', 'Por categoría (se suman los productos de la misma categoría)'], ['carrito', 'Todo el carrito (se suma cualquier producto)']].map(([k, n]) => `<option value="${k}" ${(t.escala_grupo || 'producto') === k ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="hint">Ej. por categoría: 2 sérums + 4 cremas de “Cuidado facial” = 6 unidades, y los 6 pasan al precio x6. Los productos con precio único no suman.</div></div>` : '';
+  if (!escOk) return `<div class="aj-may" id="aj-may"${m === 'minorista' ? ' hidden' : ''}><p class="hint">Tus precios por cantidad se activan con el plan <b>${esc(PLAN_NOMBRE.pro)}</b>. Mientras tanto, tu tienda muestra un solo precio por unidad.</p><button type="button" class="btn btn-s btn-sm" data-act="p-planes" data-p="pro">Ver ${esc(PLAN_NOMBRE.pro)}</button></div>`;
+  const q = cantidades(t), cq = 'escala_cant' in t;   // v2.43: con la migración 39, las cantidades también se eligen
+  const marg = cq ? `<div class="fg"><span class="flabel">Precios por cantidad <small class="muted">(margen % sobre el costo, de mayor a menor)</small></span><div class="aj-m3 aj-mq">${[3, 6, 12].map((n, i) => `<div class="aj-nv"><label><small>Desde</small><span class="aj-q"><b>x</b><input class="fi" name="q${i}" type="number" min="2" max="9999" step="1" inputmode="numeric" value="${q[i]}" data-input="aj-q" aria-label="Cantidad del nivel ${i + 2}"></span></label><label><small>Margen %</small><input class="fi" name="m${n}" type="number" min="0" max="900" step="1" value="${pc(n)}" aria-label="Margen del nivel ${i + 2}"></label></div>`).join('')}</div><p class="hint">Ej: x2 · x5 · x10, o las cantidades que quieras.</p></div>`
+    : `<div class="fg"><label class="flabel">Márgenes por cantidad % (de mayor a menor)</label><div class="aj-m3">${[3, 6, 12].map(n => `<label><small>x${n}${n === 12 ? ' o más' : ''}</small><input class="fi" name="m${n}" type="number" min="0" max="900" step="1" value="${pc(n)}" aria-label="Margen x${n}"></label>`).join('')}</div></div>`;
+  const nE = 'escalas' in t ? escB().length : 0;
+  const propias = 'escalas' in t ? `<details class="aj-avz aj-escd"${nE ? ' open' : ''}><summary>📐 Otras cantidades para algunas categorías o productos${nE ? ` <small class="muted">(${nE})</small>` : ''}</summary>${escalasHtml()}</details>` : '';
+  const eg = 'escala_grupo' in t ? `<div class="fg"><label class="flabel" for="aj-eg">Cómo se suman las unidades para los precios por cantidad</label><select class="fi" id="aj-eg" name="escala_grupo">${[['producto', 'Por producto (cada producto por separado)'], ['categoria', 'Por categoría (se suman los productos de la misma categoría)'], ['carrito', 'Todo el carrito (se suma cualquier producto)']].map(([k, n]) => `<option value="${k}" ${(t.escala_grupo || 'producto') === k ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="hint">Ej. por categoría: 2 sérums + 4 cremas de “Cuidado facial” = 6 unidades, y los 6 pasan al precio x6. Los productos con precio único no suman.</div></div>` : '';
   const priv = `<div class="fg"><input type="hidden" name="pxm_priv_campo" value="1"><label class="chk"><input type="checkbox" name="pxm_privada" id="aj-priv" data-change="aj-priv" ${m === 'hibrido' ? 'checked' : ''}><span><b>👥 Lista aparte para revendedores</b><br><small class="muted">El público ve tu precio por unidad (con tus promos) y tus revendedores tocan “Soy revendedor” para ver los precios por mayor.</small></span></label>
     <p class="hint">Si querés que entren solo con tu permiso, poné un <button type="button" class="linkb" data-act="aj-ir-codigo">código de acceso mayorista</button>.</p><div id="aj-upg-priv"></div></div>`;
-  return `<div class="aj-may" id="aj-may"${m === 'minorista' ? ' hidden' : ''}>${marg}${nivelesHtml(t)}${avanzadas(priv + eg, '⚙️ Más opciones: lista aparte para revendedores y cómo se suman las unidades')}</div>`;
+  return `<div class="aj-may" id="aj-may"${m === 'minorista' ? ' hidden' : ''}>${marg}${nivelesHtml(t)}${propias}${avanzadas(priv + eg, '⚙️ Más opciones: lista aparte para revendedores y cómo se suman las unidades')}</div>`;
 }
 // v2.39 · Compra mínima por monto y/o por unidades (si la base todavía no tiene la migración 33, solo monto)
 function minimoCampos(t) {

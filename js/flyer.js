@@ -87,9 +87,14 @@ function foto(ctx, im, it, x, y, w, h, r, T) {
 }
 
 const num = v => Math.max(0, Math.round(Number(v) || 0));
-const conEscalas = it => F.precios === 'escalas' && it.escalas && it.escalas[12] < it.escalas[1];
+// v2.43 · escalas a medida: it.escalas = { cantidad: precio } (x1 · x3 · x6 · x12 o las que eligió la tienda)
+const escQs = e => e ? Object.keys(e).map(Number).filter(q => q > 0).sort((a, b) => a - b) : [];
+const escTop = e => { const q = escQs(e); return q[q.length - 1] || 1; };
+const hayEsc = e => !!e && escQs(e).length > 1 && e[escTop(e)] < e[1];
+const escMuestra = e => { const q = escQs(e); return q.length <= 4 ? q : [q[0], ...q.slice(-3)]; };   // en el flyer entran hasta 4: el x1 y los 3 mejores
+const conEscalas = it => F.precios === 'escalas' && hayEsc(it.escalas);
 function precioDe(it) {   // texto principal y aclaración
-  if (F.precios === 'desde' && it.escalas && it.escalas[12] < it.escalas[1]) return { p: fmt(it.escalas[12]), pre: 'Desde', nota: 'llevando 12 u. o más' };
+  if (F.precios === 'desde' && hayEsc(it.escalas)) { const tq = escTop(it.escalas); return { p: fmt(it.escalas[tq]), pre: 'Desde', nota: `llevando ${tq} u. o más` }; }
   if (F.precios === 'minorista' && it.min > 0) return { p: fmt(it.min), pre: '', nota: '' };
   return { p: fmt(num(it.precio)), pre: '', nota: '' };
 }
@@ -112,11 +117,11 @@ function tachar(ctx, T, s, cx, y, px) {
 }
 const antesDe = it => (F.precios === 'unico' || F.precios === 'minorista') && Number(it.antes) > num(it.precio) ? fmt(it.antes) : '';
 function tablaEscalas(ctx, T, e, x, y, w, h) {
-  const g = Math.round(w * 0.022), cw = (w - g * 3) / 4;
-  [1, 3, 6, 12].forEach((n, i) => {
-    const cx = x + i * (cw + g), mejor = n === 12;
+  const qs = escMuestra(e), k = qs.length, g = Math.round(w * 0.022), cw = (w - g * (k - 1)) / k, tq = qs[k - 1];
+  qs.forEach((n, i) => {
+    const cx = x + i * (cw + g), mejor = n === tq;
     ctx.save(); rr(ctx, cx, y, cw, h, h * 0.16); ctx.fillStyle = mejor ? T.ac : T.tile; ctx.fill(); if (!mejor) { ctx.lineWidth = 2; ctx.strokeStyle = T.tileB; ctx.stroke(); } ctx.restore();
-    txt(ctx, 'x' + n + (n === 12 ? '+' : ''), cx + cw / 2, y + h * 0.36, { px: Math.round(h * 0.25), peso: 700, color: mejor ? T.onAc : T.sub, al: 'center' });
+    txt(ctx, 'x' + n + (n === tq ? '+' : ''), cx + cw / 2, y + h * 0.36, { px: Math.round(h * 0.25), peso: 700, color: mejor ? T.onAc : T.sub, al: 'center' });
     txt(ctx, fmt(e[n]), cx + cw / 2, y + h * 0.78, { px: Math.round(h * 0.31), peso: 900, color: mejor ? T.onAc : T.tileFg, al: 'center', max: cw - 14 });
   });
 }
@@ -145,7 +150,7 @@ function dibujarPie(ctx, T, logo, py, o = {}) {
 }
 
 // lo que los estilos publicitarios (flyer_pro.js) usan del estudio
-const K = { txt, rr, parrafo, renglones, foto, sticker, tachar, precioDe, antesDe, fuente, mezcla, lum, num, fmt, F, pie: dibujarPie };
+const K = { txt, rr, parrafo, renglones, foto, sticker, tachar, precioDe, antesDe, fuente, mezcla, lum, num, fmt, F, pie: dibujarPie, hayEsc, escMuestra };
 
 // v2.38 · las tipografías de diseño (Fraunces, Barlow Condensed, Plus Jakarta Sans) tienen que estar cargadas antes de dibujar
 let FUENTES = null;
@@ -221,8 +226,8 @@ export async function dibujar(canvas) {
       let ty = top + fh + 54;
       parrafo(ctx, it.nombre, x + cw / 2, ty, { px: 38, peso: 700, color: T.fg, max: cw - 8, n: 2, al: 'center' }); ty += 38 * 1.16 * 2;   // siempre dos renglones: los precios quedan alineados
       if (esc_) {
-        const e = it.escalas, fila = (a, b, yy) => { txt(ctx, `x${a} ${fmt(e[a])}`, x + cw * 0.25, yy, { px: 32, peso: 800, color: T.tileFg, al: 'center', max: cw / 2 - 10 }); txt(ctx, `x${b}${b === 12 ? '+' : ''} ${fmt(e[b])}`, x + cw * 0.75, yy, { px: 32, peso: 800, color: b === 12 ? (T.precioBg ? T.ac : T.precio) : T.tileFg, al: 'center', max: cw / 2 - 10 }); };
-        fila(1, 3, ty + 26); fila(6, 12, ty + 72);
+        const e = it.escalas, qs = escMuestra(e), tq = qs[qs.length - 1], cel = (q, cx2, yy) => txt(ctx, `x${q}${q === tq ? '+' : ''} ${fmt(e[q])}`, cx2, yy, { px: 32, peso: 800, color: q === tq ? (T.precioBg ? T.ac : T.precio) : T.tileFg, al: 'center', max: cw / 2 - 10 });
+        for (let j = 0; j < qs.length; j += 2) { const yy = ty + 26 + (j / 2) * 46; if (j + 1 < qs.length) { cel(qs[j], x + cw * 0.25, yy); cel(qs[j + 1], x + cw * 0.75, yy); } else cel(qs[j], x + cw / 2, yy); }
       } else { const pr = precioDe(it), an = antesDe(it); etiquetaPrecio(ctx, T, (pr.pre ? pr.pre + ' ' : '') + pr.p, x + cw / 2, ty + 62, pr.pre ? 58 : 72, ''); if (an) tachar(ctx, T, 'Antes ' + an, x + cw / 2, ty + 112, 30); }
     });
   }
@@ -265,7 +270,7 @@ function avanzadoHtml(chips, com) {
   return `<details class="fl-av"${F.av ? ' open' : ''}><summary data-act="fl-av">⚙️ Personalizar estilo, estética o código</summary>
     <div class="fg"><span class="flabel">Estética <small class="muted">· sale sola según tu rubro</small></span><div class="fl-chips">${chips('fl-look', [['auto', '✨ Auto: ' + LOOKS[lookAuto(F.rubro, F.items)].n], ...Object.entries(LOOKS).map(([k, L]) => [k, L.ico + ' ' + L.n])], F.look)}</div></div>
     <div class="fg"><span class="flabel">Etiqueta</span><div class="fl-chips">${chips('fl-badge', [...BADGES.map(b => [b, b]), ['', 'Sin etiqueta']], F.badge)}</div></div>
-    ${com && F.puedeEscalas ? `<div class="fg"><span class="flabel">Qué precio mostrar</span><div class="fl-chips">${chips('fl-precios', [['escalas', 'Tabla x1 · x3 · x6 · x12'], ['desde', 'Desde $… llevando 12'], ...(F.items.some(i => i.min > 0) ? [['minorista', 'Precio minorista']] : [['unico', 'Solo precio x1']])], F.precios)}</div></div>` : ''}
+    ${com && F.puedeEscalas ? `<div class="fg"><span class="flabel">Qué precio mostrar</span><div class="fl-chips">${chips('fl-precios', [['escalas', 'Tabla de precios por cantidad'], ['desde', 'Desde $… (el mejor precio)'], ...(F.items.some(i => i.min > 0) ? [['minorista', 'Precio minorista']] : [['unico', 'Solo precio x1']])], F.precios)}</div></div>` : ''}
     <div class="fg"><span class="flabel">Código de estilo</span><input class="fi fl-cod" id="fl-cod" placeholder="/minimalposter-pt, /herooffer-minimal, /cleanflyer, /luxury…" data-input="fl-cod" aria-label="Código de estilo" autocomplete="off" autocapitalize="none" value="${esc(F.cod || '')}">
       <p class="hint">Códigos: /minimalposter-pt · /herooffer-minimal · /cleanflyer · ${CODIGOS.filter(k => !['minimalposter', 'herooffer', 'cleanflyer'].includes(k)).map(k => '/' + k).join(' · ')} · /oscuro · /claro · /vibrante</p></div>
     <div class="fg"><span class="flabel">🤖 Prompt para otra IA <small class="muted">(ChatGPT, Gemini…)</small></span><textarea class="fi" id="fl-prompt" rows="5" readonly aria-label="Prompt para IA">${esc(promptImagen(ESTILOS_AG[F.estilo] || ESTILOS_PRO[F.estilo], lk, F.items))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-prompt">📋 Copiar prompt</button></div>
@@ -374,12 +379,12 @@ on('fl-vcomp', async () => {
   bajarVideo(); toast('Tu navegador no comparte videos directo: lo descargamos. Subilo a tu Estado o historia.');
 });
 
-// cfg: { modo, items:[{nombre, img, emoji, precio, escalas:{1,3,6,12}|null, min}], marca:{nombre, logo, color, url, wsp}, badge }
+// cfg: { modo, items:[{nombre, img, emoji, precio, escalas:{cantidad: precio}|null, min}], marca:{nombre, logo, color, url, wsp}, badge }
 export function abrirFlyer(cfg) {
   const items = (cfg.items || []).filter(Boolean).slice(0, 4); if (!items.length) { toast('Elegí al menos un producto'); return; }
   F.abierto = true; F.modo = cfg.modo || 'reventa'; F.items = items.map(i => ({ ...i }));
   F.marca = F.modo === 'comercio' ? cfg.marca || null : null;   // en marca blanca los datos del comercio ni siquiera entran al estudio
-  F.puedeEscalas = F.modo === 'comercio' && items.some(i => i.escalas && i.escalas[12] < i.escalas[1]);
+  F.puedeEscalas = F.modo === 'comercio' && items.some(i => hayEsc(i.escalas));
   F.precios = F.puedeEscalas ? 'escalas' : 'unico';
   F.badge = cfg.badge !== undefined && (cfg.badge === '' || BADGES.includes(cfg.badge)) ? cfg.badge : BADGES[0];
   F.cod = '';

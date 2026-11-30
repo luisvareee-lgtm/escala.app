@@ -22,19 +22,19 @@ const ESTADO = r => vencido(r) ? ['venc', '⌛ Vencido'] : { borrador: ['bor', '
 export const urlPresu = r => location.origin + '/t/' + encodeURIComponent(P.t.slug) + '?presupuesto=' + r.token;
 const modalidades = () => P.t.modalidad === 'hibrido' ? ['mayorista', 'minorista'] : [P.t.modalidad === 'mayorista' ? 'mayorista' : 'minorista'];
 
-// Precio de un producto según la lista y la cantidad (el mismo cálculo del panel; en mayorista: x1 · x3 · x6 · x12)
-const tramo = n => n >= 12 ? 12 : n >= 6 ? 6 : n >= 3 ? 3 : 1;
+// Precio de un producto según la lista y la cantidad (el mismo cálculo del panel; en mayorista, el nivel de su escala que alcanza)
+const nivelP = (L, n) => { let r = L[0]; L.forEach(x => { if (n >= x.q) r = x; }); return r.p; };
 function precioAuto(l, ed) {
   const p = P.prods.find(x => x.id === l.producto_id); if (!p || !P.preciosProd) return l.precio_unitario;
   const pr = P.preciosProd(p);
   if (ed.modalidad_precio !== 'mayorista') return pr.min;
   const tot = ed.items.filter(x => x.producto_id === l.producto_id).reduce((s, x) => s + (+x.cantidad || 0), 0);
-  return p.precio_unico ? pr[1] : pr[tramo(tot)];
+  return p.precio_unico || !pr.L ? pr[1] : nivelP(pr.L, tot);
 }
 const repreciar = ed => ed.items.forEach(l => { if (l.producto_id && !l.manual) l.precio_unitario = precioAuto(l, ed); });
 const etqHtml = (l, i, ed) => esc(etiquetaTramo(l, ed)) + (l.manual && l.producto_id ? ` · <button class="linkb" data-act="pr-auto" data-i="${i}">volver al precio de lista</button>` : '');
 const totalEd = ed => ed.items.reduce((s, l) => s + (+l.cantidad || 0) * (+l.precio_unitario || 0), 0) + (+ed.envio_costo || 0);
-const etiquetaTramo = (l, ed) => { if (!l.producto_id) return 'renglón libre'; if (l.manual) return 'precio a mano'; if (ed.modalidad_precio !== 'mayorista') return 'al público'; const p = P.prods.find(x => x.id === l.producto_id); if (p && p.precio_unico) return 'precio único'; const tot = ed.items.filter(x => x.producto_id === l.producto_id).reduce((s, x) => s + (+x.cantidad || 0), 0); return 'precio x' + tramo(tot) + (tramo(tot) === 12 ? '+' : ''); };
+const etiquetaTramo = (l, ed) => { if (!l.producto_id) return 'renglón libre'; if (l.manual) return 'precio a mano'; if (ed.modalidad_precio !== 'mayorista') return 'al público'; const p = P.prods.find(x => x.id === l.producto_id); if (p && p.precio_unico) return 'precio único'; const tot = ed.items.filter(x => x.producto_id === l.producto_id).reduce((s, x) => s + (+x.cantidad || 0), 0); const L = P.preciosProd && p ? P.preciosProd(p).L || [{ q: 1 }] : [{ q: 1 }]; let n = L[0]; L.forEach(x => { if (tot >= x.q) n = x; }); return 'precio x' + n.q + (L.length > 1 && n === L[L.length - 1] ? '+' : ''); };   // v2.43: el nivel de su escala
 
 export function vistaPresupuestos() {
   if (!can('presupuestos')) return bloqueo('📝 Presupuestos por WhatsApp', 'Armá presupuestos con tus precios, mandalos por WhatsApp y convertilos en pedido con un toque.', 'presupuestos');
@@ -69,7 +69,7 @@ function convHtml() {
 function editorHtml() {
   const ed = Q.ed, mods = modalidades(), tot = totalEd(ed), q = Q.busca.trim().toLowerCase();
   const res = q ? P.prods.filter(p => p.activo !== false && (p.nombre + ' ' + (p.sku || '') + ' ' + (p.categoria || '')).toLowerCase().includes(q)).slice(0, 8) : [];
-  const precioLista = p => { const pr = P.preciosProd ? P.preciosProd(p) : {}; return ed.modalidad_precio === 'mayorista' && !p.precio_unico ? `${fmt(pr[1])} · x12 ${fmt(pr[12])}` : fmt(ed.modalidad_precio === 'mayorista' ? pr[1] : pr.min); };
+  const precioLista = p => { const pr = P.preciosProd ? P.preciosProd(p) : {}; return ed.modalidad_precio === 'mayorista' && !p.precio_unico && pr.L && pr.L.length > 1 ? `${fmt(pr[1])} · x${pr.top.q} ${fmt(pr.top.p)}` : fmt(ed.modalidad_precio === 'mayorista' ? pr[1] : pr.min); };
   const fila = (l, i) => { const p = l.producto_id && P.prods.find(x => x.id === l.producto_id), vars = p && p.variantes || [];
     return `<div class="pr-l"><div class="pr-ln">${l.producto_id ? `<b>${esc(l.nombre)}</b>` : `<input class="fi" id="pr-n-${i}" maxlength="120" value="${esc(l.nombre)}" placeholder="Qué es (ej: Envío especial, Exhibidor)" data-change="pr-l" data-i="${i}" data-f="nombre" aria-label="Nombre del renglón">`}
       ${vars.length ? `<select class="fi pr-var" id="pr-v-${i}" data-change="pr-l" data-i="${i}" data-f="variante" aria-label="Variante de ${esc(l.nombre)}"><option value="">Sin elegir</option>${vars.map(v => `<option ${l.variante === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}

@@ -83,15 +83,15 @@ export function titulo(ctx, K, s, x, y, o) {
   L.forEach((l, i) => K.txt(ctx, l, x, y + i * alto, { px, peso, color: o.color, al: o.al || 'left', fam, mudo: true }));
   K.F.textos.push(orig); return { px, renglones: L.length, alto: L.length * alto };
 }
-// precio: o la tabla x1 · x3 · x6 · x12 en tarjeta, o el precio grande con el de antes tachado
+// precio: o la tabla de precios por cantidad en tarjeta, o el precio grande con el de antes tachado
 export function precioAg(ctx, K, it, x, y, P, o = {}) {
   const e = it.escalas, al = o.al || 'left', w = o.w || 900;
-  if (K.F.precios === 'escalas' && e && e[12] < e[1]) {
-    const g = 14, cw = (w - g * 3) / 4, h = o.hEsc || 168, x0 = al === 'center' ? x - w / 2 : x;
-    [1, 3, 6, 12].forEach((q, i) => {
-      const cx = x0 + i * (cw + g), mejor = q === 12;
+  if (K.F.precios === 'escalas' && K.hayEsc(e)) {
+    const qs = K.escMuestra(e), k = qs.length, tq = qs[k - 1], g = 14, cw = (w - g * (k - 1)) / k, h = o.hEsc || 168, x0 = al === 'center' ? x - w / 2 : x;
+    qs.forEach((q, i) => {
+      const cx = x0 + i * (cw + g), mejor = q === tq;
       ctx.save(); K.rr(ctx, cx, y, cw, h, 26); ctx.fillStyle = mejor ? P.ac : P.tarjeta; ctx.fill(); if (!mejor) { ctx.lineWidth = 1.5; ctx.strokeStyle = P.borde; ctx.stroke(); } ctx.restore();
-      K.txt(ctx, (q === 12 ? 'x12+' : 'x' + q), cx + cw / 2, y + h * 0.36, { px: Math.round(h * 0.2), peso: 700, color: mejor ? P.onAc : P.sub, al: 'center', fam: TIPOS.sans });
+      K.txt(ctx, 'x' + q + (q === tq ? '+' : ''), cx + cw / 2, y + h * 0.36, { px: Math.round(h * 0.2), peso: 700, color: mejor ? P.onAc : P.sub, al: 'center', fam: TIPOS.sans });
       K.txt(ctx, K.fmt(e[q]), cx + cw / 2, y + h * 0.76, { px: Math.round(h * 0.27), peso: 800, color: mejor ? P.onAc : P.fg, al: 'center', fam: TIPOS.sans, max: cw - 16 });
     });
     return h;
@@ -244,7 +244,7 @@ export const ESTILOS_AG = {
       const t = titulo(ctx, K, it.nombre, 84, 1300, { px: 124, min: 60, max: W - 168, n: 2, color: '#fff', fam: TIPOS.cond, peso: 800, mayus: true, lh: 0.96 });
       // precio en pastilla del color fuerte
       const pr = K.precioDe(it), e = it.escalas;
-      if (K.F.precios === 'escalas' && e && e[12] < e[1]) precioAg(ctx, K, it, 84, 1300 + t.alto + 10, P, { w: W - 168 });
+      if (K.F.precios === 'escalas' && K.hayEsc(e)) precioAg(ctx, K, it, 84, 1300 + t.alto + 10, P, { w: W - 168 });
       else { const s = (pr.pre ? pr.pre + ' ' : '') + pr.p; ctx.font = K.fuente(118, 800, TIPOS.cond); const pw = ctx.measureText(s).width + 70, py = 1300 + t.alto + 10;
         ctx.save(); ctx.translate(84, py); ctx.rotate(-0.03); K.rr(ctx, 0, 0, pw, 150, 18); ctx.fillStyle = ac; ctx.fill(); ctx.restore();
         K.txt(ctx, s, 84 + 35, py + 118, { px: 118, peso: 800, color: onAc, fam: TIPOS.cond, max: W - 240 });

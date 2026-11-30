@@ -28,7 +28,7 @@ const SEC = {
   se_agotan: ['⏳ Se agotan pronto', 'Al ritmo de venta de este mes se terminan antes de 10 días. Pedilos ya para no perder ventas.',
     i => i.disp <= 0 && !(i.por_dia > 0) ? 'Agotado, y lo siguen mirando' : `Quedan ${i.disp} · vendés ${String(i.por_dia).replace('.', ',')} por día · ${i.dias <= 0 ? 'se termina hoy' : 'alcanza para ' + pl(i.dias, 'día', 'días')}`],
   ganancia_baja: ['📉 Ganancia baja', 'Ganás menos del 15 % (o perdés) en tu precio más bajo. Revisá el costo, el margen propio o la oferta.',
-    i => `${i.pct < 0 ? 'Vendés a pérdida: ' + i.pct + ' %' : 'Ganás ' + i.pct + ' %'} ${A.datos.modalidad === 'minorista' ? 'en el precio al público' : 'en tu precio más bajo (x12)'}${i.con_oferta ? ', por la oferta que tiene' : ''}`],
+    i => `${i.pct < 0 ? 'Vendés a pérdida: ' + i.pct + ' %' : 'Ganás ' + i.pct + ' %'} ${A.datos.modalidad === 'minorista' ? 'en el precio al público' : 'en tu precio más bajo (el de mayor cantidad)'}${i.con_oferta ? ', por la oferta que tiene' : ''}`],
   vistos_sin_venta: ['👀 Muy vistos, sin ventas', 'Llaman la atención pero no se compran. Probá con mejor foto y descripción (✨ ficha con IA), un precio más competitivo o una oferta corta.',
     i => `${pl(i.vistas, 'visita', 'visitas')} en 30 días y ninguna venta${i.foto ? '' : ' · no tiene foto'}`],
   carrito_sin_compra: ['🛒 Van al carrito y no se compran', 'Los eligen y después se arrepienten: revisá el costo del envío, el mínimo de compra y si el precio por cantidad conviene.',

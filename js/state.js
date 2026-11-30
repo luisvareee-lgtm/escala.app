@@ -48,3 +48,28 @@ export const aviso = f => can(f) ? '' : ' <span class="tag warn">🔒 ' + (MIN[f
 // precio de venta en pesos enteros, redondeado hacia arriba a la decena. El round() saca los centavos que deja pasar
 // un costo en pesos a dólares y de vuelta ($70.000 → 70.000,04): si no, quedaba $105.010 en vez de $105.000.
 export const precioArs = (costo, cot, margen) => Math.ceil(Math.round(Number(costo) * Number(cot) * (1 + Number(margen))) / 10) * 10;
+
+// ---- v2.43 · escalas a medida (espejo de escala_de / margen_nivel / precio_nivel de la base) ----
+// La general: x1 · x3 · x6 · x12 (o las cantidades que eligió la tienda) con los márgenes de Ajustes.
+export const cantidades = t => Array.isArray(t.escala_cant) && t.escala_cant.length === 3 ? t.escala_cant.map(Number) : [3, 6, 12];
+export const escalaGeneral = t => { const c = cantidades(t); return { id: null, nombre: 'General', usd_desde: t.usd_desde ?? null, niveles: [{ q: 1, m: +t.margen_1 }, { q: c[0], m: +t.margen_3 }, { q: c[1], m: +t.margen_6 }, { q: c[2], m: +t.margen_12 }] }; };
+export const escalasPropias = t => Array.isArray(t.escalas) ? t.escalas : [];
+// prioridad: la elegida en el producto → la de su categoría → la general ('def' = la general a mano)
+export function escalaDe(t, esc, cat) {
+  const L = escalasPropias(t);
+  const e = (esc && esc !== 'def' && L.find(x => x.id === esc)) || (esc !== 'def' && L.find(x => Array.isArray(x.cats) && x.cats.includes(cat || '')));
+  return e || escalaGeneral(t);
+}
+export function margenNivel(t, esc, qty, may, ovr, conEscalas) {
+  const m1 = +esc.niveles[0].m, o = ovr == null || ovr === '' ? null : +ovr;
+  if (!may) return o != null ? o : m1;
+  let b = m1; if (conEscalas) esc.niveles.forEach(n => { if ((qty || 1) >= +n.q) b = +n.m; });
+  return Math.max(Math.min(+t.margen_piso || 0, b), b + (o != null ? o - m1 : 0));
+}
+// precio (antes de ofertas y combos) llevando qty unidades. p: { costo_usd, margen_override, precio_fijo, precio_unico, escala, categoria }
+export function precioNivel(t, p, qty, may, conEscalas) {
+  const c = Number(p.costo_usd) || 0, pf = Number(p.precio_fijo) > 0 ? Number(p.precio_fijo) : 0, esc = escalaDe(t, p.escala || null, p.categoria);
+  if (pf && (!may || (qty || 1) <= 1 || !conEscalas || c <= 0 || p.precio_unico)) return pf;
+  const v = precioArs(c, t.cotizacion_usd, margenNivel(t, esc, p.precio_unico ? 1 : qty, may, p.margen_override, conEscalas));
+  return pf ? Math.min(pf, v) : v;
+}

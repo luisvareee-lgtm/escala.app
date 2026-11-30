@@ -120,7 +120,7 @@ const precio = (c, d, m) => Math.ceil(c * d * (1 + m / 100) / 10) * 10;   // mis
 
 const PORQUE = [
   ['dolar', 'Tu costo y tu ganancia mandan', 'Cargás el costo y tus márgenes: la app calcula cada precio por cantidad y nunca vendés por debajo de tu margen mínimo.'],
-  ['escalas', 'Precios x1 · x3 · x6 · x12 automáticos', 'Por producto, por categoría o por todo el carrito, desde el plan Pro (y en la prueba gratis). Tu cliente ve cuánto le falta para el próximo precio y la barra del pedido lo empuja a llevar más.'],
+  ['escalas', 'Precios por cantidad a tu medida', 'x1 · x3 · x6 · x12, x1 · x2 · x6 · x12 o las cantidades que quieras, y otras para una categoría o un producto. Desde el plan Pro. Tu cliente ve cuánto le falta para el próximo precio y la barra del pedido lo empuja a llevar más.'],
   ['sync', 'Lista viva, en vez de un PDF', 'Subís la lista nueva del proveedor y la app te muestra qué subió, qué bajó y qué hay de nuevo. Un toque actualiza todo con tu ganancia y te deja listo el aviso para tus clientes.'],
   ['cero', '0% de comisión por venta', 'Gratis hasta 50 productos publicados, con pedidos y visitas ilimitados. No te cobramos un porcentaje de lo que vendés: si querés más, pagás un abono fijo, mensual o anual.']
 ];
@@ -134,14 +134,14 @@ const MAS = [
 ];
 // ¿Cuál es tu caso? Cambia la bajada y los tres puntos del encabezado. Sin elegir, se ve la bajada general (sirve para todos).
 const GENERAL = [null, 'Subís la lista de tu proveedor (foto, PDF o Excel), ponés tu margen y tus clientes te mandan el pedido armado por WhatsApp.',
-  ['Precios por menor y por mayor con el mismo enlace', 'Barra de progreso, x1 · x3 · x6 · x12, tus clientes ahorran, llevan más y sube tu ticket promedio!' , 'Empezás Gratis · Sin comisión por venta']];
+  ['Precios por menor y por mayor con el mismo enlace', 'Barra de progreso, x1 · x3 · x6 · x12 o las cantidades que quieras: tus clientes ahorran, llevan más y sube tu ticket promedio!' , 'Empezás Gratis · Sin comisión por venta']];
 const PERFILES = {
   nuevo: ['Recién empiezo', 'Subís la foto de la lista de tu proveedor, ponés tu margen y hoy mismo tenés tu tienda lista para compartir.',
     ['Lee fotos, capturas, PDF, Excel o el chat de WhatsApp', 'Los pedidos te llegan armados a tu WhatsApp', 'Gratis para siempre hasta 50 productos, sin comisión por venta']],
   tienda: ['Tengo una tienda', 'Tus clientes ven tu catálogo con fotos y precios al día, eligen talle o color, arman el carrito y te mandan el pedido por WhatsApp.',
     ['Vendés las 24 hs, aunque no estés atendiendo el WhatsApp', 'Promos que hacen llevar más: 3x2, 2da unidad al 50 % y envío gratis desde el monto que elijas', 'Sin comisión por venta: la plata entra directo a tu cuenta']],
   mayorista: ['Vendo por mayor', 'Dejá de mandar el PDF. Tus clientes entran a tu tienda, ven el precio según cuánto llevan y te mandan el pedido armado por WhatsApp.',
-    ['Precios x1 · x3 · x6 · x12 automáticos, con tu compra mínima', 'Costo en dólares o en pesos: si cambia el dólar, cambiás un número y se recalcula toda tu lista', 'Subís la lista nueva del proveedor y te marca qué subió, qué bajó y qué es nuevo']],
+    ['Precios por cantidad automáticos (x1 · x3 · x6 · x12 o las cantidades que quieras), con tu compra mínima por monto o por unidades', 'Costo en dólares o en pesos: si cambia el dólar, cambiás un número y se recalcula toda tu lista', 'Subís la lista nueva del proveedor y te marca qué subió, qué bajó y qué es nuevo']],
 };   // v2.32.2: en la portada, solo estos tres (lo demás está adentro del panel)
 const perfilHtml = () => { const [, sub, pts] = PERFILES[LP.perfil] || GENERAL; return `<p class="lp-bajada">${sub}</p><ul class="lp-pts">${pts.map(x => `<li><i>${ICO.ok}</i>${x}</li>`).join('')}</ul>`; };
 on('lp-perfil', d => { if (!PERFILES[d.k]) return; LP.perfil = d.k; demoModo(d.k === 'mayorista' ? 'mayor' : 'menor'); const b = $('#lp-perfil-in'); if (b) b.innerHTML = perfilHtml(); document.querySelectorAll('[data-act=lp-perfil]').forEach(x => { const on_ = x.dataset.k === d.k; x.classList.toggle('on', on_); x.setAttribute('aria-pressed', on_); }); });
@@ -162,7 +162,7 @@ const FAQ = [
 // Comparación general (sin nombrar a nadie): datos de los planes publicados por plataformas líderes, a la fecha de REFERENCIA.
 const VS = [
   ['Comisión por cada venta', '0%, siempre', 'Hasta 2% si no cobrás con su medio de pago', '0%'],
-  ['Precios por cantidad (x1 · x3 · x6 · x12)', 'Automáticos, desde el plan Pro', 'Un solo descuento por cantidad, o variantes cargadas a mano producto por producto', 'A mano, en cada mensaje'],
+  ['Precios por cantidad (x1 · x3 · x6 · x12 o las que quieras)', 'Automáticos, desde el plan Pro', 'Un solo descuento por cantidad, o variantes cargadas a mano producto por producto', 'A mano, en cada mensaje'],
   ['Pedidos por WhatsApp', 'Te llega el pedido armado: detalle, total, envío y tu alias', 'Según el plan o con apps aparte', 'Lo armás mensaje por mensaje'],
   ['Precio calculado desde tu costo y el dólar', 'Sí: cambia el dólar y se recalcula todo', 'Cargás el precio final de cada producto', 'Rehacés la lista entera'],
   ['Cargar la lista del proveedor', 'Excel o CSV en todos los planes; fotos, capturas, chats de WhatsApp y PDF desde el plan Pro', 'Una planilla con su formato', 'No aplica'],
@@ -281,7 +281,7 @@ export function inicio(app) {
 
   <ul class="lp-conf"><li><i>${ICO.cero}</i><b>0% de comisión</b>por cada venta</li><li><i>${ICO.infinito}</i><b>Gratis</b>hasta 50 productos, sin límite de pedidos</li><li><i>${ICO.candado}</i><b>Sin permanencia</b>te vas cuando quieras</li><li><i>${ICO.chat}</i><b>Soporte humano real</b>te ayudamos a armar tu tienda</li></ul>
   ${rapidoHtml()}
-  <section class="lp-sec lp-gbsec"><div class="lp-gbsec-tx"><h2>Así compra tu cliente: cada escalón baja el precio</h2><p class="lp-sub">Precios por cantidad x1 · x3 · x6 · x12, automáticos. Tocá <b>+</b> y mirá cómo baja: son los precios reales de un producto de <b>Lua Beauty</b>.</p>
+  <section class="lp-sec lp-gbsec"><div class="lp-gbsec-tx"><h2>Así compra tu cliente: cada escalón baja el precio</h2><p class="lp-sub">Precios por cantidad automáticos: x1 · x3 · x6 · x12 o las cantidades que quieras. Tocá <b>+</b> y mirá cómo baja: son los precios reales de un producto de <b>Lua Beauty</b>.</p>
     <p class="lp-real"><img src="/img/lua/lua-logo.png" alt="" width="28" height="28" loading="lazy">Tienda real de Lua Beauty · cosmética y skincare</p></div><div id="lp-gb">${gbHtml()}</div></section>
 
   <section class="lp-sec" id="probar"><h2>Probalo con tu lista, sin registrarte</h2><p class="lp-sub">${N} lee la lista de tu proveedor, calcula tus precios con tu ganancia y te arma la tienda para recibir pedidos por WhatsApp.</p>

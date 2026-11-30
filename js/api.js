@@ -44,7 +44,13 @@ const amable = m => {
   if (/Auth session missing|session_not_found|JWT expired/i.test(m)) return 'El enlace venció. Pedí uno nuevo en “Olvidé mi contraseña”.';
   if (/For security purposes|rate limit|over_email_send_rate_limit/i.test(m)) return 'Ya te mandamos un enlace hace poco. Esperá un minuto y probá de nuevo.';
   if (/rate limit|too many/i.test(m)) return 'Demasiados intentos. Esperá unos minutos.';
-  if (/margenes_ordenados/.test(m)) return 'Los márgenes deben ir de mayor a menor: x1 ≥ x3 ≥ x6 ≥ x12.';
+  if (/margenes_ordenados/.test(m)) return 'Los márgenes deben ir de mayor a menor: el de 1 unidad, el más alto; el de mayor cantidad, el más bajo.';
+  if (/tenants_escala_cant_chk/.test(m)) return 'Las cantidades van de menor a mayor, desde 2 (por ejemplo x3 · x6 · x12).';
+  if (/tenants_usd_desde_chk/.test(m)) return 'Elegí desde qué cantidad se cobra en dólares entre las de tu escala.';
+  if (/tenants_escalas_chk/.test(m)) return 'Revisá tus escalas: cada una con nombre, cantidades de menor a mayor, márgenes de mayor a menor y cada categoría en una sola escala.';
+  if (/products_precio_fijo_chk/.test(m)) return 'El precio de venta fijo tiene que ser mayor a $0.';
+  if (/products_escala_chk/.test(m)) return 'Esa escala no existe. Elegí otra.';
+  if (/column .*(escala_cant|usd_desde|escalas|precio_fijo).* does not exist|Could not find the '(escala_cant|usd_desde|escalas|precio_fijo|escala)' column/i.test(m)) return 'Falta correr la migración 39 en Supabase (escalas a medida).';
   if (/tenants_envios_chk/.test(m)) return 'Revisá los métodos de envío: cada uno necesita nombre (2 a 60 letras) y un costo válido.';
   if (/tenants_diseno_chk/.test(m)) return 'Revisá el diseño: algún texto es muy largo o la imagen no es un enlace https://.';
   if (/orders_nota_chk|orders_seg_chk/.test(m)) return 'La nota admite hasta 500 caracteres y el seguimiento hasta 120.';
