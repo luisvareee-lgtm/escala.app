@@ -50,7 +50,7 @@ const creible = x => x && x.costo >= 100 && (String(x.nombre || '').match(/\p{L}
 let _tasas = null;
 async function tasasDelDia() { if (_tasas) return; try { const c = await api.cambio(); _tasas = (c && c.tasas) || {}; usarTasas(_tasas); } catch (e) { _tasas = {}; } }
 async function deArchivo(f, pre = '') {
-  const r = await leerArchivo(f, m => { DM.msg = pre + m; const e = $('#dm-prog'); if (e) e.textContent = pre + m; }, { fotos: 24, achicar: miniatura });   // en la demo alcanza con las fotos de las primeras tarjetas
+  const r = await leerArchivo(f, m => { DM.msg = pre + m; const e = $('#dm-prog'); if (e) e.textContent = pre + m; }, { fotos: 48, fotosPdf: true, achicar: miniatura });   // en la demo alcanza con las fotos de las primeras tarjetas
   if (r.tipo === 'tabla') {
     const det = detectarTabla(r.filas); if (det.map.nombre == null || (det.map.precio == null && det.map.costo == null)) throw new Error('No encontramos las columnas de nombre y precio en esa planilla.');
     const L = tablaAProductos(det, det.map, { moneda: r.moneda && r.moneda !== 'ars' ? r.moneda : 'ars', tipo: 'costo', cot: DM.dolar, margen: 0 });
@@ -92,6 +92,11 @@ async function deArchivo(f, pre = '') {
       if (out.length >= 24) break;
     }
     return out;
+  }
+  if (r.pdf && r.pdf.fotos.size) {   // v2.46.1: catálogo en PDF con fotos (de Google Sheets, Canva, Word…): cada producto con la foto de su fila
+    const L = parsearLista(r.texto || '', DM.dolar, 'General', 'ars', { lineas: true });
+    for (const x of L) { const ft = r.pdf.fotos.get(x._linea); if (ft) x.foto = await miniatura(ft); }
+    return limpio(L);
   }
   return deTexto(r.texto || '');
 }
