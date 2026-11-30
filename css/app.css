@@ -659,7 +659,7 @@ details.card > summary { cursor: pointer; }
 .esc-bar b{color:var(--t1)}
 .esc-track{position:relative;height:8px;border-radius:99px;background:var(--bg3);margin:8px 8px 0 2px}
 .esc-track i{display:block;height:100%;border-radius:99px;background:var(--ec);transition:width .45s cubic-bezier(.2,.8,.2,1)}
-.esc-track span{position:absolute;top:11px;transform:translateX(-50%);font-size:.62rem;font-weight:800;color:var(--t3);font-style:normal}
+.esc-track span{position:absolute;top:11px;transform:translateX(-50%);font-size:.62rem;font-weight:800;color:var(--t3);font-style:normal;white-space:nowrap}
 .esc-track span:last-child{transform:translateX(-100%)}
 .esc-track span::before{content:'';position:absolute;top:-13px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--bg2);border:2px solid var(--bd2);box-sizing:border-box}
 .esc-track span:last-child::before{left:auto;right:-2px;margin:0}
@@ -2216,3 +2216,29 @@ input.fi.rev-pct{width:96px;flex:none}
 @keyframes cdSalto{from{transform:translateY(-55%);opacity:.15}}
 @keyframes tBrillo{0%,100%{background-position:100% 0}50%{background-position:0 0}}
 @keyframes tNeon{0%,100%{text-shadow:0 0 14px color-mix(in srgb,var(--ac) 35%,transparent)}50%{text-shadow:0 0 30px color-mix(in srgb,var(--ac) 70%,transparent)}}
+
+/* ---------- v2.43 · escalas a medida ---------- */
+.aj-mq{gap:8px}
+.aj-nv{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px;border:1px solid var(--bd);border-radius:var(--rs);background:var(--bg)}
+.aj-nv label{display:flex;flex-direction:column;gap:2px;min-width:0}
+.aj-q{display:flex;align-items:center;gap:4px}.aj-q b{font-weight:800;color:var(--t2)}.aj-q .fi{min-width:0}
+.aj-escd summary{cursor:pointer;font-weight:700}
+#aj-escs{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.esc-card{border:1px solid var(--bd);border-radius:var(--rs);background:var(--bg2);padding:10px}
+.esc-h{display:flex;gap:8px;align-items:center;margin-bottom:8px}.esc-h .fi{flex:1;min-width:0;font-weight:700}
+.esc-del{color:var(--red);flex:none}
+.esc-t{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.esc-f{display:grid;grid-template-columns:minmax(64px,.8fr) minmax(64px,.8fr) minmax(0,1.4fr) 28px;gap:6px;align-items:center}
+.esc-f .fi{min-width:0;padding-left:8px;padding-right:8px}
+.esc-hd small{font-size:.68rem;font-weight:700;color:var(--t3)}
+.esc-q{display:flex;align-items:center;gap:3px;min-width:0}.esc-q b{font-weight:800;color:var(--t2)}
+.esc-x{width:28px;height:28px;border-radius:99px;border:1px solid var(--bd2);background:var(--bg);color:var(--t3);cursor:pointer;font-size:.8rem}
+.esc-cats{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.esc-cats .chipf small{font-weight:600;opacity:.7}
+.pprev .pp-esc{background:none;border:0;padding:0;text-align:left}
+.pprev .pp-usd{border-color:var(--green)}.pprev .pp-usd b{color:var(--green)}
+/* mayorista por escalas: grande el mejor precio y abajo, discreto, el precio por unidad */
+.pmay{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;line-height:1.2}
+.pmay-q{font-size:.72rem;font-weight:700;color:var(--green)}
+.pmay+.desde-may{margin-top:1px}
+.vt-p .vt-pq{color:var(--green);font-weight:700}
