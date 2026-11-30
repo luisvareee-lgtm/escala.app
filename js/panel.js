@@ -24,7 +24,8 @@ import { guiaHtml, ayudaHtml, arranqueHtml } from './guia.js';
 import { urlTiendaDe, MARCA } from './marca.js';
 import { planesHtml, avisoPlan } from './planes.js';
 import { demoPendienteHtml, filasDemo, descartarDemo } from './demo.js';
-import { buscarMaestro, nombreDe, claveM, decidir } from './maestro.js';
+import { buscarMaestro, nombreDe, claveM, decidir, conMarca, maestroError } from './maestro.js';
+import { maeMasivoHtml, sinDescripcion } from './mae_masivo.js';
 import { hayPromo, promoSecHtml, promoDe, promoChip, usarPrecio, propiaDe } from './promo_ui.js';
 import { vistaTiendaTab, trasPintarTienda, irSeccion, resetTT } from './tienda_tab.js';
 import { promosModal, usarPrecioPromo } from './promos_hub.js';
@@ -174,7 +175,7 @@ function cupoHtml() {
 }
 function productos() {
   CUPO = idsEnCupo(P.t, P.prods || []);
-  return `${cupoHtml()}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn btn-p btn-sm" data-act="p-nuevo">+ Producto</button><button class="btn btn-s btn-sm" data-act="p-importar">📥 Cargar o actualizar lista</button>${can('pdf') ? '<button class="btn btn-s btn-sm" data-act="p-catalogo">📄 Catálogo PDF</button>' : ''}<button class="btn btn-s btn-sm${Q.fly ? ' on' : ''}" data-act="pf-modo" id="pf-modo">📸 Crear flyer</button></div>
+  return `${cupoHtml()}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn btn-p btn-sm" data-act="p-nuevo">+ Producto</button><button class="btn btn-s btn-sm" data-act="p-importar">📥 Cargar o actualizar lista</button>${can('pdf') ? '<button class="btn btn-s btn-sm" data-act="p-catalogo">📄 Catálogo PDF</button>' : ''}<button class="btn btn-s btn-sm${Q.fly ? ' on' : ''}" data-act="pf-modo" id="pf-modo">📸 Crear flyer</button>${!P.miembro && sinDescripcion().length ? `<button class="btn btn-s btn-sm" data-act="mm-abrir" title="Las busca en el catálogo de Eskalapp">📚 Completar descripciones (${sinDescripcion().length})</button>` : ''}</div>
   ${Q.fly ? `<div class="pf-bar" id="pf-bar"><span>${Q.fly.length ? `<b>${Q.fly.length}</b> ${Q.fly.length === 1 ? 'producto elegido' : 'productos elegidos'} (hasta 4)` : 'Tocá de 1 a 4 productos para tu flyer'}</span><button class="btn btn-p btn-sm" data-act="pf-crear" ${Q.fly.length ? '' : 'disabled'}>📸 Armar flyer</button><button class="btn btn-s btn-sm" data-act="pf-modo">Cancelar</button></div>` : ''}
   ${vistaProductos(!!Q.fly)}`;
 }
@@ -237,7 +238,7 @@ function flyerDe(ids, badge) {
       videoEmpezar: d => api.videoIA(d), videoEstado: j => api.videoIAEstado(j), cupos: () => api.iaMisCupos(),
       sugerir: can('fichas') ? d => api.fichaIA({ ...d, modo: 'beneficios' }) : null } });
   // v2.46: sin descripción, se busca en el catálogo maestro (para las notas del perfume o los beneficios del flyer)
-  if (L.length === 1 && !L[0].descripcion) buscarMaestro([L[0].nombre]).then(M => { const r = decidir(L[0].nombre, M.get(L[0].nombre)); if (r && r.tipo === 'seguro' && r.m.descripcion) completarDesc(0, r.m.descripcion); }).catch(() => { });
+  if (L.length === 1 && !L[0].descripcion) { const q = conMarca(L[0].nombre, L[0].marca); buscarMaestro([q]).then(M => { const r = decidir(q, M.get(q)); if (r && r.tipo === 'seguro' && r.m.descripcion) completarDesc(0, r.m.descripcion); }).catch(() => { }); }
 }
 // v2.46 · la escena IA queda guardada en el producto: se sube a tus fotos y se anota en el producto
 async function guardarEscena(it, blob) {
@@ -310,6 +311,7 @@ function modal() {
     <button class="btn btn-p" type="submit">Guardar</button>${p.id ? '<button type="button" class="btn btn-s" style="margin-top:8px;color:var(--red)" data-act="p-borrar" data-id="' + p.id + '">Eliminar producto</button>' : ''}<button type="button" class="btn btn-s" style="margin-top:8px" data-act="p-cerrar">Cancelar</button></form></div></div>`;
   }
   if (m.tipo === 'masivo') return modalMasivo(m);
+  if (m.tipo === 'mae-masivo') return maeMasivoHtml();   // v2.50.1
   if (m.tipo === 'borrar-masivo') return modalBorrar();
   if (m.tipo === 'ped') return modalPedido(m);
   if (m.tipo === 'msj') return modalMensajes();
@@ -459,8 +461,9 @@ on('p-mae', async () => {
   const f = document.querySelector('form[data-submit=p-prod]'), bx = $('#p-mae'); if (!f || !bx) return;
   const n = f.nombre.value.trim(); if (claveM(n).length < 4) { bx.innerHTML = '<p class="hint">Escribí el nombre primero.</p>'; return; }
   bx.innerHTML = '<p class="hint">Buscando…</p>';
-  const L = ((await buscarMaestro([n])).get(n) || []).filter(m => m.puntaje >= 0.5); P.modal.mae = L;
-  bx.innerHTML = L.length ? `<div class="mae-l">${L.map((m, i) => `<div class="mae-o">${m.foto_url ? `<img src="${esc(m.foto_url)}" alt="">` : ''}<span><b>${esc(nombreDe(m))}</b><small>${esc([m.marca, m.categoria].filter(Boolean).join(' · '))}${m.descripcion ? ' · con descripción' : ''}${m.foto_url ? ' · con foto' : ''}</small></span><button type="button" class="btn btn-p btn-sm" data-act="p-mae-usar" data-i="${i}">Usar</button></div>`).join('')}</div>` : '<p class="hint">No lo encontramos en el catálogo.</p>';
+  const q = conMarca(n, f.marca.value);   // v2.50.1: con la marca adelante si el nombre no la trae
+  const L = ((await buscarMaestro([q], { forzar: true })).get(q) || []).filter(m => m.puntaje >= 0.5); P.modal.mae = L;
+  bx.innerHTML = L.length ? `<div class="mae-l">${L.map((m, i) => `<div class="mae-o">${m.foto_url ? `<img src="${esc(m.foto_url)}" alt="">` : ''}<span><b>${esc(nombreDe(m))}</b><small>${esc([m.marca, m.categoria].filter(Boolean).join(' · '))}${m.descripcion ? ' · con descripción' : ''}${m.foto_url ? ' · con foto' : ''}</small></span><button type="button" class="btn btn-p btn-sm" data-act="p-mae-usar" data-i="${i}">Usar</button></div>`).join('')}</div>` : maestroError() ? `<div class="err-box">No pudimos buscar en el catálogo: ${esc(maestroError())}</div>` : '<p class="hint">No lo encontramos en el catálogo. Si lo conocés, escribilo con la marca y el nombre del perfume (sin el tamaño).</p>';
 });
 on('p-mae-usar', d => {
   const m = (P.modal.mae || [])[+d.i], f = document.querySelector('form[data-submit=p-prod]'); if (!m || !f) return;

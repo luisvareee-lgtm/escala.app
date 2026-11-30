@@ -207,6 +207,7 @@ export const api = {
   listaMayoristaDemo: async slug => ok(await sb.rpc('catalogo_mayorista_demo', { p_slug: slug })) || [],
   // v2.45 · catálogo maestro: buscar (hasta 300 nombres), contar el uso y que el administrador sume o corrija
   maestroBuscar: async nombres => ok(await sb.rpc('maestro_buscar', { p_nombres: nombres })) || [],
+  productosCompletar: async lista => ok(await sb.rpc('productos_completar', { p: lista })),   // v2.50.1
   maestroUsado: async ids => { try { await sb.rpc('maestro_usado', { p_ids: ids }); } catch (e) { } },
   maestroGuardar: async p => ok(await sb.rpc('maestro_guardar', { p })),
   // v2.49 · marcas del catálogo (para agrupar por marca), sugerencias de los comercios y carga por CSV (administrador)

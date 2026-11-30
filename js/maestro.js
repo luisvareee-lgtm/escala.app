@@ -9,23 +9,38 @@ export const claveM = t => String(t || '').toLowerCase().normalize('NFD').replac
 const palabras = t => (claveM(t).match(/[a-z]{3,}/g) || []).length;
 const CACHE = new Map();   // clave del nombre → [coincidencias] (por visita)
 let apagado = false;        // base sin la migración 41: no se vuelve a intentar
+// v2.50.1 · un error pasajero (muchas búsquedas seguidas, la red) ya no apaga el catálogo toda la visita: se pausa
+// 5 minutos para el importador (que busca solo) y el botón "Completar" puede reintentar y muestra el motivo.
+let pausaHasta = 0, ultimoError = '';
 
-// busca los que falten (de a 300) y devuelve Map(nombre → [coincidencias])
-export async function buscarMaestro(nombres) {
+// busca los que falten (de a 300) y devuelve Map(nombre → [coincidencias]). o.forzar: reintenta aunque esté en pausa.
+export async function buscarMaestro(nombres, o = {}) {
+  ultimoError = '';
   const pend = [...new Set(nombres.map(n => String(n || '').trim()).filter(n => claveM(n).length >= 4 && !CACHE.has(claveM(n))))];
-  for (let i = 0; i < pend.length && !apagado; i += 300) {
+  if (apagado || (!o.forzar && Date.now() < pausaHasta)) pend.length = 0;
+  for (let i = 0; i < pend.length; i += 300) {
     const lote = pend.slice(i, i + 300);
     try {
       const r = await api.maestroBuscar(lote);
       lote.forEach(n => CACHE.set(claveM(n), []));
       (r || []).forEach(x => { const n = lote[x.i - 1]; if (n != null) CACHE.get(claveM(n)).push(x); });
-    } catch (e) { apagado = true; break; }   // base sin la migración 41 o muchas búsquedas: en esta visita no se insiste
+    } catch (e) {
+      const m = String((e && e.message) || '');
+      if (/maestro_buscar|schema cache|does not exist|PGRST202/i.test(m)) apagado = true; else pausaHasta = Date.now() + 5 * 60e3;
+      ultimoError = m || 'No se pudo consultar el catálogo.'; break;
+    }
   }
   const out = new Map(); nombres.forEach(n => { const k = claveM(n); if (CACHE.has(k)) out.set(n, CACHE.get(k)); });
   return out;
 }
 export const enCache = n => CACHE.get(claveM(n)) || null;
-export const maestroApagado = () => apagado;
+export const maestroApagado = () => apagado || Date.now() < pausaHasta;
+export const maestroError = () => ultimoError;
+// v2.50.1 · se busca con la marca adelante si el nombre no la trae ("YARA ROSA 100ML" + Lattafa → "Lattafa YARA ROSA 100ML")
+export const conMarca = (nombre, marca) => {
+  const n = String(nombre || '').trim(), m = String(marca || '').trim();
+  return m && claveM(m).length >= 2 && !(' ' + claveM(n) + ' ').includes(' ' + claveM(m) + ' ') ? (m + ' ' + n).slice(0, 200) : n;
+};
 
 export function decidir(nombre, M) {
   if (!M || !M.length) return null;
