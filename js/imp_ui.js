@@ -7,6 +7,7 @@ import { urlTiendaDe } from './marca.js';
 import { parsearLista, detectarTabla, tablaAProductos, leerArchivo, cruzar, CAMPOS, clave, deTextoDeFoto, nombreDeArchivo, deArchivoNombre, nombreCreible, ocr, usarTasas, infoOcr } from './importer.js';
 import { redimensionar } from './img.js';
 import { parsearPublicacion, listaCatalogo, unirCatalogos } from './publicacion.js';
+import { buscarMaestro, enCache, decidir, completar, nombreDe, claveM, maestroApagado } from './maestro.js';
 import { traerDeLaWeb, aFilas, enMoneda, traducirProductos, traducirLista, urlBusqueda, idiomaDe, queSePego, NOMBRE_IDIOMA, MAX_PRODUCTOS, MAX_FICHAS } from './webprov.js';
 import { asisSwitch } from './asistente.js';
 
@@ -82,7 +83,7 @@ function procesar() {
   const enCat = new Set(unirCatalogos([...cats.values()]));
   I.fotos.forEach(f => {
     if (cats.has(f.uid)) { const usd = I.opts.moneda === 'usd', aP = v => usd ? Math.round(v * c) : v;
-      cats.get(f.uid).forEach((x, i) => { if (!enCat.has(x)) return; out.push(ajuste({ nombre: x.nombre, costo_usd: usd ? x.precio : Math.round(x.precio / c * 10000) / 10000, precio_ars: aP(x.precio), categoria: x.categoria || 'General', variantes: [], ...(x.detalle ? { descripcion: x.detalle } : {}), ...(x.escalas && I.opts.escalas !== 'no' ? { escalas: x.escalas.map(e => ({ q: e.q, p: aP(e.p) })) } : {}), uid: f.uid + '-c' + i, fuente: f.archivo + ' · catálogo', revisar: x.cortado })); });
+      cats.get(f.uid).forEach((x, i) => { if (!enCat.has(x)) return; out.push(ajuste({ nombre: x.nombre, costo_usd: usd ? x.precio : Math.round(x.precio / c * 10000) / 10000, precio_ars: aP(x.precio), categoria: x.categoria || 'General', variantes: [], ...(x.detalle ? { descripcion: x.detalle } : {}), ...(x.escalas && I.opts.escalas !== 'no' ? { escalas: x.escalas.map(e => ({ q: e.q, p: aP(e.p) })) } : {}), uid: f.uid + '-c' + i, fuente: f.archivo + ' · catálogo', revisar: x.cortado, cortado: x.cortado })); });
       return; }
     if (I.fotoModo === 'lista' && !f.leyenda) {   // la foto es una LISTA con varios productos
       parsearLista(f.texto, c, 'General', I.opts.moneda).forEach((x, i) => out.push(ajuste({ ...x, uid: f.uid + '-' + i, fuente: f.archivo })));
@@ -115,6 +116,23 @@ function procesar() {
     if (e.nombre != null) it.nombre = e.nombre;
     if (e.costoArs != null) { it.precio_ars = e.costoArs; it.costo_usd = e.costoArs > 0 ? Math.round(e.costoArs / c * 10000) / 10000 : null; it.inferido = false; }
   });
+  // v2.45 · catálogo maestro: lo que entró incompleto se completa (nombre cortado, marca, descripción, foto)
+  out.forEach(x => {
+    const e = I.ed[x.uid] || {}; if (e.sinMaestro || !(x.nombre || '').trim()) return;
+    const orig = x.nombre, M = enCache(orig); if (!M || !M.length) return;
+    const elegido = e.maestroId != null ? M.find(m => m.id === e.maestroId) : null;
+    const d = elegido ? { tipo: 'seguro', m: elegido, opciones: M } : decidir(orig, M); if (!d) return;
+    x.maestro = { tipo: d.tipo, opciones: d.opciones || [], orig };
+    if (d.tipo === 'marca' && !x.marca) x.marca = d.marca;
+    if (d.tipo !== 'seguro') return;
+    const kc = claveM(nombreDe(d.m)), ko = claveM(orig), renom = !!elegido || !!x.cortado || (kc.startsWith(ko) && kc !== ko);
+    const c = completar(x, d.m, renom && e.nombre == null);
+    if (c.nombre) x.nombre = c.nombre; if (c.marca) x.marca = c.marca; if (c.descripcion) x.descripcion = c.descripcion;
+    if (c.foto_url && !x.foto && !x.imagen_url) { x.imagen_url = c.foto_url; x.fotoMaestro = true; }
+    Object.assign(x.maestro, { id: d.m.id, nombre: nombreDe(d.m), renombrado: !!c.nombre, completo: Object.keys(c) });
+  });
+  const faltanM = out.filter(x => (x.nombre || '').trim() && !(I.ed[x.uid] || {}).sinMaestro && !enCache(x.nombre)).map(x => x.nombre);
+  if (faltanM.length && !I.buscandoM && !maestroApagado()) { I.buscandoM = true; buscarMaestro(faltanM.slice(0, 900)).finally(() => { I.buscandoM = false; procesar(); refrescar(); }); }
   const rech = new Set(Object.entries(I.ed).filter(([, e]) => e.mismo === false).map(([u]) => u));
   let items = cruzar(out.filter(x => (x.nombre || '').trim() || x.foto), P.prods, rech);
   items.forEach(x => { if (x.duda && I.ed[x.uid] && I.ed[x.uid].mismo === true) x.duda = false; });
@@ -127,6 +145,15 @@ function procesar() {
   });
   I.items = items.length ? items : null;
 }
+// v2.45 · lo que aportó el catálogo maestro (o las opciones para elegir)
+function mLinea(x) {
+  const m = x.maestro; if (!m) return '';
+  if (m.id) return `<br><small class="imp-m">📚 Completado con el catálogo${m.renombrado ? ` (antes: “${esc(m.orig)}”)` : ''}${x.fotoMaestro ? ' · con foto' : ''} <button type="button" class="linkb" data-act="i-msin" data-u="${esc(x.uid)}">Deshacer</button></small>`;
+  if (!m.opciones.length) return m.tipo === 'marca' ? '<br><small class="imp-m">📚 Marca del catálogo</small>' : '';
+  return `<br><select class="fi fi-s imp-msel" data-change="i-mel" data-u="${esc(x.uid)}" aria-label="Elegir del catálogo maestro"><option value="">📚 ¿Es alguno de estos?</option>${m.opciones.map(o => `<option value="${o.id}">${esc(nombreDe(o))}</option>`).join('')}<option value="no">Ninguno</option></select>`;
+}
+on('i-msin', d => { I.ed[d.u] = { ...(I.ed[d.u] || {}), sinMaestro: true, maestroId: null }; procesar(); refrescar(); });
+on('i-mel', (d, el) => { const e = I.ed[d.u] = { ...(I.ed[d.u] || {}) }; if (el.value === 'no') e.sinMaestro = true; else if (el.value) { e.maestroId = Number(el.value); e.sinMaestro = false; } procesar(); refrescar(); });
 const listos = () => (I.items || []).filter(x => x.incluir && x.costo_usd > 0 && (x.nombre || '').trim());
 const pv = costoUsd => precioArs(costoUsd, cot(), Number(I.pub.margen) / 100);
 const etiquetaUnidad = (u, n) => { const b = (UNIDADES.find(x => x[0] === u) || ['', 'Unidad'])[1]; return CON_CONTENIDO.includes(u) && n ? `${b} x${n}` : b; };
@@ -230,7 +257,7 @@ function fila(x) {
   const costoArs = x.costo_usd > 0 ? Math.round(x.costo_usd * cot()) : '';
   return `<tr class="${x.incluir ? '' : 'off'}"><td><input type="checkbox" aria-label="Incluir" data-change="i-inc" data-u="${esc(x.uid)}" ${x.incluir ? 'checked' : ''}></td>
     <td>${x.fotoUrl ? `<img class="imp-th${x.usoFoto === 'no' ? ' imp-th-no' : ''}" src="${esc(x.fotoUrl)}" alt=""><select class="imp-uso" aria-label="Foto para la tienda" data-change="i-uso" data-u="${esc(x.uid)}"><option value="usar" ${x.usoFoto === 'usar' ? 'selected' : ''}>Usar foto</option><option value="no" ${x.usoFoto === 'no' ? 'selected' : ''}>Sin foto</option><option value="recortar">✂️ Recortar…</option></select>${x.captura ? '<small class="muted">captura</small>' : ''}` : x.imagen_url ? `<img class="imp-th" src="${esc(x.imagen_url)}" alt="" loading="lazy">` : ''}</td>
-    <td><input class="fi fi-s" maxlength="160" value="${esc(x.nombre || '')}" placeholder="Escribí el nombre" data-input="i-ed" data-u="${esc(x.uid)}" data-k="nombre">${x.revisar ? ' <span title="Leído de una foto: revisalo">🔎</span>' : ''}${x.variantes && x.variantes.length ? '<br><small class="muted">' + esc(x.variantes.join(', ')) + '</small>' : ''}${x.escalas ? `<br><small class="imp-esc">🔢 ${x.escalas.map((e, i) => `x${i === 0 && x.minimo ? x.minimo : e.q} ${fmt(e.p)}`).join(' · ')}</small>` : x.minimo ? `<br><small class="imp-esc">Desde ${x.minimo} u.</small>` : ''}${x.descripcion ? `<br><small class="muted imp-desc" title="${esc(x.descripcion)}">📝 ${esc(x.descripcion.length > 110 ? x.descripcion.slice(0, 110) + '…' : x.descripcion)}</small>` : ''}<br><small class="muted">${esc(x.fuente || '')}${x.activo === false ? ' · estaba oculto' : ''}</small></td>
+    <td><input class="fi fi-s" maxlength="160" value="${esc(x.nombre || '')}" placeholder="Escribí el nombre" data-input="i-ed" data-u="${esc(x.uid)}" data-k="nombre">${x.revisar ? ' <span title="Leído de una foto: revisalo">🔎</span>' : ''}${x.variantes && x.variantes.length ? '<br><small class="muted">' + esc(x.variantes.join(', ')) + '</small>' : ''}${mLinea(x)}${x.escalas ? `<br><small class="imp-esc">🔢 ${x.escalas.map((e, i) => `x${i === 0 && x.minimo ? x.minimo : e.q} ${fmt(e.p)}`).join(' · ')}</small>` : x.minimo ? `<br><small class="imp-esc">Desde ${x.minimo} u.</small>` : ''}${x.descripcion ? `<br><small class="muted imp-desc" title="${esc(x.descripcion)}">📝 ${esc(x.descripcion.length > 110 ? x.descripcion.slice(0, 110) + '…' : x.descripcion)}</small>` : ''}<br><small class="muted">${esc(x.fuente || '')}${x.activo === false ? ' · estaba oculto' : ''}</small></td>
     <td><input class="fi fi-s" type="number" min="0" step="any" value="${costoArs}" placeholder="$" data-input="i-ed" data-u="${esc(x.uid)}" data-k="costo" style="max-width:110px">${x.inferido ? '<br><small class="muted">número sin $: revisalo</small>' : ''}</td>
     ${I.destino === 'mis' ? `<td class="r">${x.costo_usd > 0 ? fmt(x.existente && !x.duda ? ventaDe(x.existente, x.costo_usd) : pv(x.costo_usd)) : '—'}</td>` : ''}<td>${estado}</td></tr>`;
 }
@@ -754,6 +781,7 @@ on('i-ok', async () => {
       const vistos = new Set(); filas.forEach(f => { if (!f.sku) return; const k = clave(f.sku); if (vistos.has(k) || P.prods.some(p => p.sku && clave(p.sku) === k)) f.sku = null; else vistos.add(k); });
       progreso('Guardando productos…');
       const fueraCupo = pausarFueraDeCupo(filas);   // v2.33: plan Gratis, hasta 50 publicados (100 las tiendas de antes de la v2.40)
+      const usM = nuevos.filter(x => x.maestro && x.maestro.id).map(x => x.maestro.id); if (usM.length) api.maestroUsado(usM);   // v2.45
       if (filas.length) { try { await api.insertarProductos(filas); } catch (e) {   // base sin la migración 40: se guardan sin precios por cantidad propios ni mínimo
         if (!/precios_cant|minimo|migraci[oó]n 40/i.test(e.message)) throw e; filas.forEach(f => { delete f.precios_cant; delete f.minimo; }); await api.insertarProductos(filas); I.aviso40 = true; } }
       for (let i = 0; i < upd.length; i += 6) await Promise.all(upd.slice(i, i + 6).map(x => { const c = { costo_usd: x.costo_usd }; if (x.stock != null) c.stock = x.stock; else if (x.agotado) c.stock = 0; if (x.imagen_url && !x.existente.imagen_url) c.imagen_url = x.imagen_url; if (x.escalas && 'precios_cant' in x.existente) c.precios_cant = x.escalas; return api.guardarProducto(x.existente.id, c); }));

@@ -105,7 +105,7 @@ const planCard = p => {
   const gratis = !(p.precio > 0), an = !gratis && LP.anual && ANUAL, pr = an ? p.precio * ANUAL : p.precio, [btn, nota] = BOTON[p.id] || [CTA, ''];
   const tag = p.badge ? `<span class="tag${gratis ? ' ok' : ''}">${esc(p.badge)}</span>` : '';
   return `<div class="lp-plan${p.destacado ? ' on glow' : ''}${gratis ? ' lp-plan-gratis' : ''}" data-plan="${p.id}">${tag}<h3>${esc(p.nombre)}</h3><p class="hint">${esc(p.para)}</p>
-      <div class="lp-precio">${gratis ? '$0' : fmt(an ? pr / 12 : pr)}<small>/mes</small></div>${gratis ? '<p class="pl-ahorro">Gratis para siempre</p>' : an ? `<p class="pl-ahorro">Pagando el año (${fmt(pr)}) · ahorrás ${fmt(p.precio * 12 - pr)}</p>` : ''}
+      <div class="lp-precio">${gratis ? '$0' : fmt(pr)}<small>${an && !gratis ? '/año' : '/mes'}</small></div>${gratis ? '<p class="pl-ahorro">Gratis para siempre</p>' : an ? `<p class="pl-ahorro">${fmt(pr / 12)} por mes · ahorrás ${fmt(p.precio * 12 - pr)} (2 meses gratis)</p>` : ''}
       ${lista(p.incluye)}<a class="btn ${p.destacado ? 'btn-p' : 'btn-s'}" href="#/registro">${btn}</a><small class="lp-plan-nota">${nota}</small></div>`;
 };
 const planesLanding = () => `<div class="lp-planes lp-planes3">${PLANES.map(planCard).join('')}</div>`;

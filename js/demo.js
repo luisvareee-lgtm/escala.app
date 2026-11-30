@@ -8,6 +8,7 @@ import { api } from './api.js';
 import { ilus } from './ilus.js';
 import { redimensionar } from './img.js';
 import { parsearPublicacion, listaCatalogo } from './publicacion.js';
+import { buscarMaestro, decidir, completar, claveM, nombreDe } from './maestro.js';
 
 const K = 'demo:prods';
 const DM = { items: null, busy: false, msg: '', err: '', aviso: '', m1: 50, m12: 20, dolar: 1200, fuente: '', modo: 'mayor', edit: -1, cart: {}, pedido: false };   // modo: mayor | menor | dos
@@ -108,6 +109,14 @@ async function deArchivos(F) {
     try { DM.msg = pre + 'leyendo…'; const e = $('#dm-prog'); if (e) e.textContent = DM.msg; const L = await deArchivo(F[i], pre); if (!L.length) fallo.push(F[i].name); L.forEach(x => { const k = (x.nombre + '|' + (x.categoria || '')).toLowerCase(); if (x.falta || !vistos.has(k)) { vistos.add(k); todo.push(x); } }); }
     catch (e) { fallo.push(F[i].name); }
   }
+  // v2.45 · catálogo maestro: nombres cortados completos, marca, descripción y foto (solo si coincide de verdad)
+  try {
+    if (todo.some(x => x.nombre)) { DM.msg = 'Completando con nuestro catálogo…'; const e = $('#dm-prog'); if (e) e.textContent = DM.msg; }
+    const R = await buscarMaestro(todo.map(x => x.nombre).filter(Boolean));
+    todo.forEach(x => { const d = x.nombre && decidir(x.nombre, R.get(x.nombre)); if (!d || d.tipo !== 'seguro') return;
+      const kc = claveM(nombreDe(d.m)), ko = claveM(x.nombre), c = completar({ marca: x.marca, descripcion: x.desc }, d.m, x.sinFoto || (kc.startsWith(ko) && kc !== ko));
+      if (c.nombre) x.nombre = c.nombre; if (c.descripcion) x.desc = c.descripcion; if (c.marca) x.marca = c.marca; if (c.foto_url && !x.foto) x.foto = c.foto_url; x.maestro = d.m.id; });
+  } catch (e) { }
   const sinNombre = todo.filter(x => x.falta && x.costo > 0).length, sinDatos = todo.filter(x => x.falta).length - sinNombre;
   DM.aviso = todo.length && fallo.length ? `No pudimos leer ${fallo.length === 1 ? 'este archivo' : 'estos archivos'}: ${fallo.join(', ')}. Probá con una foto más nítida, pegá el texto o cargalo a mano acá abajo.`
     : sinDatos ? `${sinDatos === 1 ? 'Una foto no tiene' : sinDatos + ' fotos no tienen'} el precio escrito: poné el nombre y tu costo en cada una, o completalo después en tu panel.`
@@ -299,7 +308,7 @@ export async function filasDemo(t, subir) {
     if (x.foto && subir) { try { const b = await (await fetch(x.foto)).blob(); img = await subir(b, 'demo-' + Date.now().toString(36) + '-' + (k++)); } catch (e) { } }
     out.push({ tenant_id: t.id, nombre: (ok ? x.nombre : (x.nombre || '').trim() || 'Producto a completar ' + (out.length + 1)).slice(0, 160), categoria: (x.categoria || 'General').slice(0, 60),
       costo_usd: ok ? Math.round(x.costo / cot * 10000) / 10000 : 0, variantes: [], emoji: '📦', imagen_url: img, activo: !!ok,
-      ...(x.desc ? { descripcion: String(x.desc).slice(0, 1500) } : {}), ...(x.escalas && x.escalas.length >= 2 ? { precios_cant: x.escalas } : {}), ...(x.minimo > 1 ? { minimo: x.minimo } : {}) });   // v2.44: lo leído del chat
+      ...(x.desc ? { descripcion: String(x.desc).slice(0, 1500) } : {}), ...(x.marca ? { marca: String(x.marca).slice(0, 60) } : {}), ...(x.escalas && x.escalas.length >= 2 ? { precios_cant: x.escalas } : {}), ...(x.minimo > 1 ? { minimo: x.minimo } : {}) });   // v2.44: lo leído del chat
   }
   return out;
 }

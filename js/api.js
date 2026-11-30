@@ -197,6 +197,10 @@ export const api = {
   // v2.31 · Demos con tiendas reales (con permiso de la dueña; la portada la elige el admin)
   tiendaDemo: async slug => { try { return !!ok(await sb.rpc('tienda_demo', { p_slug: slug })); } catch (e) { return false; } },
   listaMayoristaDemo: async slug => ok(await sb.rpc('catalogo_mayorista_demo', { p_slug: slug })) || [],
+  // v2.45 · catálogo maestro: buscar (hasta 300 nombres), contar el uso y que el administrador sume o corrija
+  maestroBuscar: async nombres => ok(await sb.rpc('maestro_buscar', { p_nombres: nombres })) || [],
+  maestroUsado: async ids => { try { await sb.rpc('maestro_usado', { p_ids: ids }); } catch (e) { } },
+  maestroGuardar: async p => ok(await sb.rpc('maestro_guardar', { p })),
   demosPublicas: async () => { try { return ok(await sb.rpc('demos_publicas')) || []; } catch (e) { return []; } },
   adminDemos: async () => { try { return ok(await sb.rpc('admin_demos')) || []; } catch (e) { return []; } },
   adminDemoPortada: async (slug, valor, orden) => ok(await sb.rpc('admin_demo_portada', { p_slug: slug, p_valor: valor, p_orden: orden ?? null })),

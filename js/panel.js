@@ -22,6 +22,7 @@ import { guiaHtml, ayudaHtml, arranqueHtml } from './guia.js';
 import { urlTiendaDe, MARCA } from './marca.js';
 import { planesHtml, avisoPlan } from './planes.js';
 import { demoPendienteHtml, filasDemo, descartarDemo } from './demo.js';
+import { buscarMaestro, nombreDe, claveM } from './maestro.js';
 import { hayPromo, promoSecHtml, promoDe, promoChip, usarPrecio, propiaDe } from './promo_ui.js';
 import { vistaTiendaTab, trasPintarTienda, irSeccion, resetTT } from './tienda_tab.js';
 import { promosModal, usarPrecioPromo } from './promos_hub.js';
@@ -280,7 +281,7 @@ function modal() {
       <label class="flabel" for="p-dem" style="margin-top:6px">Demora propia en días (vacío = ${Number(P.t.demora_encargo || 7)})</label><input class="fi" id="p-dem" name="demora_dias" type="number" min="1" max="120" value="${p.demora_dias || ''}"></div>` : ''}
     ${P.t.modalidad !== 'minorista' ? `<div class="fg"><label class="flabel" for="p-pvp">Precio sugerido de venta al público $ (opcional)</label><input class="fi" id="p-pvp" name="pvp_sugerido" type="number" min="0" step="any" value="${p.pvp_sugerido != null ? Number(p.pvp_sugerido) : ''}" placeholder="Vacío = lo calcula la app"><div class="hint">Es a cuánto puede venderlo tu cliente revendedor. Se usa en “Tu ganancia” (Tienda → 🚚 Envíos y pagos).</div></div>` : ''}
     <div class="flabel">Así lo ve tu cliente</div><div class="pprev" id="pprev">${prevHtml(p.costo_usd, p.margen_override, p)}</div>
-    <div class="fg"><label class="flabel">Descripción</label><textarea class="fi" name="descripcion" rows="2" maxlength="2000">${esc(p.descripcion || '')}</textarea>${fichaBtn()}<div id="p-ficha" aria-live="polite"></div></div>
+    <div class="fg"><label class="flabel">Descripción</label><textarea class="fi" name="descripcion" rows="2" maxlength="2000">${esc(p.descripcion || '')}</textarea>${fichaBtn()}${maeBtn()}<div id="p-ficha" aria-live="polite"></div><div id="p-mae" aria-live="polite"></div></div>
     ${hayV216() ? `<details class="pm-sec"${Number(p.oferta_pct) > 0 ? ' open' : ''}><summary>🏷️ Oferta con fechas</summary>
       <div class="row2"><div class="fg"><label class="flabel" for="p-ofp">Descuento %</label><input class="fi" id="p-ofp" name="oferta_pct" type="number" min="1" max="90" step="any" value="${Number(p.oferta_pct) > 0 ? Number(p.oferta_pct) : ''}" placeholder="Ej: 15" data-input="p-cb-prev"></div>
       <div class="fg"><label class="flabel" for="p-ofh">Hasta el (incluido)</label><input class="fi" id="p-ofh" name="oferta_hasta" type="date" value="${diaLocal(p.oferta_hasta)}"></div></div>
@@ -434,6 +435,32 @@ on('p-wtraer', async (d, b) => {
   if (b.isConnected) { b.disabled = false; b.textContent = t0; }
 });
 // v2.36 · Fichas comerciales con IA (Eskala IA): escribe la descripción con lo que ya está en el formulario.
+// v2.45 · catálogo maestro: completar marca, descripción y foto (y el nombre, si estaba cortado); el administrador aporta
+const maeBtn = () => `<div class="ficha-ia"><button type="button" class="btn btn-s btn-sm" data-act="p-mae">📚 Completar desde el catálogo</button>${P.esAdmin ? '<button type="button" class="btn btn-s btn-sm" data-act="p-mae-aportar">➕ Aportar al catálogo maestro</button>' : ''}</div>`;
+on('p-mae', async () => {
+  const f = document.querySelector('form[data-submit=p-prod]'), bx = $('#p-mae'); if (!f || !bx) return;
+  const n = f.nombre.value.trim(); if (claveM(n).length < 4) { bx.innerHTML = '<p class="hint">Escribí el nombre primero.</p>'; return; }
+  bx.innerHTML = '<p class="hint">Buscando…</p>';
+  const L = ((await buscarMaestro([n])).get(n) || []).filter(m => m.puntaje >= 0.5); P.modal.mae = L;
+  bx.innerHTML = L.length ? `<div class="mae-l">${L.map((m, i) => `<div class="mae-o">${m.foto_url ? `<img src="${esc(m.foto_url)}" alt="">` : ''}<span><b>${esc(nombreDe(m))}</b><small>${esc([m.marca, m.categoria].filter(Boolean).join(' · '))}${m.descripcion ? ' · con descripción' : ''}${m.foto_url ? ' · con foto' : ''}</small></span><button type="button" class="btn btn-p btn-sm" data-act="p-mae-usar" data-i="${i}">Usar</button></div>`).join('')}</div>` : '<p class="hint">No lo encontramos en el catálogo.</p>';
+});
+on('p-mae-usar', d => {
+  const m = (P.modal.mae || [])[+d.i], f = document.querySelector('form[data-submit=p-prod]'); if (!m || !f) return;
+  const kn = claveM(nombreDe(m)), ko = claveM(f.nombre.value);
+  if (kn.startsWith(ko) && kn !== ko) f.nombre.value = nombreDe(m).slice(0, 160);   // el nombre venía cortado
+  if (m.marca && !f.marca.value.trim()) f.marca.value = m.marca.slice(0, 60);
+  if (m.descripcion && !f.descripcion.value.trim()) { f.descripcion.value = m.descripcion.slice(0, 2000); f.descripcion.rows = 6; }
+  const sinFoto = P.modal.foto !== undefined ? !P.modal.foto : !(P.modal.p || {}).imagen_url;
+  if (m.foto_url && sinFoto) { P.modal.foto = m.foto_url; const fb = $('#foto-box'); if (fb) fb.innerHTML = fotoHtml(m.foto_url); }
+  const bx = $('#p-mae'); if (bx) bx.innerHTML = '<p class="ok-box">Listo: completamos lo que faltaba. Revisalo y guardá.</p>';
+  api.maestroUsado([m.id]);
+});
+on('p-mae-aportar', async () => {
+  const f = document.querySelector('form[data-submit=p-prod]'), bx = $('#p-mae'); if (!f || !bx) return;
+  const foto = P.modal.foto !== undefined ? P.modal.foto : (P.modal.p || {}).imagen_url;
+  try { await api.maestroGuardar({ nombre: f.nombre.value.trim(), marca: f.marca.value.trim(), categoria: f.categoria.value.trim(), rubro: P.t.rubro || '', descripcion: f.descripcion.value.trim(), foto_url: foto && /^https:\/\//.test(foto) ? foto : '' }); bx.innerHTML = '<p class="ok-box">Sumado al catálogo maestro (sin precios). Ya lo pueden usar todas las tiendas.</p>'; }
+  catch (e) { bx.innerHTML = `<div class="err-box">${esc(e.message)}</div>`; }
+});
 const fichaBtn = () => `<div class="ficha-ia"><button type="button" class="btn btn-s btn-sm" data-act="p-ficha">✨ Escribir la ficha con IA${can('fichas') ? '' : ' <span class="tag warn">🔒 Eskala IA</span>'}</button>${can('fichas') ? '<span class="hint">Usa el nombre, la marca, las opciones y lo que ya escribiste. La revisás antes de guardar.</span>' : ''}</div>`;
 const fichaPrev = t => `<div class="ficha-prev"><div class="ficha-tx">${esc(t)}</div><div class="ficha-bts"><button type="button" class="btn btn-p btn-sm" data-act="p-ficha-usar">Usar esta</button><button type="button" class="btn btn-s btn-sm" data-act="p-ficha" data-otra="1">🔄 Otra versión</button><button type="button" class="btn btn-s btn-sm" data-act="p-ficha-no">Descartar</button></div><p class="hint">Revisala antes de guardar: la IA usa solo los datos que cargaste, pero el producto lo conocés vos.</p></div>`;
 on('p-ficha', async (d, b) => {

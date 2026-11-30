@@ -41,7 +41,8 @@ export function arranqueHtml(urlTienda) {
   const t = P.t; if (!t || P.miembro) return '';
   const m = marcas(), edad = Date.now() - new Date(t.created_at || 0).getTime();
   if (m.arranqueOk || edad > 3 * 864e5) return '';
-  const prods = P.prods.filter(p => !ejemplo(p)).length > 0, comp = !!m.compartir, t0 = leerT('alta:t0');
+  const prods = P.prods.filter(p => !ejemplo(p)).length > 0 || P.prods.length > 4,   // los de ejemplo son 4
+    comp = !!m.compartir, t0 = leerT('alta:t0');
   if (prods && comp) {
     if (!m.arranqueFin) marcar('arranqueFin', Date.now());
     const fin = marcas().arranqueFin, dur = t0 && fin > t0 && fin - t0 < 36e5 ? tiempoTxt(fin - t0) : '';
