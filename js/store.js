@@ -1108,7 +1108,7 @@ function ticket(r, cliente) {
     t += `Cotización de la tienda: US$ 1 = ${fmtArs(r.cotizacion)}\n`;
   } else {
     t += `\nPago: ${PAGO[S.pay] ? pagoUi(S.pay)[1] : S.pay}\n`;
-    if (S.pay === 'transferencia') t += `Alias/CBU: ${r.alias_cobro || 'pasámelo por acá'}\n`;
+    if (S.pay === 'transferencia') t += `Alias/CBU: ${r.alias_cobro || 'pasámelo por acá'}\n${r.alias_cobro && r.titular_cobro ? `A nombre de: ${r.titular_cobro}\n` : ''}`;
   }
   if (cliente.nota) t += `Aclaraciones: ${cliente.nota}\n`;
   { const enc = lineas().filter(l => l.p.a_pedido); if (enc.length) t += `Por encargo: llega en hasta ${Math.max(...enc.map(l => +l.p.demora_dias || 0))} días\n`; }

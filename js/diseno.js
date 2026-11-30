@@ -14,9 +14,9 @@ export { PRESETS_RUBRO } from './estilos.js';
 
 const TIPOS = [['retiro', '🏪 Retiro en el local'], ['envio', '🚚 Envío a domicilio'], ['moto', '🛵 Moto / cadete'], ['correo', '📮 Correo / transporte'], ['acordar', '💬 A coordinar']];
 const DATOS = [['dni', 'DNI / CUIT'], ['localidad', 'Localidad'], ['provincia', 'Provincia'], ['cp', 'Código postal'], ['nota', 'Aclaraciones del cliente']];
-const E = { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, alias: null, pds: null, msg: '', err: '' };
+const E = { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, alias: null, titular: null, pds: null, msg: '', err: '' };
 const D = { d: null, disp: 'cel', msg: '', err: '', subiendo: null, vtq: {}, subRb: null, color: null, tema: null };
-export const resetDis = () => { Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, alias: null, pds: null, msg: '', err: '' }); Object.assign(D, { d: null, disp: 'cel', msg: '', err: '', subiendo: null, vtq: {}, subRb: null, color: null, tema: null }); };
+export const resetDis = () => { Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, alias: null, titular: null, pds: null, msg: '', err: '' }); Object.assign(D, { d: null, disp: 'cel', msg: '', err: '', subiendo: null, vtq: {}, subRb: null, color: null, tema: null }); };
 const clon = x => JSON.parse(JSON.stringify(x));
 const lista = () => (E.lista = E.lista || clon(Array.isArray(P.t.envios) ? P.t.envios : []));
 const datos = () => (E.datos = E.datos || Object.assign({}, P.t.datos_checkout || { localidad: 'opcional' }));
@@ -93,10 +93,13 @@ export const vistaDisenoSec = sec => vistaDiseno(sec);
 const aliasV = () => E.alias != null ? E.alias : (P.t.alias_cobro || '');
 function aliasHtml() {
   const tr = !hayPagos() || pagos().includes('transferencia'), mp = !hayPagos() || pagos().includes('link');
-  return (tr ? `<div class="fg"><label class="flabel" for="en-alias">🏦 Alias / CBU para transferencias</label><input class="fi" id="en-alias" name="alias_cobro" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(aliasV())}" data-input="en-alias" placeholder="Ej: bazar.luna.mp"><p class="hint">Aparece en el ticket cuando tu cliente elige transferencia. Vacío: el ticket dice “pasámelo por acá” y se lo mandás vos.</p></div>` : '')
+  return (tr ? `<div class="fg"><label class="flabel" for="en-alias">🏦 Alias / CBU para transferencias</label><input class="fi" id="en-alias" name="alias_cobro" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(aliasV())}" data-input="en-alias" placeholder="Ej: bazar.luna.mp"><p class="hint">Aparece en el ticket cuando tu cliente elige transferencia. Vacío: el ticket dice “pasámelo por acá” y se lo mandás vos.</p></div>${'titular_cobro' in P.t ? `<div class="fg"><label class="flabel" for="en-titular">👤 A nombre de</label><input class="fi" id="en-titular" maxlength="80" autocomplete="off" value="${esc(titularV())}" data-input="en-titular" placeholder="Ej: Luna Bazar S.R.L."></div>` : ''}` : '')
     + (mp ? `<p class="hint en-mp">💳 Para que paguen con Mercado Pago dentro del carrito, conectalo en <button type="button" class="linkb" data-act="en-ir-mp">Ajustes → 🔌 Integraciones</button>.</p>` : '');
 }
 on('en-alias', (d, el) => { E.alias = el.value; });
+// v2.47 · a nombre de quién está la cuenta (sale en el ticket y en el mensaje de "pedido recibido")
+const titularV = () => E.titular != null ? E.titular : (P.t.titular_cobro || '');
+on('en-titular', (d, el) => { E.titular = el.value; });
 // v2.39 · 📍 "Pedir siempre la dirección" (aunque elija retiro): si la base todavía no tiene la migración 33, no aparece
 const pdsV = () => E.pds != null ? E.pds : !!P.t.pedir_direccion_siempre;
 on('en-pds', (d, el) => { E.pds = el.checked; previaSync(); });
@@ -297,7 +300,7 @@ export function borradorEnvios() {
   if ('pedir_direccion_siempre' in P.t) o.pedir_direccion_siempre = pdsV();
   return o;
 }
-export const enviosSucio = () => usdSucio() || E.alias != null && (String(E.alias).trim() || null) !== (P.t.alias_cobro || null) || E.lista != null && JSON.stringify(borradorEnvios()) !== JSON.stringify({ envios: envNorm(Array.isArray(P.t.envios) ? P.t.envios : []), envio_gratis_desde: Number(P.t.envio_gratis_desde || 0), datos_checkout: Object.fromEntries(Object.entries(P.t.datos_checkout || { localidad: 'opcional' }).filter(([k, v]) => DATOS.some(x => x[0] === k) && v !== 'no')), ...(hayPagos() ? { pagos_activos: PAGOS.map(p => p[0]).filter(k => !P.t.pagos_activos.length || P.t.pagos_activos.includes(k)) } : {}), ...('pedir_direccion_siempre' in P.t ? { pedir_direccion_siempre: !!P.t.pedir_direccion_siempre } : {}) });
+export const enviosSucio = () => usdSucio() || E.alias != null && (String(E.alias).trim() || null) !== (P.t.alias_cobro || null) || E.titular != null && (String(E.titular).trim() || null) !== (P.t.titular_cobro || null) || E.lista != null && JSON.stringify(borradorEnvios()) !== JSON.stringify({ envios: envNorm(Array.isArray(P.t.envios) ? P.t.envios : []), envio_gratis_desde: Number(P.t.envio_gratis_desde || 0), datos_checkout: Object.fromEntries(Object.entries(P.t.datos_checkout || { localidad: 'opcional' }).filter(([k, v]) => DATOS.some(x => x[0] === k) && v !== 'no')), ...(hayPagos() ? { pagos_activos: PAGOS.map(p => p[0]).filter(k => !P.t.pagos_activos.length || P.t.pagos_activos.includes(k)) } : {}), ...('pedir_direccion_siempre' in P.t ? { pedir_direccion_siempre: !!P.t.pedir_direccion_siempre } : {}) });
 export const borradorDiseno = () => Object.assign({ diseno: limpio() }, colorTema());
 
 // ---- envíos ----
@@ -324,6 +327,7 @@ on('en-guardar', async () => {
   if (can('stock')) c.aviso_stock = E.aviso != null ? E.aviso : Number(P.t.aviso_stock || 0);
   if (hayPagos()) c.pagos_activos = pagos();
   if (E.alias != null) c.alias_cobro = String(E.alias).trim().slice(0, 80) || null;
+  if (E.titular != null && 'titular_cobro' in P.t) c.titular_cobro = String(E.titular).trim().slice(0, 80) || null;
   if ('pedir_direccion_siempre' in P.t) c.pedir_direccion_siempre = pdsV();
   if (E.usd && 'tienda_usd' in P.t && can('usd')) {
     const u = usdCampos();
@@ -331,7 +335,7 @@ on('en-guardar', async () => {
     if (u.tienda_usd !== 'no' && !(u.usd_cotizacion > 0) && !(Number(P.t.cotizacion_usd) > 0)) { E.err = 'Poné tu cotización del dólar para vender en dólares.'; E.msg = ''; return P.repintar(); }
     Object.assign(c, u);
   }
-  try { P.t = await api.guardarTienda(P.t.id, c) || P.t; Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, usd: null, alias: null, pds: null, err: '', msg: 'Guardado. Ya lo ven tus clientes.' }); toast('Guardado'); }
+  try { P.t = await api.guardarTienda(P.t.id, c) || P.t; Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, usd: null, alias: null, titular: null, pds: null, err: '', msg: 'Guardado. Ya lo ven tus clientes.' }); toast('Guardado'); }
   catch (e) { E.err = e.message; E.msg = ''; }
   P.repintar();
 });

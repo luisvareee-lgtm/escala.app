@@ -12,6 +12,7 @@ import { vistaAjustes, resetAj, NIV_DEF, modoDe, escalasForm, resetEscalas } fro
 import { redimensionar } from './img.js';
 import { fichaDesdeEnlace, promptFoto, limpiarNombre } from './webprov.js';
 import { vistaPedidos, modalPedido, resetPed } from './pedidos.js';
+import { modalMensajes } from './mensajes.js';
 import { vistaResultado, cargarGastos, resetRes, gastosCargados } from './resultado.js';
 import { vistaCaja, resetCaja } from './caja.js';
 import { vistaPresupuestos, resetPresu, cargarPresupuestos, presusCargados } from './presupuestos.js';
@@ -306,6 +307,7 @@ function modal() {
   if (m.tipo === 'masivo') return modalMasivo(m);
   if (m.tipo === 'borrar-masivo') return modalBorrar();
   if (m.tipo === 'ped') return modalPedido(m);
+  if (m.tipo === 'msj') return modalMensajes();
   if (m.tipo === 'rec') return recepcionModal();
   return '';
 }
@@ -417,7 +419,7 @@ on('p-estado', async (d, b) => {
   try {
     await api.estadoPedido(d.id, d.e); await recargarPedidos();
     const o = P.pedidos.find(x => x.id === d.id);
-    if (o && P.modal && P.modal.tipo === 'ped') P.modal = Object.assign({}, P.modal, { o, avisar: null }); else P.modal = null;
+    if (o && P.modal && P.modal.tipo === 'ped') P.modal = Object.assign({}, P.modal, { o, avisar: d.e === 'cobrado' ? 'pago_ok' : null }); else P.modal = null;
     pintar(); toast(d.e === 'cobrado' ? 'Cobro registrado' : 'Pedido actualizado');
   } catch (e) { mm(e.message); }
 });

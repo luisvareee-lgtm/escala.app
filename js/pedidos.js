@@ -8,6 +8,7 @@ import { promoTxt, promosDelPedido } from './promo.js';
 import { esUsd, sena, saldo, enMoneda, totalTxt, totalPanel, datosPago, cuantoFalta, MEDIO_USD, MEDIO_COBRO } from './monto.js';
 import { fmtArs, fmtUsd } from './util.js';
 import { puedeCobrar } from './usuarios.js';
+import { texto, siguiente, sinResponder, anotar, TITULO } from './mensajes.js';
 // v2.25: cada renglón muestra su precio de lista y la promo va aparte (sumada por producto, aunque tenga varios talles)
 const bruto = i => Number(i.subtotal) + (Number(i.descuento) || 0);
 // v2.26: el descuento general del pedido (cupón o descuento por monto)
@@ -59,35 +60,38 @@ export function vistaPedidos() {
   const rv = new Map(P.revs.map(r => [r.id, r.nombre]));
   const esp = esperando().length, tab = F.vista === 'tablero';
   const cab = `${esp && !(P.miembro && P.miembro.rol === 'ventas') ? `<div class="rec-aviso"><span>📦 Tenés <b>${esp} ${esp === 1 ? 'pedido esperando' : 'pedidos esperando'}</b> mercadería.</span><button class="btn btn-p btn-sm" data-act="rc-abrir">📦 Llegó mercadería</button></div>` : ''}
-  <div class="ped-vista" role="group" aria-label="Cómo ver los pedidos"><button class="chipf ${tab ? '' : 'on'}" data-act="pd-vista" data-v="lista" aria-pressed="${!tab}">☰ Lista</button><button class="chipf ${tab ? 'on' : ''}" data-act="pd-vista" data-v="tablero" aria-pressed="${tab}">▦ Tablero</button></div>`;
+  <div class="ped-vista" role="group" aria-label="Cómo ver los pedidos"><button class="chipf" data-act="ms-abrir" title="Los mensajes de WhatsApp de tus pedidos">✏️ Mis mensajes</button><button class="chipf ${tab ? '' : 'on'}" data-act="pd-vista" data-v="lista" aria-pressed="${!tab}">☰ Lista</button><button class="chipf ${tab ? 'on' : ''}" data-act="pd-vista" data-v="tablero" aria-pressed="${tab}">▦ Tablero</button></div>`;
   if (tab) return cab + `<input class="fi" id="oq" placeholder="Buscar por cliente, N° de pedido o seguimiento…" data-input="pd-q" value="${esc(F.q)}" aria-label="Buscar pedido" style="margin-bottom:10px">` + tablero(P.pedidos.filter(o => pasa(o, 'todos') && (!q || o.cliente_nombre.toLowerCase().includes(q) || String(o.numero) === q.replace('#', ''))));
   return cab + `<div class="ped-filtros" role="tablist" aria-label="Filtrar pedidos">${FILTROS.map(([k, t]) => { const c = n(k); return (k === 'todos' || c) ? `<button class="chipf ${F.filtro === k ? 'on' : ''}" data-act="pd-filtro" data-k="${k}">${t}${k !== 'todos' ? ` <b>${c}</b>` : ''}</button>` : ''; }).join('')}</div>
   <input class="fi" id="oq" placeholder="Buscar por cliente, N° de pedido o seguimiento…" data-input="pd-q" value="${esc(F.q)}" aria-label="Buscar pedido" style="margin-bottom:10px">
-  <div class="card">${L.slice(0, F.lim).map(o => `<div class="srow" style="cursor:pointer" data-act="p-pedido" data-id="${o.id}" role="button" tabindex="0"><span>#${o.numero} · ${esc(o.cliente_nombre)}${o.sub_revendedor_id ? ` <span class="tag">${esc(rv.get(o.sub_revendedor_id) || 'revendedor')}</span>` : ''}<br><span class="ped-tags">${badgeEtapa(o)} ${badgeCobro(o)}${o.proxima_tanda && ABIERTAS.includes(etapaDe(o)) ? ' <span class="tag warn">Próxima tanda</span>' : ''} ${semHtml(o)}${o.envio_nombre ? ` <small class="muted">· ${esc(o.envio_nombre)}</small>` : ''}</span><small class="muted"> · ${fecha(o.created_at)}${o.nota ? ' · 📝' : ''}</small></span><span class="v">${totalTxt(o)}${waMini(o)}</span></div>`).join('') || '<p class="muted">Sin pedidos para mostrar.</p>'}${L.length > F.lim ? `<button class="btn btn-s btn-sm" data-act="pd-mas">Ver más (${L.length - F.lim})</button>` : ''}</div>`;
+  <div class="card">${L.slice(0, F.lim).map(o => `<div class="srow" style="cursor:pointer" data-act="p-pedido" data-id="${o.id}" role="button" tabindex="0"><span>#${o.numero} · ${esc(o.cliente_nombre)}${o.sub_revendedor_id ? ` <span class="tag">${esc(rv.get(o.sub_revendedor_id) || 'revendedor')}</span>` : ''}<br><span class="ped-tags">${badgeEtapa(o)} ${badgeCobro(o)}${sinResponder(o) ? ' <span class="tag warn">💬 Sin responder</span>' : ''}${o.proxima_tanda && ABIERTAS.includes(etapaDe(o)) ? ' <span class="tag warn">Próxima tanda</span>' : ''} ${semHtml(o)}${o.envio_nombre ? ` <small class="muted">· ${esc(o.envio_nombre)}</small>` : ''}</span><small class="muted"> · ${fecha(o.created_at)}${o.nota ? ' · 📝' : ''}</small></span><span class="v">${totalTxt(o)}${waMini(o)}</span></div>`).join('') || '<p class="muted">Sin pedidos para mostrar.</p>'}${L.length > F.lim ? `<button class="btn btn-s btn-sm" data-act="pd-mas">Ver más (${L.length - F.lim})</button>` : ''}</div>`;
 }
 
-// ---- mensajes de WhatsApp por etapa ----
-function mensaje(o, k) {
-  const t = P.t, n = o.cliente_nombre.split(' ')[0], num = '#' + o.numero;
-  const cobro = o.estado === 'pendiente' ? datosPago(o, t) : '', s = sena(o);
-  const alias = esUsd(o) ? datosPago(o, t) : t.alias_cobro ? ' Alias: ' + t.alias_cobro + '.' : '';
-  return ({
-    confirmado: `¡Hola ${n}! Confirmamos tu pedido ${num} por ${totalTxt(o)}.${s > 0 && o.estado === 'pendiente' ? ` Ya recibimos tu seña de ${enMoneda(o, s)}: te faltan ${enMoneda(o, saldo(o))}.` : ''}${cobro} Te avisamos cuando salga.`,
-    en_espera: `Hola ${n}, tu pedido ${num} quedó en espera${o.nota ? '' : ' unos días'}. Te avisamos apenas esté listo. ¡Gracias por la paciencia!`,
-    listo: `¡Hola ${n}! 📦 Llegó tu pedido ${num}: ya lo tenemos listo.${o.estado === 'pendiente' ? ' ' + cuantoFalta(o) + cobro : ''}${o.envio_nombre ? ` Entrega: ${o.envio_nombre}.` : ''} ¿Coordinamos?`,
-    parcial: `¡Hola ${n}! Te cuento que ya llegó una parte de tu pedido ${num}. Apenas esté completo te aviso para coordinar la entrega.`,
-    despachado: `¡Hola ${n}! Tu pedido ${num} ya salió${o.envio_nombre ? ' por ' + o.envio_nombre : ''}.${o.seguimiento ? ' Seguimiento: ' + o.seguimiento + '.' : ''}`,
-    entregado: `¡Hola ${n}! ¿Te llegó bien el pedido ${num}? Gracias por tu compra en ${t.nombre} 🙌`,
-    cobro: `Hola ${n}, para cerrar tu pedido ${num}: ${cuantoFalta(o)}${alias} Avisanos cuando lo envíes.`,
-    sena: `¡Gracias ${n}! Recibimos tu seña de ${enMoneda(o, s)} para el pedido ${num}. Te faltan ${enMoneda(o, saldo(o))}; te avisamos cuando esté listo.`,
-    cancelado: `Hola ${n}, tu pedido ${num} quedó cancelado. Cualquier consulta, escribinos.`,
-    nuevo: `Hola ${n}, te escribimos por tu pedido ${num}.`
-  })[k];
-}
+// ---- mensajes de WhatsApp por etapa (v2.47: los textos viven en mensajes.js y el comercio los puede cambiar) ----
+const mensaje = (o, k) => texto(o, k);
 export const mensajePedido = mensaje;
 // v2.46 · contacto directo con el cliente, a la vista (en la lista y arriba del pedido)
-const waMini = o => normWsp(o.cliente_whatsapp) ? `<a class="ped-wa-mini" data-act="pd-wa" target="_blank" rel="noopener" href="${esc(waLink(normWsp(o.cliente_whatsapp), mensaje(o, 'nuevo')))}" aria-label="WhatsApp de ${esc(o.cliente_nombre)}" title="Escribirle por WhatsApp">💬</a>` : '';
-on('pd-wa', () => { });   // abre WhatsApp (el enlace) sin abrir el pedido
+// v2.47: si hay un mensaje pendiente (por ejemplo, contestar un pedido nuevo), el 💬 de la lista ya lo trae escrito
+const waMini = o => { if (!normWsp(o.cliente_whatsapp)) return ''; const k = siguiente(o) || 'nuevo';
+  return `<a class="ped-wa-mini" data-act="pd-wa" data-id="${o.id}" data-k="${k}" target="_blank" rel="noopener" href="${esc(waLink(normWsp(o.cliente_whatsapp), mensaje(o, k)))}" aria-label="WhatsApp de ${esc(o.cliente_nombre)}${k !== 'nuevo' ? ': ' + esc(TITULO[k]) : ''}" title="${k !== 'nuevo' ? esc(TITULO[k]) : 'Escribirle por WhatsApp'}">💬</a>`; };
+on('pd-wa', d => { const o = P.pedidos.find(x => x.id === d.id); if (o && d.k !== 'nuevo') anotar(o, d.k).then(() => setTimeout(() => P.repintar(), 300)); });   // abre WhatsApp sin abrir el pedido
+// el próximo mensaje, escrito y editable antes de mandarlo
+const AYUDA = {
+  recibido: 'Cuando te llegue el comprobante, tocá 💵 Marcar cobrado. Si algo no está en stock, cambiá el mensaje antes de mandarlo.',
+  cobro: 'Te lo sugerimos porque pasó un día y el pedido sigue sin cobrar.',
+};
+function sigHtml(o, avisar) {
+  const k = siguiente(o, avisar); if (!k || !normWsp(o.cliente_whatsapp)) return '';
+  const t = mensaje(o, k);
+  return `<div class="ped-sig" id="ped-sig"><div class="flabel">💬 Mensaje para mandar · ${esc(TITULO[k])}</div>
+    <textarea class="fi" id="pd-sig-t" rows="${Math.min(9, Math.max(3, t.split('\n').length + 1))}" maxlength="1500" data-input="pd-sig-t" aria-label="Mensaje para ${esc(o.cliente_nombre)}">${esc(t)}</textarea>
+    <div class="ped-acc"><a class="btn btn-wa btn-sm" id="pd-sig-a" data-act="pd-sig" data-id="${o.id}" data-k="${k}" target="_blank" rel="noopener" href="${esc(waLink(normWsp(o.cliente_whatsapp), t))}">💬 Mandar por WhatsApp</a><button type="button" class="btn btn-s btn-sm" data-act="pd-sig-no" data-id="${o.id}" data-k="${k}">Ya lo mandé / no hace falta</button></div>
+    ${AYUDA[k] ? `<p class="hint">${AYUDA[k]}</p>` : ''}</div>`;
+}
+on('pd-sig-t', (d, el) => { const a = $('#pd-sig-a'), o = P.modal && P.modal.o; if (a && o) a.href = waLink(normWsp(o.cliente_whatsapp), el.value); });
+const yaMandado = async d => { const o = P.pedidos.find(x => x.id === d.id) || (P.modal && P.modal.o); if (!o) return; await anotar(o, d.k); if (P.modal && P.modal.tipo === 'ped' && P.modal.o && P.modal.o.id === o.id) P.modal = Object.assign({}, P.modal, { o, avisar: null }); setTimeout(() => P.repintar(), 300); };
+on('pd-sig', d => { yaMandado(d); });   // el enlace abre WhatsApp; acá se anota
+on('pd-sig-no', d => { yaMandado(d); });
 const wa = (o, k, txt, cls = 'btn-wa') => `<a class="btn ${cls}" target="_blank" rel="noopener" href="${esc(waLink(normWsp(o.cliente_whatsapp), mensaje(o, k)))}">${txt}</a>`;
 
 export function modalPedido(m) {
@@ -111,7 +115,8 @@ export function modalPedido(m) {
   ${sena(o) > 0 ? `<div class="srow ped-sena"><span>🤝 Seña${o.sena_at ? ' · ' + fecha(o.sena_at) : ''}${o.sena_medio ? ' · ' + (MEDIO_COBRO[o.sena_medio] || '') : ''}</span><span class="v">−${montoPanel(o, sena(o))}</span></div>
   ${o.estado === 'pendiente' ? `<div class="srow tot ped-saldo"><span>Falta cobrar</span><span class="v">${montoPanel(o, saldo(o))}</span></div>` : ''}` : ''}</div>
   ${sig.length ? `<div class="flabel" style="margin-top:6px">Pasar a</div><div class="ped-acc">${sig.map(k => `<button class="btn ${k === 'en_espera' ? 'btn-s' : 'btn-p'} btn-sm" data-act="pd-etapa" data-id="${o.id}" data-e="${k}">${ETAPA[k][0]} ${ETAPA[k][1]}</button>`).join('')}</div>` : ''}
-  ${m.avisar ? `<div class="ok-box" style="margin:8px 0">${m.avisar === 'sena' ? 'Seña guardada.' : `Listo: ${ETAPA[m.avisar][1].toLowerCase()}.`} ${wa(o, m.avisar, m.avisar === 'sena' ? '💬 Avisarle que recibiste la seña' : '💬 Avisar al cliente por WhatsApp', 'btn-wa btn-sm')}</div>` : ''}
+  ${m.avisar && ETAPA[m.avisar] ? `<div class="ok-box" style="margin:8px 0">Listo: ${ETAPA[m.avisar][1].toLowerCase()}.</div>` : m.avisar === 'sena' ? '<div class="ok-box" style="margin:8px 0">Seña guardada.</div>' : m.avisar === 'pago_ok' ? '<div class="ok-box" style="margin:8px 0">Cobro registrado.</div>' : ''}
+  ${sigHtml(o, m.avisar)}
   ${o.estado === 'pendiente' && !canc && puedeCobrar() ? `<button class="btn btn-p" style="margin-top:8px" data-act="p-estado" data-id="${o.id}" data-e="cobrado">${sena(o) > 0 ? '💵 Cobrar el saldo (' + enMoneda(o, saldo(o)) + ')' : '💵 Marcar cobrado'}</button>
   ${senaForm(o, m)}` : ''}${canc && sena(o) > 0 && puedeCobrar() ? `<p class="hint" style="margin-top:8px">Este pedido cancelado tiene una seña de ${enMoneda(o, sena(o))}. Si se la devolviste: <button class="btn btn-s btn-sm" data-act="pd-sena-x" data-id="${o.id}">Devolví la seña</button></p>` : ''}
   <form data-submit="pd-datos" data-id="${o.id}" style="margin-top:10px">
@@ -119,7 +124,7 @@ export function modalPedido(m) {
     <div class="fg"><label class="flabel" for="pd-nota">Nota interna (no la ve el cliente)</label><textarea class="fi" id="pd-nota" name="nota" rows="2" maxlength="500" placeholder="Ej: entrega después de las 18 h" ${canc ? 'disabled' : ''}>${esc(o.nota || '')}</textarea></div>
     ${canc ? '' : '<button class="btn btn-s btn-sm" type="submit">Guardar seguimiento y nota</button>'}
   </form>
-  <details class="ped-wa"><summary>💬 Mensajes de WhatsApp listos</summary><div class="ped-acc">${wa(o, 'nuevo', 'Escribir', 'btn-s btn-sm')}${o.estado === 'pendiente' ? wa(o, 'cobro', sena(o) > 0 ? 'Pedir el saldo' : 'Pedir el pago', 'btn-s btn-sm') : ''}${o.estado === 'pendiente' && sena(o) > 0 ? wa(o, 'sena', 'Gracias por la seña', 'btn-s btn-sm') : ''}${['confirmado', 'en_espera', 'listo', 'despachado', 'entregado', 'cancelado'].filter(k => k === e || (!canc && k !== 'cancelado')).map(k => wa(o, k, ETAPA[k][0] + ' ' + ETAPA[k][1], 'btn-s btn-sm')).join('')}</div></details>
+  <details class="ped-wa"><summary>💬 Mensajes de WhatsApp listos</summary><div class="ped-acc">${wa(o, 'nuevo', 'Escribir', 'btn-s btn-sm')}${!canc ? wa(o, 'recibido', TITULO.recibido, 'btn-s btn-sm') : ''}${o.estado === 'cobrado' ? wa(o, 'pago_ok', TITULO.pago_ok, 'btn-s btn-sm') : ''}${o.estado === 'pendiente' ? wa(o, 'cobro', sena(o) > 0 ? 'Pedir el saldo' : 'Pedir el pago', 'btn-s btn-sm') : ''}${o.estado === 'pendiente' && sena(o) > 0 ? wa(o, 'sena', 'Gracias por la seña', 'btn-s btn-sm') : ''}${['confirmado', 'en_espera', 'listo', 'despachado', 'entregado', 'cancelado'].filter(k => k === e || (!canc && k !== 'cancelado')).map(k => wa(o, k, ETAPA[k][0] + ' ' + ETAPA[k][1], 'btn-s btn-sm')).join('')}</div><p class="hint"><button type="button" class="linkb" data-act="ms-abrir">✏️ Cambiar mis mensajes</button></p></details>
   ${hist ? `<details class="ped-wa"><summary>🕓 Historial</summary><ul class="ped-hist">${hist}</ul></details>` : ''}
   <button class="btn btn-s" style="margin-top:8px" data-act="pd-remito">🖨️ Imprimir remito</button>
   ${canc || !puedeCobrar() ? '' : `<button class="btn btn-s" style="margin-top:8px;color:var(--red)" data-act="pd-etapa" data-id="${o.id}" data-e="cancelado">Cancelar pedido${o.estado === 'cobrado' ? ' (devuelve stock)' : ''}</button>`}
