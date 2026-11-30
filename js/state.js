@@ -66,8 +66,16 @@ export function margenNivel(t, esc, qty, may, ovr, conEscalas) {
   let b = m1; if (conEscalas) esc.niveles.forEach(n => { if ((qty || 1) >= +n.q) b = +n.m; });
   return Math.max(Math.min(+t.margen_piso || 0, b), b + (o != null ? o - m1 : 0));
 }
-// precio (antes de ofertas y combos) llevando qty unidades. p: { costo_usd, margen_override, precio_fijo, precio_unico, escala, categoria }
+// v2.44: precios por cantidad propios del producto ([{q, p}], los de una publicación de WhatsApp): mandan sobre la escala
+export const preciosPropios = p => Array.isArray(p && p.precios_cant) && p.precios_cant.length >= 2 ? p.precios_cant : null;
+export function escalaProd(t, p) {
+  const pc = preciosPropios(p);
+  return pc ? { id: 'p', nombre: 'Propia', usd_desde: null, niveles: pc.map(x => ({ q: +x.q, m: 0 })) } : escalaDe(t, p.escala || null, p.categoria);
+}
+// precio (antes de ofertas y combos) llevando qty unidades. p: { costo_usd, margen_override, precio_fijo, precio_unico, escala, categoria, precios_cant }
 export function precioNivel(t, p, qty, may, conEscalas) {
+  const pc = preciosPropios(p);
+  if (pc) { if (!may || !conEscalas || p.precio_unico) return +pc[0].p; let r = +pc[0].p; pc.forEach(x => { if ((qty || 1) >= +x.q) r = +x.p; }); return r; }
   const c = Number(p.costo_usd) || 0, pf = Number(p.precio_fijo) > 0 ? Number(p.precio_fijo) : 0, esc = escalaDe(t, p.escala || null, p.categoria);
   if (pf && (!may || (qty || 1) <= 1 || !conEscalas || c <= 0 || p.precio_unico)) return pf;
   const v = precioArs(c, t.cotizacion_usd, margenNivel(t, esc, p.precio_unico ? 1 : qty, may, p.margen_override, conEscalas));

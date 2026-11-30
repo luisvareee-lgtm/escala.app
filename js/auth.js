@@ -41,6 +41,7 @@ export function pantallaLogin(app) {
   mostrarGoogle();
 }
 export function pantallaRegistro(app) {
+  try { const t0 = Number(localStorage.getItem('alta:t0')) || 0; if (!t0 || Date.now() - t0 > 36e5) localStorage.setItem('alta:t0', String(Date.now())); } catch (e) { }   // v2.44: arranca el reloj de "tu tienda en 2 minutos"
   app.innerHTML = caja('Crear mi cuenta', `<div id="m"></div>${googleHtml(false)}<form data-submit="a-registro">
     <div class="fg"><label class="flabel" for="e">Email</label><input class="fi" id="e" name="email" type="email" autocomplete="email" required></div>
     <div class="fg"><label class="flabel" for="p">Contraseña (mínimo 8 caracteres)</label><input class="fi" id="p" name="password" type="password" minlength="8" autocomplete="new-password" required></div>

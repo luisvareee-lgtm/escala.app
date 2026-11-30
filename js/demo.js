@@ -7,6 +7,7 @@ import { leerArchivo, parsearLista, detectarTabla, tablaAProductos, deTextoDeFot
 import { api } from './api.js';
 import { ilus } from './ilus.js';
 import { redimensionar } from './img.js';
+import { parsearPublicacion, listaCatalogo } from './publicacion.js';
 
 const K = 'demo:prods';
 const DM = { items: null, busy: false, msg: '', err: '', aviso: '', m1: 50, m12: 20, dolar: 1200, fuente: '', modo: 'mayor', edit: -1, cart: {}, pedido: false };   // modo: mayor | menor | dos
@@ -32,6 +33,7 @@ const EJ_FOTOS = [['body splash very mango', 'very-mango'], ['set de brochas', '
   ['limpiador facial palta', 'limpiador-panda'], ['manteca corporal', 'manteca-rosas'], ['labial líquido', 'labial-kobeleen'], ['spray cristalina', 'spray-cristalina']];
 const conFotoEj = L => L.map(x => { const k = EJ_FOTOS.find(([n]) => x.nombre.toLowerCase().startsWith(n)); return k ? { ...x, foto: LUA + k[1] + '.jpg' } : x; });
 const precio = (costo, m) => Math.ceil(costo * (1 + m / 100) / 10) * 10;
+const escX = x => { if (!x.escalas || unico()) return null; const o = {}; x.escalas.forEach(e => { o[e.q] = e.p; }); o.L = x.escalas; return o; };   // v2.44: precios por cantidad leídos del chat, tal cual
 const tiers = (c, pf) => { if (unico() && pf > 0) return { 1: pf, 3: pf, 6: pf, 12: pf }; const m1 = DM.m1, m12 = DM.modo === 'menor' ? DM.m1 : DM.m12; return { 1: precio(c, m1), 3: precio(c, m12 + (m1 - m12) * 0.6), 6: precio(c, m12 + (m1 - m12) * 0.3), 12: precio(c, m12) }; };
 const limpio = L => L.filter(x => (x.nombre || '').trim().length >= 3 && x.costo_usd > 0).map(x => ({ nombre: x.nombre.trim().slice(0, 120), costo: x.precio_ars > 0 ? Math.round(x.precio_ars) : Math.round(x.costo_usd * DM.dolar), categoria: x.categoria && x.categoria !== 'General' ? x.categoria : '', ...(x.foto ? { foto: x.foto } : {}) })).slice(0, 1000);
 
@@ -58,6 +60,7 @@ async function deArchivo(f, pre = '') {
     // foto de una lista (varios renglones con precio), foto de UN producto con el precio escrito,
     // o foto de producto sin texto (zapatillas, ropa…): esa se guarda con su foto y se completa a mano
     // un flyer de venta ("$38.500 abonando por transferencia · 3 cuotas de…") es UN producto, no una lista
+    const lc = listaCatalogo(r.texto); if (lc.length >= 2) return lc.map(x => ({ nombre: x.nombre, costo: x.precio, categoria: x.categoria || '', foto: null, sinFoto: true, ...(x.detalle ? { desc: x.detalle } : {}), ...(x.escalas ? { escalas: x.escalas } : {}) }));   // v2.44: captura de un catálogo: nombres y precios, la foto después
     const flyer = esFlyer(r.texto), L = flyer ? [] : deTexto(r.texto).filter(creible); if (L.length > 1) return L;
     const u = deTextoDeFoto(r.texto, DM.dolar, 'ars', infoOcr().lineas); if (u) u.nombre = tituloLindo(u.nombre);   // "PLANCHITA DE PELO" → "Planchita de Pelo"
     const d = L[0] || limpio([u]).filter(creible)[0], foto = await miniatura(f);
@@ -72,7 +75,23 @@ async function deArchivo(f, pre = '') {
     if (infoOcr().palabras >= 8) return [];   // mucho texto legible pero sin precios: era una lista borrosa, no una foto de producto
     return foto ? [{ nombre: (an && an.nombre) || '', costo: 0, categoria: '', foto, falta: true }] : [];
   }
-  if (r.tipo === 'productos') return limpio(r.items.map(i => parsearLista(i.leyenda || '', DM.dolar, 'General', 'ars')[0]).filter(Boolean));
+  if (r.tipo === 'productos') {   // v2.44: chat de WhatsApp con fotos: cada publicación por partes (nombre, escalas, descripción) y con su foto
+    const ult = new Map(); r.items.forEach((it, k) => { if (it.archivoFoto) ult.set(it.archivoFoto, k); });
+    const out = [];
+    for (const [k, it] of r.items.entries()) {
+      if (it.archivoFoto && ult.get(it.archivoFoto) !== k) continue;   // la misma foto publicada dos veces
+      const pb = parsearPublicacion(it.bruto || it.leyenda || ''), foto = it.foto ? await miniatura(it.foto) : null;
+      if (!pb.precio && !foto) continue;
+      const x = { nombre: pb.nombre || '', costo: pb.precio || 0, categoria: '', foto, ...(pb.descripcion ? { desc: pb.descripcion } : {}) };
+      if (pb.escalas.length >= 2) x.escalas = pb.escalas;
+      if (pb.minimo) x.minimo = pb.minimo;
+      if (pb.unidad) x.unidad = pb.unidad;   // "1 docena $35.000": se vende por docena
+      if (!x.nombre || !x.costo) x.falta = true;
+      out.push(x);
+      if (out.length >= 24) break;
+    }
+    return out;
+  }
   return deTexto(r.texto || '');
 }
 const guardar = () => {
@@ -141,33 +160,38 @@ function salida() {
 // v2.28.1: tu costo y tu ganancia no van en la tarjeta (la ve tu cliente): están en "Ver pedido".
 const fotoEdit = (x, i) => `<label class="dm-foto-in">${x.foto ? `<img src="${esc(x.foto)}" alt="">` : '<span aria-hidden="true">📷</span>'}<b>${x.foto ? 'Cambiar foto' : 'Agregar foto'}</b><input type="file" accept="image/*" hidden data-change="dm-e-foto" data-i="${i}"></label>`;
 function tarjeta(x, i) {
-  const t = tiers(x.costo, x.pf), cls = i >= 0 ? 'dm-card' : 'dm-card0', n = i >= 0 ? i : -1 - i;
+  const ex = escX(x), t = ex || tiers(x.costo, x.pf), cls = i >= 0 ? 'dm-card' : 'dm-card0', n = i >= 0 ? i : -1 - i;
   if (i >= 0 && DM.edit === i) return `<div class="dm-card dm-ed" style="--i:0">${fotoEdit(x, i)}<label>Nombre<input class="fi" id="dm-e-n" maxlength="120" value="${esc(x.nombre)}" placeholder="Ej: Zapatilla urbana gris"></label><label>${unico() ? 'Precio de venta ($)' : 'Tu costo ($)'}<input class="fi" id="dm-e-c" inputmode="numeric" value="${(unico() ? x.pf || (x.costo ? t[1] : '') : x.costo) || ''}" placeholder="Ej: 12500"></label><div class="lv-acc"><button class="btn btn-p btn-sm" data-act="dm-e-ok" data-i="${i}">Listo</button><button class="btn btn-s btn-sm" data-act="dm-e-quitar" data-i="${i}">Quitar</button></div></div>`;
   const img = x.foto ? `<img src="${esc(x.foto)}" alt="${esc(x.nombre || 'Foto del producto')}" loading="lazy">` : ilus(x.nombre, n);
   if (x.falta) return `<div class="dm-card dmc dm-falta" style="--i:${Math.max(0, i)}"><div class="dmc-img">${img}<span class="dmc-off dmc-pend">Completá</span></div>
     <div class="dmc-b"><label class="dm-f-l">Nombre<input class="fi" id="dm-fn-${i}" maxlength="120" value="${esc(x.nombre)}" placeholder="Ej: Zapatilla urbana gris"></label>
       <label class="dm-f-l">${unico() ? 'Precio de venta ($)' : 'Tu costo ($)'}<input class="fi" id="dm-fc-${i}" inputmode="numeric" value="${x.costo || ''}" placeholder="Ej: 45000"></label>
       <div class="lv-acc"><button class="btn btn-p btn-sm" data-act="dm-f-ok" data-i="${i}">Listo</button><button class="btn btn-s btn-sm" data-act="dm-e-quitar" data-i="${i}" aria-label="Quitar esta foto">Quitar</button></div></div></div>`;
-  const may = DM.modo === 'mayor', dos = DM.modo === 'dos', off = (may || dos) && t[1] > t[12] ? Math.round((1 - t[12] / t[1]) * 100) : 0;
-  const precio = may ? `<div class="dmc-p"><strong>${fmt(t[12])}</strong><small>c/u llevando 12+</small></div>`
+  const may = DM.modo === 'mayor', dos = DM.modo === 'dos', top = ex ? ex.L[ex.L.length - 1] : { q: 12, p: t[12] }, uno = ex ? ex.L[0].p : t[1];
+  const off = (may || dos) && uno > top.p ? Math.round((1 - top.p / uno) * 100) : 0;
+  const uN = x.unidad || '', uP = uN ? uN + (/[aeiou]$/.test(uN) ? 's' : 'es') : '', cu = uN ? `${/^(docena|caja|bolsa|placa)$/.test(uN) ? 'la' : 'el'} ${uN}` : 'c/u';   // v2.44: docenas, pares, packs…
+  const precio = ex ? `<div class="dmc-p"><strong>${fmt(top.p)}</strong><small>${cu} llevando ${top.q}+${uN ? ' ' + uP : ''}</small></div><div class="dmc-1">${uN ? 'Por ' + uN : 'Por unidad'}: ${fmt(uno)}${x.minimo ? ` · desde ${x.minimo} ${uN ? uP : 'u.'}` : ''}</div>`
+    : may ? `<div class="dmc-p"><strong>${fmt(t[12])}</strong><small>c/u llevando 12+</small></div>`
     : dos ? `<div class="dmc-p"><strong>${fmt(t[1])}</strong><small>precio al público</small></div><div class="dmc-1">Por mayor, con código: desde ${fmt(t[12])}</div>`
     : `<div class="dmc-p"><strong>${fmt(t[1])}</strong></div>`;
   const q = i >= 0 ? DM.cart[i] || 0 : 0;
   const acc = i < 0 ? '<span class="dmc-add" aria-hidden="true">+ Agregar</span>'
     : q ? `<div class="dmc-step" role="group" aria-label="Cantidad de ${esc(x.nombre)}"><button type="button" data-act="dm-q" data-i="${i}" data-d="-1" aria-label="Quitar uno">−</button><span>${q}</span><button type="button" data-act="dm-q" data-i="${i}" data-d="1" aria-label="Sumar uno">+</button></div>`
     : `<button type="button" class="dmc-add" data-act="dm-q" data-i="${i}" data-d="1">+ Agregar</button>`;
-  return `<div class="${cls} dmc" style="--i:${Math.max(0, i)}"><div class="dmc-img">${img}${off ? `<span class="dmc-off">−${off}% x12</span>` : ''}${i >= 0 ? `<button class="dm-edit" data-act="dm-editar" data-i="${i}" aria-label="Corregir ${esc(x.nombre)}">✏️</button><button class="dm-fly" data-act="dm-flyer" data-i="${i}" aria-label="Ver ${esc(x.nombre)} en un flyer" title="Ver en flyer">📸</button>` : ''}</div>
+  return `<div class="${cls} dmc" style="--i:${Math.max(0, i)}"><div class="dmc-img">${img}${off ? `<span class="dmc-off">−${off}% x${top.q}</span>` : ''}${i >= 0 ? `<button class="dm-edit" data-act="dm-editar" data-i="${i}" aria-label="Corregir ${esc(x.nombre)}">✏️</button><button class="dm-fly" data-act="dm-flyer" data-i="${i}" aria-label="Ver ${esc(x.nombre)} en un flyer" title="Ver en flyer">📸</button>` : ''}</div>
     <div class="dmc-b"><b class="dmc-n">${esc(x.nombre)}</b>${precio}${acc}</div></div>`;
 }
 const verN = () => (DM.items || []).some(x => x.foto) ? 12 : 6;
 const grilla = () => DM.items.slice(0, verN()).map(tarjeta).join('');
 /* ---- el pedido de prueba: lo que paga el cliente y, solo para vos, tu costo y tu ganancia ---- */
-const unidadEn = (x, q) => { const t = tiers(x.costo, x.pf); if (DM.modo !== 'mayor') return { u: t[1], k: 1, t }; const k = q >= 12 ? 12 : q >= 6 ? 6 : q >= 3 ? 3 : 1; return { u: t[k], k, t }; };
+const unidadEn = (x, q) => { const ex = escX(x); if (ex) { let n = ex.L[0]; ex.L.forEach(e => { if (q >= e.q) n = e; }); return { u: n.p, k: n.q, t: ex }; }
+  const t = tiers(x.costo, x.pf); if (DM.modo !== 'mayor') return { u: t[1], k: 1, t }; const k = q >= 12 ? 12 : q >= 6 ? 6 : q >= 3 ? 3 : 1; return { u: t[k], k, t }; };
 const lineas = () => Object.entries(DM.cart).map(([i, q]) => ({ i: +i, q, x: (DM.items || [])[+i] })).filter(l => l.x && !l.x.falta && l.q > 0);
 function cuentas() {
-  const L = lineas().map(l => { const { u, k, t } = unidadEn(l.x, l.q); return { ...l, u, k, t, sub: u * l.q, costo: l.x.costo * l.q }; });
+  const L = lineas().map(l => { const { u, k, t } = unidadEn(l.x, l.q); return { ...l, u, k, t, sub: u * l.q, costo: escX(l.x) ? 0 : l.x.costo * l.q, sinCosto: !!escX(l.x) }; });
   const total = L.reduce((a, l) => a + l.sub, 0), costo = L.reduce((a, l) => a + l.costo, 0), n = L.reduce((a, l) => a + l.q, 0);
-  return { L, total, costo, gan: total - costo, n };
+  const cc = L.filter(l => !l.sinCosto).reduce((a, l) => a + l.sub, 0);   // v2.44: con precios del chat no sabemos tu costo
+  return { L, total, costo, gan: cc - costo, n, conCosto: cc > 0 };
 }
 const pct = (g, c) => c > 0 ? Math.round(g / c * 100) : 0;
 function barraPedido() {
@@ -185,8 +209,8 @@ function pedidoHtml() {
     <div class="dmp-h"><b id="dmp-t">🛒 Tu pedido de prueba</b><button type="button" class="dmp-x" data-act="dm-pedido-x" aria-label="Cerrar">✕</button></div>
     <ul class="dmp-ls">${C.L.map(fila).join('')}</ul>
     <div class="dmp-tot"><span>Lo que paga tu cliente</span><b>${fmt(C.total)}</b></div>
-    <div class="dmp-vos"><p>🔒 <b>Solo lo ves vos.</b> Tu cliente ve el precio, nunca tu costo ni tu ganancia.</p>
-      <div><span>Tu costo</span><b>${fmt(C.costo)}</b></div><div class="g"><span>Tu ganancia</span><b>${fmt(C.gan)}</b></div><div><span>Rinde sobre tu costo</span><b>+${pct(C.gan, C.costo)} %</b></div></div>
+    ${!C.conCosto ? '' : `<div class="dmp-vos"><p>🔒 <b>Solo lo ves vos.</b> Tu cliente ve el precio, nunca tu costo ni tu ganancia.</p>
+      <div><span>Tu costo</span><b>${fmt(C.costo)}</b></div><div class="g"><span>Tu ganancia</span><b>${fmt(C.gan)}</b></div><div><span>Rinde sobre tu costo</span><b>+${pct(C.gan, C.costo)} %</b></div></div>`}
     <a class="btn btn-p" href="#/registro" data-act="dm-guardar">Guardar mi tienda gratis →</a><p class="hint">En tu tienda, este pedido te llega armado por WhatsApp.</p></div></div>`;
 }
 function pintarPedido() {
@@ -274,7 +298,8 @@ export async function filasDemo(t, subir) {
     let img = null;
     if (x.foto && subir) { try { const b = await (await fetch(x.foto)).blob(); img = await subir(b, 'demo-' + Date.now().toString(36) + '-' + (k++)); } catch (e) { } }
     out.push({ tenant_id: t.id, nombre: (ok ? x.nombre : (x.nombre || '').trim() || 'Producto a completar ' + (out.length + 1)).slice(0, 160), categoria: (x.categoria || 'General').slice(0, 60),
-      costo_usd: ok ? Math.round(x.costo / cot * 10000) / 10000 : 0, variantes: [], emoji: '📦', imagen_url: img, activo: !!ok });
+      costo_usd: ok ? Math.round(x.costo / cot * 10000) / 10000 : 0, variantes: [], emoji: '📦', imagen_url: img, activo: !!ok,
+      ...(x.desc ? { descripcion: String(x.desc).slice(0, 1500) } : {}), ...(x.escalas && x.escalas.length >= 2 ? { precios_cant: x.escalas } : {}), ...(x.minimo > 1 ? { minimo: x.minimo } : {}) });   // v2.44: lo leído del chat
   }
   return out;
 }

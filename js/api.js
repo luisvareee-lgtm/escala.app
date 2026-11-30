@@ -50,6 +50,9 @@ const amable = m => {
   if (/tenants_escalas_chk/.test(m)) return 'Revisá tus escalas: cada una con nombre, cantidades de menor a mayor, márgenes de mayor a menor y cada categoría en una sola escala.';
   if (/products_precio_fijo_chk/.test(m)) return 'El precio de venta fijo tiene que ser mayor a $0.';
   if (/products_escala_chk/.test(m)) return 'Esa escala no existe. Elegí otra.';
+  if (/products_precios_cant_chk/.test(m)) return 'Precios por cantidad: de 2 a 8, el primero desde 1 unidad, las cantidades de menor a mayor y el precio sin subir.';
+  if (/products_minimo_chk/.test(m)) return 'La compra mínima del producto va de 2 a 99.999 unidades (vacío = desde 1).';
+  if (/Could not find the '(precios_cant|minimo)' column|column .*(precios_cant|minimo).* does not exist/i.test(m)) return 'Falta correr la migración 40 en Supabase (precios por producto).';
   if (/column .*(escala_cant|usd_desde|escalas|precio_fijo).* does not exist|Could not find the '(escala_cant|usd_desde|escalas|precio_fijo|escala)' column/i.test(m)) return 'Falta correr la migración 39 en Supabase (escalas a medida).';
   if (/tenants_envios_chk/.test(m)) return 'Revisá los métodos de envío: cada uno necesita nombre (2 a 60 letras) y un costo válido.';
   if (/tenants_diseno_chk/.test(m)) return 'Revisá el diseño: algún texto es muy largo o la imagen no es un enlace https://.';

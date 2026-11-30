@@ -6,6 +6,7 @@ import { P, can, precioArs, pausarFueraDeCupo, limiteDe } from './state.js';
 import { urlTiendaDe } from './marca.js';
 import { parsearLista, detectarTabla, tablaAProductos, leerArchivo, cruzar, CAMPOS, clave, deTextoDeFoto, nombreDeArchivo, deArchivoNombre, nombreCreible, ocr, usarTasas, infoOcr } from './importer.js';
 import { redimensionar } from './img.js';
+import { parsearPublicacion, listaCatalogo, unirCatalogos } from './publicacion.js';
 import { traerDeLaWeb, aFilas, enMoneda, traducirProductos, traducirLista, urlBusqueda, idiomaDe, queSePego, NOMBRE_IDIOMA, MAX_PRODUCTOS, MAX_FICHAS } from './webprov.js';
 import { asisSwitch } from './asistente.js';
 
@@ -18,7 +19,7 @@ const nuevoEstado = () => ({
   pdfDesc: false,             // v2.33.1: importar también las descripciones que trae el PDF (lo decide el cliente)
   fotos: [],                  // [{uid, archivo, foto(Blob), url, texto, leyenda, fuente}]
   texto: '', fotoModo: 'producto',
-  opts: { moneda: 'ars', tipo: 'costo', margen: null },          // para texto pegado, fotos y WhatsApp
+  opts: { moneda: 'ars', tipo: 'costo', margen: null, escalas: 'publicar' },          // para texto pegado, fotos y WhatsApp (v2.44: escalas = 'publicar' | 'no')
   pub: null,                  // {margen, unidad, contenido, unico, visible, categoria}
   ed: {}, items: null, mostrar: 60, uso: {}, sinFotos: false, recorte: null, ocultarFaltan: false,
   destino: 'mis', nombre: '', msg: '', err: '', busy: false,
@@ -75,14 +76,26 @@ function procesar() {
       out.push(ajuste(it));
     });
   });
+  // v2.44: capturas de un catálogo (WhatsApp Business, una tienda): cada renglón es un producto; varias capturas que se
+  // superponen al deslizar cuentan cada producto una vez; la foto se agrega después
+  const cats = new Map(); I.fotos.forEach(f => { const lc = !f.leyenda && f.texto ? listaCatalogo(f.texto) : []; if (lc.length >= 2) cats.set(f.uid, lc); });
+  const enCat = new Set(unirCatalogos([...cats.values()]));
   I.fotos.forEach(f => {
+    if (cats.has(f.uid)) { const usd = I.opts.moneda === 'usd', aP = v => usd ? Math.round(v * c) : v;
+      cats.get(f.uid).forEach((x, i) => { if (!enCat.has(x)) return; out.push(ajuste({ nombre: x.nombre, costo_usd: usd ? x.precio : Math.round(x.precio / c * 10000) / 10000, precio_ars: aP(x.precio), categoria: x.categoria || 'General', variantes: [], ...(x.detalle ? { descripcion: x.detalle } : {}), ...(x.escalas && I.opts.escalas !== 'no' ? { escalas: x.escalas.map(e => ({ q: e.q, p: aP(e.p) })) } : {}), uid: f.uid + '-c' + i, fuente: f.archivo + ' · catálogo', revisar: x.cortado })); });
+      return; }
     if (I.fotoModo === 'lista' && !f.leyenda) {   // la foto es una LISTA con varios productos
       parsearLista(f.texto, c, 'General', I.opts.moneda).forEach((x, i) => out.push(ajuste({ ...x, uid: f.uid + '-' + i, fuente: f.archivo })));
       return;
     }
     // cada foto = un producto: primero el texto que la acompaña (WhatsApp), después lo escrito en la foto, después el nombre del archivo
     let d = null;
-    if (f.leyenda) { const l = parsearLista(f.leyenda, c, 'General', I.opts.moneda).find(x => x.costo_usd > 0); if (l) d = { nombre: l.nombre, costo_usd: l.costo_usd, precio_ars: l.precio_ars, inferido: l.inferido }; else d = { ...deTextoDeFoto(f.leyenda, c, I.opts.moneda) }; }
+    const pub = f.bruto ? parsearPublicacion(f.bruto) : null;   // v2.44: nombre limpio, escalas, descripción, variantes y mínimo
+    if (pub && (pub.nombre || pub.precio)) {
+      const usd = I.opts.moneda === 'usd', pr = pub.precio;
+      d = { nombre: pub.nombre, costo_usd: pr > 0 ? (usd ? pr : Math.round(pr / c * 10000) / 10000) : null, precio_ars: pr > 0 ? (usd ? Math.round(pr * c) : pr) : null, descripcion: pub.descripcion || null, pub };
+    }
+    else if (f.leyenda) { const l = parsearLista(f.leyenda, c, 'General', I.opts.moneda).find(x => x.costo_usd > 0); if (l) d = { nombre: l.nombre, costo_usd: l.costo_usd, precio_ars: l.precio_ars, inferido: l.inferido }; else d = { ...deTextoDeFoto(f.leyenda, c, I.opts.moneda) }; }
     const dOcr = f.texto ? deTextoDeFoto(f.texto, c, I.opts.moneda, f.lineas) : null;
     if (dOcr && !nombreCreible(dOcr.nombre)) dOcr.nombre = '';   // manchas de la foto leídas como letras ("au Eo"): no es un nombre
     const dArch = deArchivoNombre(f.archivo, c, I.opts.moneda);   // "ZAPATILLA NIKE - PRECIO 70000.jpg"
@@ -92,7 +105,9 @@ function procesar() {
     if (!(d.costo_usd > 0) && dOcr && dOcr.costo_usd > 0) Object.assign(d, { costo_usd: dOcr.costo_usd, precio_ars: dOcr.precio_ars, inferido: dOcr.inferido });
     if (!(d.costo_usd > 0) && dArch && dArch.costo_usd > 0) Object.assign(d, { costo_usd: dArch.costo_usd, precio_ars: dArch.precio_ars });
     if (!d.nombre) d.nombre = (dOcr && dOcr.nombre) || (dArch && dArch.nombre) || nombreDeArchivo(f.archivo) || '';
-    out.push(ajuste({ ...d, uid: f.uid, foto: f.foto, fotoUrl: f.url, captura: !!f.captura, categoria: 'General', variantes: [], fuente: f.fuente || 'foto', revisar: true }));
+    const px = d.pub; delete d.pub;
+    const extra = px ? { variantes: px.variantes || [], ...(px.escalas.length >= 2 && I.opts.escalas !== 'no' ? { escalas: px.escalas.map(e => ({ q: e.q, p: I.opts.moneda === 'usd' ? Math.round(e.p * c) : e.p })) } : {}), ...(px.minimo ? { minimo: px.minimo } : {}), ...(px.pvp ? { pvp: px.pvp } : {}), ...(px.unidad ? { unidad: px.unidad } : {}) } : { variantes: [] };
+    out.push(ajuste({ ...d, ...extra, uid: f.uid, foto: f.foto, fotoUrl: f.url, captura: !!f.captura, categoria: 'General', fuente: f.fuente || 'foto', revisar: true }));
   });
   // ediciones hechas a mano en la revisión
   out.forEach(it => {
@@ -191,6 +206,7 @@ function vistaOpcionesLectura() {
     <div class="row2"><div class="fg"><label class="flabel">El precio que aparece es</label><select class="fi" data-change="i-opt" data-k="tipo"><option value="costo" ${I.opts.tipo === 'costo' ? 'selected' : ''}>Lo que me cobra el proveedor (mi costo)</option><option value="venta" ${I.opts.tipo === 'venta' ? 'selected' : ''}>Un precio de venta</option><option value="ninguno" ${I.opts.tipo === 'ninguno' ? 'selected' : ''}>No usarlo: cargo el costo yo</option></select></div>
     <div class="fg"><label class="flabel">Números sin $ ni USD son</label><select class="fi" data-change="i-opt" data-k="moneda"><option value="ars" ${I.opts.moneda === 'ars' ? 'selected' : ''}>Pesos</option><option value="usd" ${I.opts.moneda === 'usd' ? 'selected' : ''}>Dólares</option></select></div></div>
     ${I.opts.tipo === 'venta' ? `<div class="fg"><label class="flabel">¿Qué ganancia tenía ese precio? (%)</label><input class="fi" type="number" min="0" max="900" value="${esc(I.opts.margen)}" data-input="i-opt" data-k="margen"></div>` : ''}
+    ${(I.items || []).some(x => x.escalas) || I.opts.escalas === 'no' ? `<div class="fg"><label class="flabel">Los precios por cantidad de las publicaciones (10x · 20x · 50x…)</label><select class="fi" data-change="i-opt" data-k="escalas"><option value="publicar" ${I.opts.escalas !== 'no' ? 'selected' : ''}>Publicarlos tal cual en mi tienda</option><option value="no" ${I.opts.escalas === 'no' ? 'selected' : ''}>No usarlos: van mis márgenes</option></select></div>` : ''}
     <p class="hint">Lo leído de una foto puede tener errores: los marcamos con 🔎 para que los revises.</p>
     ${I.fotos.some(f => f.foto) ? `<p class="hint">📸 <b>Fotos con el precio del proveedor:</b> sirven para leer tu costo, pero no para publicarlas (tu cliente vería ese precio). Las <b>capturas de pantalla</b> ya vienen en "Sin foto". En cada producto podés elegir <b>Usar foto</b>, <b>Sin foto</b> o <b>✂️ Recortar</b> solo el producto.</p>
     <label class="chk"><input type="checkbox" data-change="i-sinfotos" ${I.sinFotos ? 'checked' : ''}> No usar ninguna de estas imágenes como foto (solo leer nombre y costo)</label>` : ''}</div>`;
@@ -214,7 +230,7 @@ function fila(x) {
   const costoArs = x.costo_usd > 0 ? Math.round(x.costo_usd * cot()) : '';
   return `<tr class="${x.incluir ? '' : 'off'}"><td><input type="checkbox" aria-label="Incluir" data-change="i-inc" data-u="${esc(x.uid)}" ${x.incluir ? 'checked' : ''}></td>
     <td>${x.fotoUrl ? `<img class="imp-th${x.usoFoto === 'no' ? ' imp-th-no' : ''}" src="${esc(x.fotoUrl)}" alt=""><select class="imp-uso" aria-label="Foto para la tienda" data-change="i-uso" data-u="${esc(x.uid)}"><option value="usar" ${x.usoFoto === 'usar' ? 'selected' : ''}>Usar foto</option><option value="no" ${x.usoFoto === 'no' ? 'selected' : ''}>Sin foto</option><option value="recortar">✂️ Recortar…</option></select>${x.captura ? '<small class="muted">captura</small>' : ''}` : x.imagen_url ? `<img class="imp-th" src="${esc(x.imagen_url)}" alt="" loading="lazy">` : ''}</td>
-    <td><input class="fi fi-s" maxlength="160" value="${esc(x.nombre || '')}" placeholder="Escribí el nombre" data-input="i-ed" data-u="${esc(x.uid)}" data-k="nombre">${x.revisar ? ' <span title="Leído de una foto: revisalo">🔎</span>' : ''}${x.variantes && x.variantes.length ? '<br><small class="muted">' + esc(x.variantes.join(', ')) + '</small>' : ''}${x.descripcion ? `<br><small class="muted imp-desc" title="${esc(x.descripcion)}">📝 ${esc(x.descripcion.length > 110 ? x.descripcion.slice(0, 110) + '…' : x.descripcion)}</small>` : ''}<br><small class="muted">${esc(x.fuente || '')}${x.activo === false ? ' · estaba oculto' : ''}</small></td>
+    <td><input class="fi fi-s" maxlength="160" value="${esc(x.nombre || '')}" placeholder="Escribí el nombre" data-input="i-ed" data-u="${esc(x.uid)}" data-k="nombre">${x.revisar ? ' <span title="Leído de una foto: revisalo">🔎</span>' : ''}${x.variantes && x.variantes.length ? '<br><small class="muted">' + esc(x.variantes.join(', ')) + '</small>' : ''}${x.escalas ? `<br><small class="imp-esc">🔢 ${x.escalas.map((e, i) => `x${i === 0 && x.minimo ? x.minimo : e.q} ${fmt(e.p)}`).join(' · ')}</small>` : x.minimo ? `<br><small class="imp-esc">Desde ${x.minimo} u.</small>` : ''}${x.descripcion ? `<br><small class="muted imp-desc" title="${esc(x.descripcion)}">📝 ${esc(x.descripcion.length > 110 ? x.descripcion.slice(0, 110) + '…' : x.descripcion)}</small>` : ''}<br><small class="muted">${esc(x.fuente || '')}${x.activo === false ? ' · estaba oculto' : ''}</small></td>
     <td><input class="fi fi-s" type="number" min="0" step="any" value="${costoArs}" placeholder="$" data-input="i-ed" data-u="${esc(x.uid)}" data-k="costo" style="max-width:110px">${x.inferido ? '<br><small class="muted">número sin $: revisalo</small>' : ''}</td>
     ${I.destino === 'mis' ? `<td class="r">${x.costo_usd > 0 ? fmt(x.existente && !x.duda ? ventaDe(x.existente, x.costo_usd) : pv(x.costo_usd)) : '—'}</td>` : ''}<td>${estado}</td></tr>`;
 }
@@ -413,7 +429,8 @@ async function cargar(lista) {
         tb.idioma = nombres.length ? idiomaDe(nombres) : 'es';
         I.tablas.push(tb);
       }
-      else if (r.tipo === 'productos') r.items.forEach((x, i) => I.fotos.push({ uid: 'w' + I.fotos.length + '-' + i, archivo: x.archivoFoto || f.name, grupo: f.name, foto: x.foto || null, url: x.foto ? URL.createObjectURL(x.foto) : null, texto: '', leyenda: x.leyenda, fuente: 'WhatsApp ' + f.name }));
+      else if (r.tipo === 'productos') { const ult = new Map(); r.items.forEach((x, i) => { if (x.archivoFoto) ult.set(x.archivoFoto, i); });   // v2.44: la misma foto publicada dos veces = un producto (el texto más nuevo)
+        r.items.forEach((x, i) => { if (x.archivoFoto && ult.get(x.archivoFoto) !== i) return; I.fotos.push({ uid: 'w' + I.fotos.length + '-' + i, archivo: x.archivoFoto || f.name, grupo: f.name, foto: x.foto || null, url: x.foto ? URL.createObjectURL(x.foto) : null, texto: '', leyenda: x.leyenda, bruto: x.bruto || '', fuente: 'WhatsApp ' + f.name }); }); }
       else if (/\.pdf$/i.test(f.name)) {   // v2.33.1: cada PDF por separado, con las fotos de su fila, sus descripciones y su idioma
         const texto = r.texto.slice(0, 400000), muestra = texto.split('\n').filter(l => /[A-Za-zÀ-ÿ一-鿿]{3,}/.test(l)).slice(0, 400);
         I.pdfTextos = I.pdfTextos.filter(p => p.archivo !== f.name);
@@ -732,17 +749,20 @@ on('i-ok', async () => {
       const m = Number(u.margen) / 100, mOvr = Math.abs(m - Number(t.margen_1)) > 0.0001 ? m : null;
       const cont = CON_CONTENIDO.includes(u.unidad) && Number(u.contenido) >= 1 ? Math.floor(Number(u.contenido)) : null;
       const filas = nuevos.map(x => ({ tenant_id: t.id, nombre: x.nombre.trim().slice(0, 160), categoria: ((x.categoria && x.categoria !== 'General' ? x.categoria : u.categoria.trim()) || 'General').slice(0, 60), marca: x.marca || null, sku: x.sku || null, descripcion: x.descripcion || null, costo_usd: x.costo_usd, variantes: x.variantes || [], imagen_url: x.imagen_url || null, stock: x.stock != null ? x.stock : (x.agotado ? 0 : null), activo: u.visible && x.activo !== false, emoji: '📦', margen_override: mOvr, unidad: u.unidad, contenido: cont, precio_unico: !!u.unico }));
+      // v2.44: lo leído de cada publicación (precios por cantidad tal cual, mínimo, precio sugerido y unidad)
+      filas.forEach((f, i) => { const x = nuevos[i]; if (x.escalas) f.precios_cant = x.escalas; if (x.minimo > 1) f.minimo = Math.min(99999, x.minimo); if (x.pvp > 0) f.pvp_sugerido = x.pvp; if (x.unidad) f.unidad = x.unidad; });
       const vistos = new Set(); filas.forEach(f => { if (!f.sku) return; const k = clave(f.sku); if (vistos.has(k) || P.prods.some(p => p.sku && clave(p.sku) === k)) f.sku = null; else vistos.add(k); });
       progreso('Guardando productos…');
       const fueraCupo = pausarFueraDeCupo(filas);   // v2.33: plan Gratis, hasta 50 publicados (100 las tiendas de antes de la v2.40)
-      if (filas.length) await api.insertarProductos(filas);
-      for (let i = 0; i < upd.length; i += 6) await Promise.all(upd.slice(i, i + 6).map(x => { const c = { costo_usd: x.costo_usd }; if (x.stock != null) c.stock = x.stock; else if (x.agotado) c.stock = 0; if (x.imagen_url && !x.existente.imagen_url) c.imagen_url = x.imagen_url; return api.guardarProducto(x.existente.id, c); }));
+      if (filas.length) { try { await api.insertarProductos(filas); } catch (e) {   // base sin la migración 40: se guardan sin precios por cantidad propios ni mínimo
+        if (!/precios_cant|minimo|migraci[oó]n 40/i.test(e.message)) throw e; filas.forEach(f => { delete f.precios_cant; delete f.minimo; }); await api.insertarProductos(filas); I.aviso40 = true; } }
+      for (let i = 0; i < upd.length; i += 6) await Promise.all(upd.slice(i, i + 6).map(x => { const c = { costo_usd: x.costo_usd }; if (x.stock != null) c.stock = x.stock; else if (x.agotado) c.stock = 0; if (x.imagen_url && !x.existente.imagen_url) c.imagen_url = x.imagen_url; if (x.escalas && 'precios_cant' in x.existente) c.precios_cant = x.escalas; return api.guardarProducto(x.existente.id, c); }));
       for (let i = 0; i < ocultar.length; i += 6) await Promise.all(ocultar.slice(i, i + 6).map(p => api.guardarProducto(p.id, { activo: false })));
       DF.ocultos = ocultar;
       AV.nuevos = filas.filter(f => f.activo).map(f => f.nombre); AV.bajan = DF.bajan.map(x => x.existente.id);
       AV.texto = armarAviso(DF, m); AV.resumen = AV.texto ? `${DF.suben.length} subieron, ${DF.bajan.length} bajaron, ${DF.nuevos.length} nuevos${ocultar.length ? ', ' + ocultar.length + ' ocultos' : ''}.` : '';
       const sinFoto = nuevos.filter(x => x.errorFoto).length;
-      I.msg = `Listo: ${filas.length} productos nuevos${u.visible ? '' : ' (ocultos, para revisar)'} y ${upd.length} actualizados${ocultar.length ? ' · ' + ocultar.length + ' ocultos' : ''}.${fueraCupo ? ` ${fueraCupo} quedaron pausados porque el plan Gratis publica hasta ${limiteDe(P.t)}: pasate a un plan pago para mostrarlos todos.` : ''}${sinFoto ? ' ' + sinFoto + ' fotos no se pudieron subir: agregalas desde cada producto.' : ''}${fallasWeb ? ' ' + fallasWeb + (fallasWeb === 1 ? ' foto quedó' : ' fotos quedaron') + ' con el enlace del proveedor (no se pudieron copiar).' : ''}`;
+      I.msg = `Listo: ${filas.length} productos nuevos${u.visible ? '' : ' (ocultos, para revisar)'} y ${upd.length} actualizados${ocultar.length ? ' · ' + ocultar.length + ' ocultos' : ''}.${fueraCupo ? ` ${fueraCupo} quedaron pausados porque el plan Gratis publica hasta ${limiteDe(P.t)}: pasate a un plan pago para mostrarlos todos.` : ''}${sinFoto ? ' ' + sinFoto + ' fotos no se pudieron subir: agregalas desde cada producto.' : ''}${I.aviso40 ? ' Los precios por cantidad no se guardaron: falta correr la migración 40.' : ''}${fallasWeb ? ' ' + fallasWeb + (fallasWeb === 1 ? ' foto quedó' : ' fotos quedaron') + ' con el enlace del proveedor (no se pudieron copiar).' : ''}`;
     } else {
       const items = ok.filter(x => x.existente);
       for (let i = 0; i < items.length; i += 1000) {

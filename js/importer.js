@@ -740,11 +740,11 @@ export function parsearChatConFotos(texto, nombresFotos = []) {
     if (!a) continue;
     const archivo = (a[1] || a[2] || '').trim();
     if (!/\.(jpe?g|png|webp)$/i.test(archivo)) continue;
-    let leyenda = g.texto.replace(ADJ, ' ').replace(/\s+/g, ' ').trim();
+    let bruto = g.texto.replace(ADJ, ' ').trim(), leyenda = bruto.replace(/\s+/g, ' ').trim();   // v2.44: "bruto" conserva los renglones (nombre, escalas, descripción)
     // si la foto vino sola, el texto suele llegar en el mensaje siguiente del mismo remitente (dentro de 3 minutos)
     const sig = msgs[i + 1];
-    if (!leyenda && sig && sig.quien === g.quien && sig.dia === g.dia && Math.abs(sig.t - g.t) <= 3 && !ADJ.test(sig.texto)) { leyenda = sig.texto.trim(); sig.usado = true; }
-    out.push({ archivoFoto: set.has(archivo) ? archivo : null, leyenda, fuente: 'whatsapp' });
+    if (!leyenda && sig && sig.quien === g.quien && sig.dia === g.dia && Math.abs(sig.t - g.t) <= 3 && !ADJ.test(sig.texto) && !/\((?:archivo adjunto|file attached)\)|<\s*(?:adjunto|attached)\s*:/i.test(sig.texto)) { bruto = sig.texto.trim(); leyenda = bruto.replace(/\s+/g, ' '); sig.usado = true; }   // v2.44: el texto de un video es del video
+    out.push({ archivoFoto: set.has(archivo) ? archivo : null, leyenda, bruto, fuente: 'whatsapp' });
   }
   return out;
 }
