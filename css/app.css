@@ -2242,3 +2242,21 @@ input.fi.rev-pct{width:96px;flex:none}
 .pmay-q{font-size:.72rem;font-weight:700;color:var(--green)}
 .pmay+.desde-may{margin-top:1px}
 .vt-p .vt-pq{color:var(--green);font-weight:700}
+/* v2.44 · precios por cantidad propios del producto */
+.pc-f{display:grid;grid-template-columns:minmax(72px,1fr) minmax(96px,1.4fr) 28px;gap:6px;align-items:center}
+.pc-f .fi{min-width:0;padding-left:8px;padding-right:8px}
+.pc-p{display:flex;align-items:center;gap:3px;min-width:0}.pc-p b{font-weight:800;color:var(--t2)}
+.pc-acc{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.imp-esc{color:var(--green);font-weight:700}
+/* v2.44 · tu tienda en 2 minutos */
+.arr{border:1px solid color-mix(in srgb,var(--green) 35%,var(--bd));border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,var(--green) 10%,transparent),transparent 70%),var(--bg2);padding:14px;margin-bottom:12px}
+.arr-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}.arr-h small{color:var(--t3);font-weight:700;font-variant-numeric:tabular-nums}
+.arr-l{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.arr-l li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px;border-radius:12px;background:var(--bg);border:1px solid var(--bd)}
+.arr-l li.ok{opacity:.75}.arr-l li.ok .arr-n{background:var(--green);color:#fff;border-color:var(--green)}
+.arr-n{flex:none;width:26px;height:26px;border-radius:99px;border:2px solid var(--bd2);display:grid;place-items:center;font-weight:800;font-size:.8rem}
+.arr-t{flex:1;min-width:140px;font-weight:700}
+.arr-acc{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.arr-acc small{color:var(--t3);font-size:.72rem;flex-basis:100%}
+.arr.fin{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.arr.fin span{color:var(--t2);font-size:.86rem;flex:1;min-width:200px}
+.modo-st{grid-template-columns:repeat(3,minmax(0,1fr))}.modo-st legend,.modo-st .hint{grid-column:1/-1}
+.modo-st label{padding:8px;gap:6px;align-items:center}.modo-st small{display:none}.modo-st b{font-size:.8rem;line-height:1.2}
