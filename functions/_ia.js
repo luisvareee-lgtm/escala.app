@@ -134,3 +134,36 @@ export async function imagenGemini(env, texto, foto) {
   }
   throw ult;
 }
+
+// v2.49 · Leer una imagen (lista de precios, boleta, captura): Gemini con la foto y respuesta en JSON.
+// Usa los mismos modelos de texto (todos leen imágenes). 25 s por modelo.
+const T_LEER = 25000;
+async function unaLectura(env, modelo, p, foto) {
+  const viejo = /^gemini-(1|2)\./.test(modelo);
+  const cfg = { responseMimeType: 'application/json', maxOutputTokens: 8192 };
+  if (viejo) { cfg.temperature = 0.1; if (/2\.5-flash/.test(modelo)) cfg.thinkingConfig = { thinkingBudget: 0 }; }
+  let r;
+  try {
+    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': clave(env) },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: p.sistema }] }, contents: [{ role: 'user', parts: [{ text: p.usuario }, { inlineData: { mimeType: foto.tipo, data: foto.datos } }] }], generationConfig: cfg }),
+      signal: AbortSignal.timeout(T_LEER),
+    });
+  } catch (e) { throw new Error(e && e.name === 'TimeoutError' ? `${modelo} no respondió en ${T_LEER / 1000} s` : `No se pudo conectar con Gemini (${limpio(e && e.message)})`); }
+  const raw = await r.text();
+  let d; try { d = JSON.parse(raw); } catch (e) { throw new Error(`Gemini ${r.status}: ${limpio(raw)}`); }
+  if (!r.ok) throw Object.assign(new Error(`Gemini ${r.status} (${modelo}): ${limpio((d.error && d.error.message) || raw)}`), { status: r.status });
+  const c = (d.candidates || [])[0] || {};
+  const txt = ((c.content || {}).parts || []).filter(x => !x.thought).map(x => x.text || '').join('').trim();
+  if (!txt) throw new Error(`Gemini no devolvió texto (${c.finishReason || (d.promptFeedback && d.promptFeedback.blockReason) || 'sin motivo'})`);
+  return txt;
+}
+export async function leerImagen(env, p, foto) {
+  if (!hayGemini(env)) throw Object.assign(new Error('La lectura con IA todavía no está activada.'), { sinIA: true });
+  let ult;
+  for (const m of lista(env.GEMINI_MODEL, MODELOS_GEMINI)) {
+    try { return { txt: await unaLectura(env, m, p, foto), modelo: m }; }
+    catch (e) { ult = e; if (!noExiste(e.message) && !saturado(e.message)) throw e; }
+  }
+  throw ult;
+}
