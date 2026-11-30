@@ -2362,3 +2362,15 @@ input.fi.rev-pct{width:96px;flex:none}
 .ia-uj label{display:flex;flex-direction:column;gap:2px;font-size:.82rem;color:var(--t2)}
 .ia-uj input{width:90px}
 .ia-cupos .tw{overflow-x:auto}
+
+/* v2.50.1 · completar descripciones desde el catálogo */
+.mm-acc{font-size:.85rem;margin:2px 0 8px}
+.mm-lista{display:flex;flex-direction:column;gap:6px;max-height:min(52vh,480px);overflow:auto;padding-right:4px}
+.mm-fila{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start;padding:8px 10px;border:1px solid var(--bd);border-radius:12px;background:var(--bg2)}
+.mm-fila.on{border-color:var(--ac)}
+.mm-fila input[type=checkbox]{margin-top:3px;width:18px;height:18px}
+.mm-fila label{display:flex;flex-direction:column;gap:2px;min-width:0;cursor:pointer}
+.mm-fila label b{overflow-wrap:anywhere}
+.mm-fila small{color:var(--t3)}
+.mm-fila .mm-desc{font-style:italic}
+.mm-fila select{grid-column:2;max-width:100%}
