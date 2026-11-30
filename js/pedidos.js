@@ -23,6 +23,8 @@ const CAMINO = ['nuevo', 'confirmado', 'despachado', 'entregado'];
 const FILTROS = [['todos', 'Todos'], ['nuevo', 'Nuevos'], ['por_cobrar', 'Por cobrar'], ['confirmado', 'Confirmados'], ['en_espera', 'En espera'], ['listo', 'Listos'], ['despachado', 'Despachados'], ['entregado', 'Entregados'], ['cancelado', 'Cancelados']];
 const F = { filtro: 'todos', q: '', lim: 100, vista: store.get('ped:vista', 'lista') === 'tablero' ? 'tablero' : 'lista' };
 export const resetPed = () => Object.assign(F, { filtro: 'todos', q: '', lim: 100 });
+// v2.48 · Resumen lleva directo a los pedidos sin responder o por cobrar
+export const filtrarPedidos = k => { Object.assign(F, { filtro: FILTROS.some(f => f[0] === k) ? k : 'todos', q: '', lim: 100, vista: 'lista' }); };
 
 const etapaDe = o => o.etapa || (o.estado === 'cancelado' ? 'cancelado' : 'nuevo');
 const porCobrar = o => o.estado === 'pendiente' && etapaDe(o) !== 'cancelado';

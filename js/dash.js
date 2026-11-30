@@ -1,4 +1,5 @@
 // Dashboard interactivo: KPIs, ventas por día, top productos, categorías, clientes, equilibrio, stock y carritos.
+import { kitHtml } from './estreno.js';
 import { esc, fmt, on, $, waLink } from './util.js';
 import { P, can, aviso, precioArs } from './state.js';
 import { api } from './api.js';
@@ -145,7 +146,7 @@ export function vistaResumen(urlTienda) {
     <div class="kpi"><small>Cobrado / por cobrar</small><b>${fmt(M.cobrado)}</b><i>${fmt(M.pend)} pendiente</i></div>
     ${pro ? `<div class="kpi" title="Ganancia sobre lo vendido, usando el costo actual de cada producto"><small>Ganancia estimada${D.cat ? ' · ' + esc(D.cat) : ''}</small><b>${M.margen == null ? '—' : fmt(M.margen)}</b><i>${M.margenPct == null ? 'sin datos' : M.margenPct + '% de lo vendido'}</i></div>
     <div class="kpi"><small>Recompra</small><b>${M.recompra}%</b><i>${M.nCli} clientes</i></div>` : ''}</div>`;
-  const enlace = `<div class="card"><b>Tu enlace para clientes</b><div class="hint" style="word-break:break-all;margin:6px 0">${esc(urlTienda)}</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-p btn-sm" data-act="p-copiar" data-v="${esc(urlTienda)}">Copiar enlace</button><a class="btn btn-s btn-sm" href="${esc(urlTienda)}" target="_blank" rel="noopener">Ver mi tienda</a><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="${esc(waLink('', 'Mirá mi catálogo: ' + urlTienda + (urlTienda.includes('?') ? '&' : '?') + 'o=wa').replace('phone=&', ''))}">Compartir por WhatsApp</a></div></div>`;
+  const enlace = `<div class="card"><b>Tu enlace para clientes</b><div class="hint" style="word-break:break-all;margin:6px 0">${esc(urlTienda)}</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-p btn-sm" data-act="p-copiar" data-v="${esc(urlTienda)}">Copiar enlace</button><a class="btn btn-s btn-sm" href="${esc(urlTienda)}" target="_blank" rel="noopener">Ver mi tienda</a><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="${esc(waLink('', 'Mirá mi catálogo: ' + urlTienda + (urlTienda.includes('?') ? '&' : '?') + 'o=wa').replace('phone=&', ''))}">Compartir por WhatsApp</a></div>${P.miembro ? '' : kitHtml(urlTienda)}</div>`;
   const ctl = `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin-bottom:12px"><div class="seg" role="group" aria-label="Período">${[7, 30, 90].map(n => `<button class="${D.rango === n ? 'on' : ''}" data-act="d-rango" data-n="${n}">${n} días</button>`).join('')}</div>
     <div class="seg" role="group" aria-label="Métrica">${[['ventas', 'Ventas $'], ['pedidos', 'Pedidos'], ['unidades', 'Unidades']].map(([k, n]) => `<button class="${D.metrica === k ? 'on' : ''}" data-act="d-met" data-k="${k}">${n}</button>`).join('')}</div></div>`;
   if (!pro) { const s = stats(7); return enlace + kp + criolloHtml(false) + (s ? `<div class="grid2 est-g">${pulsoHtml(s)}${anticipoHtml(s)}</div>` : '') + ultimos(); }

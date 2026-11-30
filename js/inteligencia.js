@@ -9,6 +9,8 @@ import { fmtUsd } from './util.js';
 import { vistaCompras, calcCompra } from './compras.js';
 import { vistaSeguimiento, calcClientes, paraRecuperar, resetSeg } from './seguimiento.js';
 import { vistaAuditor, avisoAuditor, resetAuditor } from './auditor.js';
+import { sinResponder } from './mensajes.js';
+import { filtrarPedidos } from './pedidos.js';
 
 const I = { vista: 'cobranzas', abierto: null };
 const CFG = () => Object.assign({ periodo: 60, demora: 7, cubrir: 30 }, store.get('rep:' + (P.t && P.t.id), {}) || {});
@@ -162,12 +164,21 @@ on('ia-vista', d => { I.vista = d.k; P.repintar(); });
 
 // Avisos para el Resumen: lo urgente de cobranzas y reposición, con acceso directo.
 export function avisosInteligentes() {
-  if (!can('cobranzas')) return '';
+  // v2.48 · para todos los planes: los pedidos que esperan tu respuesta y, sin Cobranzas, lo que falta cobrar
+  const sr = P.pedidos.filter(sinResponder).length, base = [];
+  if (sr) base.push(`<button class="ia-aviso warn" data-act="ped-ir" data-k="nuevo"><span class="ia-tx">💬 <b>${sr}</b> ${sr === 1 ? 'pedido nuevo sin responder' : 'pedidos nuevos sin responder'}</span><span class="ia-go">Responder →</span></button>`);
+  if (!can('cobranzas')) {
+    const L = P.pedidos.filter(o => o.estado === 'pendiente' && (o.etapa || 'nuevo') !== 'cancelado'), tot = L.reduce((s, o) => s + saldo(o), 0);
+    if (tot > 0) base.push(`<button class="ia-aviso" data-act="ped-ir" data-k="por_cobrar"><span class="ia-tx">💸 Te falta cobrar <b>${fmt(tot)}</b> de ${L.length} ${L.length === 1 ? 'pedido' : 'pedidos'}</span><span class="ia-go">Ver →</span></button>`);
+    return base.length ? `<div class="ia-avisos">${base.join('')}</div>` : '';
+  }
   const D = deudas(), viejo = D.tramos[3].total + D.tramos[2].total, out = [];
   if (D.total > 0) out.push(`<button class="ia-aviso ${viejo ? 'bad' : ''}" data-act="ia-ir" data-k="cobranzas"><span class="ia-tx">💸 Te deben <b>${fmt(D.total)}</b>${viejo ? ` · ${fmt(viejo)} hace más de 15 días` : ''}</span><span class="ia-go">Cobrar →</span></button>`);
   if ((P.t.modo_stock || 'stock') !== 'stock') { const C = calcCompra(), u = C.grupos.reduce((a, g) => a + g.unidades, 0); if (u) out.push(`<button class="ia-aviso warn" data-act="ia-ir" data-k="compras"><span class="ia-tx">🛒 Tenés <b>${u} ${u === 1 ? 'unidad' : 'unidades'}</b> para encargar de ${C.ped.length} ${C.ped.length === 1 ? 'pedido' : 'pedidos'}</span><span class="ia-go">Armar pedido →</span></button>`); }
   if (can('stock') && (P.t.modo_stock || 'stock') !== 'encargo') { const R = calcReposicion(CFG()), n = R.filas.filter(f => f.est === 'ya' || f.est === 'agotado').length; if (n) out.push(`<button class="ia-aviso warn" data-act="ia-ir" data-k="reposicion"><span class="ia-tx">📦 <b>${n}</b> ${n === 1 ? 'producto se acaba' : 'productos se acaban'} antes de que llegue la compra</span><span class="ia-go">Reponer →</span></button>`); }
   if (can('seguimiento')) { const n = paraRecuperar(calcClientes(P.pedidos), 30).length; if (n) out.push(`<button class="ia-aviso" data-act="ia-ir" data-k="clientes"><span class="ia-tx">👥 <b>${n}</b> ${n === 1 ? 'cliente no te compra' : 'clientes no te compran'} hace más de 30 días</span><span class="ia-go">Escribirles →</span></button>`); }
+  out.unshift(...base);
   return (out.length ? `<div class="ia-avisos">${out.join('')}</div>` : '') + avisoAuditor();
 }
 on('ia-ir', d => { I.vista = d.k; P.tab = 'asistente'; P.modal = null; P.repintar(); window.scrollTo(0, 0); });
+on('ped-ir', d => { filtrarPedidos(d.k); P.tab = 'pedidos'; P.modal = null; P.repintar(); window.scrollTo(0, 0); });

@@ -1,5 +1,6 @@
 // Pantalla del importador (v2.5): varios archivos a la vez (CSV, Excel, PDF, chat de WhatsApp con fotos, fotos de proveedores),
 // texto pegado, revisión producto por producto y cómo publicar (margen, unidad de venta, precio único o con escala, visible).
+import { quizasEstreno } from './estreno.js';
 import { api } from './api.js';
 import { $, esc, fmt, on, toast, copiar, waLink } from './util.js';
 import { P, can, precioArs, pausarFueraDeCupo, limiteDe } from './state.js';
@@ -804,6 +805,7 @@ on('i-ok', async () => {
     borrarGuardado();
     const m = I.msg, dest = I.destino, abierto = P.modal && P.modal.tipo === 'imp'; resetImp(); I.restauraVisto = true; I.msg = m; I.destino = dest; if (abierto) P.modal = { tipo: 'imp' };   // si lo cerró mientras guardaba, no lo reabrimos
     toast(m);
+    if (dest === 'mis' && quizasEstreno()) { I.busy = false; P.repintar(); return; }   // v2.48: la primera carga de una tienda nueva termina en el estreno
   } catch (e) { I.err = e.message; }
   I.busy = false; refrescar();
 });

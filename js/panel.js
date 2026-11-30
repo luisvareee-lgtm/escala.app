@@ -13,6 +13,7 @@ import { redimensionar } from './img.js';
 import { fichaDesdeEnlace, promptFoto, limpiarNombre } from './webprov.js';
 import { vistaPedidos, modalPedido, resetPed } from './pedidos.js';
 import { modalMensajes } from './mensajes.js';
+import { estrenoHtml, quizasEstreno, esEjemplo } from './estreno.js';
 import { vistaResultado, cargarGastos, resetRes, gastosCargados } from './resultado.js';
 import { vistaCaja, resetCaja } from './caja.js';
 import { vistaPresupuestos, resetPresu, cargarPresupuestos, presusCargados } from './presupuestos.js';
@@ -85,6 +86,9 @@ export async function mostrarPanel(app) {
   await cargar();
   if (P.tab === 'caja' || P.tab === 'resultado') await cargarGastos(); if (P.tab === 'presupuestos') await cargarPresupuestos();
   if (qp) { const o = P.pedidos.find(x => x.id === qp); if (o) { P.tab = 'pedidos'; P.modal = { tipo: 'ped', o, items: P.items.filter(i => i.order_id === o.id) }; } }
+  // v2.48 · recién creada la tienda: directo a "Subí tu lista" (una sola vez, si todavía tiene solo los de ejemplo)
+  let altaImp = 0; try { altaImp = Number(localStorage.getItem('alta:importar')) || 0; localStorage.removeItem('alta:importar'); } catch (e) { }
+  if (altaImp && Date.now() - altaImp < 10 * 6e4 && !P.miembro && !qp && !P.prods.some(p => !esEjemplo(p))) { P.tab = 'productos'; resetImp(); P.modal = { tipo: 'imp' }; }
   if (Q.stop) Q.stop();
   Q.stop = api.escucharPedidos(P.t.id, async () => { toast('🔔 Pedido nuevo'); await recargarPedidos(); if (P.modal || document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { Q.pendiente = true; return; } pintar(); });
   pintar();
@@ -308,6 +312,7 @@ function modal() {
   if (m.tipo === 'borrar-masivo') return modalBorrar();
   if (m.tipo === 'ped') return modalPedido(m);
   if (m.tipo === 'msj') return modalMensajes();
+  if (m.tipo === 'estreno') return estrenoHtml(urlTienda());
   if (m.tipo === 'rec') return recepcionModal();
   return '';
 }

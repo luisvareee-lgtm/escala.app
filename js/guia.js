@@ -3,6 +3,7 @@ import { esc, on, store, $, waLink } from './util.js';
 import { P, PLAN_NOMBRE, planEf } from './state.js';
 import { MARCA, urlTiendaDe } from './marca.js';
 import { resetImp } from './imp_ui.js';
+import { abrirEstreno } from './estreno.js';
 import { api } from './api.js';
 
 const k = () => 'guia:' + (P.t && P.t.id);
@@ -46,7 +47,7 @@ export function arranqueHtml(urlTienda) {
   if (prods && comp) {
     if (!m.arranqueFin) marcar('arranqueFin', Date.now());
     const fin = marcas().arranqueFin, dur = t0 && fin > t0 && fin - t0 < 36e5 ? tiempoTxt(fin - t0) : '';
-    return `<section class="arr fin" aria-label="Tu tienda en 2 minutos"><b>🎉 ¡Tu tienda está online${dur ? ` en ${dur}` : ''}!</b><span>Ya tiene productos y la compartiste. Los pedidos te llegan a tu WhatsApp.</span><button class="linkb" data-act="arr-ok">Listo</button></section>`;
+    return `<section class="arr fin" aria-label="Tu tienda en 2 minutos"><b>🎉 ¡Tu tienda está online${dur ? ` en ${dur}` : ''}!</b><span>Ya tiene productos y la compartiste. Los pedidos te llegan a tu WhatsApp.</span><button class="linkb" data-act="est-abrir">📲 Kit para WhatsApp Business</button><button class="linkb" data-act="arr-ok">Listo</button></section>`;
   }
   const paso = (ok, n, tit, acc) => `<li class="${ok ? 'ok' : ''}"><span class="arr-n" aria-hidden="true">${ok ? '✓' : n}</span><span class="arr-t">${tit}</span>${ok ? '' : `<span class="arr-acc">${acc}</span>`}</li>`;
   return `<section class="arr" aria-label="Tu tienda en 2 minutos"><div class="arr-h"><b>⏱ Tu tienda en 2 minutos</b>${t0 && Date.now() - t0 < 36e5 ? `<small>vas ${tiempoTxt(Date.now() - t0)}</small>` : ''}</div>
@@ -55,6 +56,7 @@ export function arranqueHtml(urlTienda) {
     ${paso(comp, 3, 'Compartí tu enlace', `<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-act="g-compartir" href="${esc(waLink('', '¡Mirá mi tienda online! Hacé tu pedido acá: ' + urlTienda))}">📲 Compartir</a><a class="btn btn-s btn-sm" href="${esc(urlTienda)}" target="_blank" rel="noopener">Ver mi tienda</a>`)}</ol></section>`;
 }
 on('arr-ok', () => { marcar('arranqueOk'); P.repintar(); });
+on('est-abrir', () => abrirEstreno());
 on('g-ocultar', () => { marcar('oculta'); P.repintar(); });
 on('g-omitir', d => { marcar('omit_' + d.id); P.repintar(); });
 on('g-compartir', () => { marcar('compartir'); setTimeout(P.repintar, 400); });
@@ -66,6 +68,8 @@ export const mostrarGuia = () => { marcar('oculta', false); };
 const ARTS = [
   { t: 'Sumar a alguien de mi equipo (vendedora, depósito, administración)', k: 'equipo usuario usuarios empleado empleada vendedora vendedor deposito administracion rol roles permisos invitar sumar', r: 'Ajustes → 👥 Tu equipo (plan Eskala IA, hasta 5 personas): ponés su email, el nombre y el rol, y tocás “Sumar al equipo”. Copiá la invitación y mandásela por WhatsApp: la persona entra con ese email (o con Google) y ya queda en tu equipo. Ventas: pedidos, señas, cobros, presupuestos y clientes. Depósito: prepara, despacha y ajusta stock. Administración: cobros, caja, cobranzas y resultado. Los costos los ven solo vos y Administración. Podés pausar o quitar a alguien cuando quieras.', ir: 'ajustes' },
   { t: 'Crear una foto con IA para el flyer', k: 'flyer foto ia inteligencia artificial nano banana gemini fondo escena estilo estetica rubro industrial urbano moda beauty lujo crear imagen publicidad', r: 'Productos → tildá un producto → 📸 Flyer → ✨ Transformar foto con IA (desde el plan Pro: 5 por mes; con Eskala IA, 5 por día). La IA arma una foto publicitaria con tu foto real del producto, en el estilo elegido y la estética de tu rubro (la podés cambiar). Encima van tu precio, tu logo y tu enlace. Tarda unos 20 segundos. La escena queda guardada en el producto: los próximos flyers y videos de ese producto la usan solos, sin gastar otra foto IA. 🔄 Otra versión la reemplaza (usa 1). Si cambiás la foto del producto, la escena guardada se borra. Revisá que el producto haya quedado igual antes de publicarla.', ir: 'productos' },
+  { t: 'Kit para WhatsApp Business', k: 'whatsapp business bienvenida ausencia respuesta rapida lista atajo enlace compartir kit', r: 'Resumen → Tu enlace para clientes → 📲 Kit para tu WhatsApp Business: un mensaje de bienvenida (sirve también de ausencia) y una respuesta rápida /lista, los dos con el enlace de tu tienda. Cambialos si querés, tocá Copiar y pegalos en WhatsApp Business → Herramientas para la empresa.', ir: 'resumen' },
+  { t: 'Vender en dólares desde el alta', k: 'dolares usd moneda alta pesos y dolares crear tienda', r: 'Al crear la tienda elegís la moneda: Pesos, Dólares (la tienda muestra y cobra en US$) o Pesos y dólares (el cliente elige). Se cambia cuando quieras en Tienda → Cobros y envíos → Vender en dólares.', ir: 'tienda' },
   { t: 'Mensajes de WhatsApp de los pedidos', k: 'whatsapp mensajes pedido recibido responder alias titular comprobante pago recordar plantilla editar mis mensajes', r: 'Cada pedido trae su próximo mensaje escrito (pedido recibido con el alias y el titular, pago recibido, recordar el pago, despachado…). Lo leés, lo cambiás si hace falta y tocás 💬 Mandar por WhatsApp: se abre el chat con el texto y vos lo enviás. Confirmar, dar por bueno un pago o cancelar lo decidís siempre vos. Los textos se cambian en Pedidos → ✏️ Mis mensajes; el titular de la cuenta, en Tienda → Cobros y envíos.', ir: 'pedidos' },
   { t: 'Notas del perfume o beneficios en el flyer', k: 'flyer ficha notas perfume salida corazon fondo beneficios iconos descripcion editorial lujo catalogo', r: 'Con un producto, el flyer suma solo las notas del perfume (Salida · Corazón · Fondo) o 3 beneficios con íconos, sacados de la descripción o del catálogo de Eskalapp. Se ven en los estilos Editorial, Lujo Oscuro y Catálogo Limpio. En 📝 los cambiás (solo para el flyer, no tocan el producto); vacíos, el flyer queda limpio. Con Eskala IA, ✨ Sugerir 3 beneficios con IA.', ir: 'productos' },
   { t: 'Crear un video (Short) para Estados, Reels o TikTok', k: 'video short reel reels tiktok estado historia animacion unboxing detail closeup tabletop retail commercial 5 10 15 segundos mp4', r: 'Productos → tildá de 1 a 4 productos → 📸 Flyer → 🎬 Video (Short). Elegí el estilo (/detail-closeup, /retail-commercial, /tabletop-ad o /unboxing), la duración (5, 10 o 15 segundos) y la estética, mirá la vista previa y tocá Crear video (plan Eskala IA). Se graba en tu celular o compu, sin costo, y termina con tu marca, tu enlace y tu WhatsApp. No cambies de pestaña mientras se graba. Si usaste la foto con IA, el video también la usa.', ir: 'productos' },

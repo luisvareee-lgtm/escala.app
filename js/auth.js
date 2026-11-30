@@ -62,12 +62,14 @@ export function pantallaNuevaTienda(app) {
     <div class="fg"><label class="flabel" for="s">Tu enlace</label><input class="fi" id="s" name="slug" maxlength="30" minlength="3" required><div class="hint" id="sl">${dominioTienda() ? `<span id="slv">tu-negocio</span>.${esc(dominioTienda())}` : '/t/<span id="slv">tu-negocio</span>'}</div></div>
     <div class="fg"><label class="flabel" for="w">WhatsApp donde recibís pedidos</label><input class="fi" id="w" name="whatsapp" type="tel" inputmode="tel" placeholder="11 2345-6789" required></div>
     <div class="fg"><label class="flabel" for="r">Rubro (cargamos 4 productos de ejemplo)</label><select class="fi" id="r" name="rubro" data-change="a-rubro">${Object.entries(RUBROS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><div class="hint rub-que" id="r-que">${esc(queAdapta(Object.keys(RUBROS)[0]))}</div></div>
+    <fieldset class="fg alta-mon"><legend class="flabel">¿En qué moneda vendés?</legend><div class="alta-mon-l">${[['ars', 'Pesos $'], ['usd', 'Dólares US$'], ['ambas', 'Pesos y dólares']].map(([v, t], i) => `<label><input type="radio" name="moneda" value="${v}" ${i ? '' : 'checked'}><span>${t}</span></label>`).join('')}</div></fieldset>
+    <details class="alta-mas"${modoDemo() !== 'minorista' ? ' open' : ''}><summary>⚙️ Opciones de venta y stock <small>(lo podés cambiar después)</small></summary>
     <div class="fg"><label class="flabel" for="mo">¿Cómo vendés?</label><select class="fi" id="mo" name="modalidad">${[['minorista', 'Al público (un precio por unidad)'], ['mayorista', 'Por mayor (más barato llevando 3, 6 o 12)'], ['hibrido', 'Las dos: público + lista para revendedores']].map(([v, t]) => `<option value="${v}" ${v === modoDemo() ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <fieldset class="fg modo-st"><legend class="flabel">¿Cómo trabajás con la mercadería?</legend>
       <label><input type="radio" name="modo_stock" value="stock" checked><span><b>Tengo stock</b><small>Vendo lo que tengo en el depósito.</small></span></label>
       <label><input type="radio" name="modo_stock" value="encargo"><span><b>Por encargo</b><small>Junto los pedidos y después le compro al proveedor.</small></span></label>
       <label><input type="radio" name="modo_stock" value="mixto"><span><b>Las dos</b><small>Algunos productos los tengo y otros los encargo.</small></span></label>
-      <div class="hint">Lo podés cambiar cuando quieras en Ajustes.</div></fieldset>
+      <div class="hint">Lo podés cambiar cuando quieras en Ajustes.</div></fieldset></details>
     <button class="btn btn-p" type="submit" id="go">Crear mi tienda</button></form>`);
   // v2.42 · si eligió un rubro en la portada ("Crear mi tienda de … con este estilo"), queda elegido
   let r = ''; try { r = new URLSearchParams(location.search).get('rubro') || ''; const g = JSON.parse(localStorage.getItem('alta:rubro') || 'null'); if (!RUBROS[r] && g && RUBROS[g.k] && Date.now() - g.at < 7 * 864e5) r = g.k; } catch (e) { }
@@ -93,8 +95,12 @@ on('a-tienda', (d, f) => envio(f, 'Creando…', async fd => {
   const w = normWsp(fd.get('whatsapp'));
   if (w.length < 10) throw new Error('Revisá el WhatsApp: poné código de área y número (ej. 11 2345-6789).');
   await api.crearTienda({ slug: fd.get('slug').trim(), nombre: fd.get('nombre').trim(), rubro: fd.get('rubro'), whatsapp: w, modalidad: fd.get('modalidad'), plan: 'base' });
-  const modo = fd.get('modo_stock');
-  if (modo && modo !== 'stock') { try { const t = await api.miTienda(); if (t) await api.guardarTienda(t.id, { modo_stock: modo }); } catch (e) { } }   // si falla, queda "con stock" y se cambia en Ajustes
+  // v2.48: la moneda (dólares: la tienda vende en US$; las dos: el cliente elige) y cómo trabaja la mercadería
+  const modo = fd.get('modo_stock'), mon = fd.get('moneda'), c = {};
+  if (modo && modo !== 'stock') c.modo_stock = modo;
+  if (mon === 'usd' || mon === 'ambas') Object.assign(c, { tienda_usd: mon === 'usd' ? 'solo' : 'boton', usd_efectivo: true });
+  if (Object.keys(c).length) { try { const t = await api.miTienda(); if (t) await api.guardarTienda(t.id, c); } catch (e) { } }   // si falla, se cambia en Ajustes / Cobros y envíos
+  try { localStorage.setItem('alta:importar', String(Date.now())); } catch (e) { }   // v2.48: el panel abre el importador apenas entra
   irPanel();
 }));
 // v2.33.2: al elegir el rubro se explica qué se adapta (variantes y atajos)
