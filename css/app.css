@@ -2319,3 +2319,17 @@ input.fi.rev-pct{width:96px;flex:none}
 .est-link span{word-break:break-all;font-weight:600;font-size:.9rem}
 .est-ej{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:.86rem;color:var(--t3)}
 @media (max-width:720px){.est-grid{grid-template-columns:1fr}.est-marco{width:220px;height:440px;border-width:8px;border-radius:28px}.est-marco iframe{transform:scale(.5435)}}
+/* v2.49 · importador: leer con IA, agrupar por marca, descripciones IA */
+.imp-ia{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:10px 0;padding:10px 12px;border:1px dashed var(--ac);border-radius:12px;background:var(--bg2)}
+.imp-ia small{flex:1 1 220px}
+.imp-grupos{margin-top:6px}
+/* v2.49 · admin: catálogo maestro */
+.ma-csv{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.ma-csv small{flex:1 1 240px}
+.ma-prev{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.ma-h{margin:14px 0 8px}
+.ma-sugs{display:grid;gap:8px}
+.ma-sug{border:1px solid var(--bd);border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.ma-sug-t{display:grid;gap:2px}
+.ma-desc{white-space:pre-wrap;font-size:.84rem;margin:6px 0 0}
+.ma-acc{display:flex;gap:8px;flex-wrap:wrap}
