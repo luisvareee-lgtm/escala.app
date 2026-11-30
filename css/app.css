@@ -711,12 +711,12 @@ details.card > summary { cursor: pointer; }
 #flybar .btn{width:auto;margin:0;white-space:nowrap}
 .fb-x{border:0;background:var(--bg3);color:var(--t2);width:32px;height:32px;border-radius:50%;cursor:pointer;flex-shrink:0;font-size:.9rem}
 #flyer-root{position:relative;z-index:1000}#flyer-root .modal-bg{z-index:1000}
-.fl-grid{display:grid;gap:16px;margin-top:10px}
+.fl-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:10px}
 @media (min-width:760px){.fl-grid{grid-template-columns:minmax(220px,300px) 1fr;align-items:start}}
 .fl-prev{min-width:0;text-align:center}
 .fl-prev canvas{width:100%;max-width:300px;height:auto;aspect-ratio:9/16;border-radius:18px;box-shadow:0 14px 40px rgba(0,0,0,.28);background:var(--bg3);display:block;margin:0 auto}
 @media (max-width:759px){.fl-prev canvas{max-width:210px}}
-.fl-ctrl{min-width:0;display:grid;gap:4px}
+.fl-ctrl{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .fl-chips{display:flex;flex-wrap:wrap;gap:6px}.fl-chips .pill{padding:6px 12px}
 .fl-precio{display:flex;align-items:center;gap:8px;margin-bottom:6px}.fl-precio>span:first-child{flex:1;min-width:0;font-size:.82rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fl-pin{display:flex;align-items:center;gap:4px}.fl-pin i{font-style:normal;font-weight:800;color:var(--t3)}.fl-pin .fi{width:110px;font-weight:800;text-align:right}
@@ -1901,7 +1901,7 @@ input.fi.rev-pct{width:96px;flex:none}
 .fl-barra i{display:block;height:100%;background:var(--ac);transition:width .3s}
 .fl-vok{margin-top:4px}
 /* v2.38 · estudio creativo: tarjetas de estilo, duración compacta y avanzado plegado */
-.fl-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.fl-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:8px}
 .fl-card{display:flex;flex-direction:column;gap:3px;text-align:left;padding:10px 12px;border-radius:14px;border:1.5px solid var(--bd2);background:var(--bg2);color:var(--t1);cursor:pointer;min-width:0}
 .fl-card b{font-size:.9rem}.fl-card small{font-size:.72rem;color:var(--t3);line-height:1.3}
 .fl-card.on{border-color:var(--ac);box-shadow:0 0 0 3px var(--acs);background:var(--bg3)}
