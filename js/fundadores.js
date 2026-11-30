@@ -5,6 +5,7 @@ import { P, PLAN_NOMBRE, planVencido } from './state.js';
 import { api } from './api.js';
 import { urlTiendaDe, PLANES, MARCA, RESERVADOS } from './marca.js';
 import { RUBROS } from './rubro.js';
+import { maestroAdminHtml } from './maestro_admin.js';
 
 /* ---------- la prueba: cuántos días quedan y cómo decirlo ---------- */
 export const SIN_VENC = 3650;   // más de 10 años = "sin vencimiento" (la base guarda una fecha lejana)
@@ -164,6 +165,7 @@ export function vistaAdmin() {
   </div>
   ${cobrosHtml(L)}
   ${demoNuevaHtml()}
+  ${maestroAdminHtml()}
   <div class="cc adm"><div class="adm-filtros">${FILTROS.map(([k, n, f]) => `<button type="button" class="pill ${AD.f === k ? 'on' : ''}" data-act="ad-f" data-k="${k}" aria-pressed="${AD.f === k}">${n} <small>${L.filter(f).length}</small></button>`).join('')}</div>
     <input class="fi" placeholder="Buscar por nombre, enlace, email o WhatsApp" value="${esc(AD.q)}" data-input="ad-q" aria-label="Buscar tiendas" id="ad-q">
     <div class="adm-lista">${V.map(filaTienda).join('') || '<p class="hint">No hay tiendas con ese filtro.</p>'}</div></div>

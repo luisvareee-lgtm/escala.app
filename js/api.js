@@ -154,6 +154,14 @@ export const api = {
     if (!d.imagen) throw new Error('La IA no devolvió la foto. Probá de nuevo.');
     return d;
   },
+  // v2.49 · Leer con IA una foto de una lista (o de un producto con su precio): vuelven los productos leídos
+  leerListaIA: async datos => {
+    const ses = (await sb.auth.getSession()).data.session; if (!ses || !ses.access_token) throw new Error('Iniciá sesión de nuevo.');
+    let r; try { r = await fetch('/api/leer-lista', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + ses.access_token }, body: JSON.stringify(datos) }); } catch (e) { throw new Error(amable('Failed to fetch')); }
+    const d = await leerIA(r, 'la lectura con IA');
+    if (r.status === 503 && d.sinIA) throw new Error('La lectura con IA todavía no está activada. Escribinos a soporte.');
+    return d;
+  },
   // v2.36 · Auditor comercial (lo calcula la base: el dueño y Administración, en Eskala IA)
   auditor: async () => ok(await sb.rpc('auditor_comercial')),
   auditorSemanal: async (tid, v) => { ok(await sb.from('tenants').update({ auditor_semanal: !!v }).eq('id', tid)); },
@@ -201,6 +209,13 @@ export const api = {
   maestroBuscar: async nombres => ok(await sb.rpc('maestro_buscar', { p_nombres: nombres })) || [],
   maestroUsado: async ids => { try { await sb.rpc('maestro_usado', { p_ids: ids }); } catch (e) { } },
   maestroGuardar: async p => ok(await sb.rpc('maestro_guardar', { p })),
+  // v2.49 · marcas del catálogo (para agrupar por marca), sugerencias de los comercios y carga por CSV (administrador)
+  maestroMarcas: async () => { try { return ok(await sb.rpc('maestro_marcas')) || []; } catch (e) { return []; } },
+  maestroSugerir: async p => { try { return ok(await sb.rpc('maestro_sugerir', { p })); } catch (e) { return 0; } },
+  maestroSugerencias: async lim => ok(await sb.rpc('maestro_sugerencias', { p_limite: lim || 50 })) || [],
+  maestroResolver: async (id, si, datos) => ok(await sb.rpc('maestro_resolver', { p_id: id, p_ok: !!si, p_datos: datos || null })),
+  maestroLote: async filas => ok(await sb.rpc('maestro_guardar_lote', { p: filas })),
+  maestroTotales: async () => ok(await sb.rpc('maestro_totales')),
   demosPublicas: async () => { try { return ok(await sb.rpc('demos_publicas')) || []; } catch (e) { return []; } },
   adminDemos: async () => { try { return ok(await sb.rpc('admin_demos')) || []; } catch (e) { return []; } },
   adminDemoPortada: async (slug, valor, orden) => ok(await sb.rpc('admin_demo_portada', { p_slug: slug, p_valor: valor, p_orden: orden ?? null })),

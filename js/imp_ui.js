@@ -28,6 +28,8 @@ const nuevoEstado = () => ({
   // traer desde la web del proveedor (v2.18)
   web: { url: '', acepto: false, limpiar: true, desc: false, fotos: 'copiar', agotados: true, traducir: true, abierto: false, res: '', elegir: null, parcial: null }, webBusy: false, webCancel: false,
   restaurable: null, restauraVisto: false,
+  ia: { leyendo: false, n: 0, de: 0, err: '' },          // v2.49: leer las fotos con IA
+  dIA: { corriendo: false, n: 0, de: 0, err: '' },       // v2.49: escribir con IA las descripciones que faltan
 });
 const I = nuevoEstado();
 // Aviso para los clientes después de actualizar la lista (sobrevive al reinicio del importador)
@@ -35,7 +37,40 @@ const AV = { texto: '', resumen: '', nuevos: [], bajan: [] };
 export const resetImp = () => { I.fotos.forEach(f => f.url && URL.revokeObjectURL(f.url)); (I.pdfTextos || []).forEach(p => p.urls.forEach(u => URL.revokeObjectURL(u))); Object.assign(I, nuevoEstado()); };
 
 const cot = () => Number(P.t.cotizacion_usd) > 0 ? Number(P.t.cotizacion_usd) : 1;
-const pubDef = () => ({ margen: Math.round(Number(P.t.margen_1) * 100), unidad: 'unidad', contenido: '', unico: false, visible: true, categoria: '' });
+const pubDef = () => ({ margen: Math.round(Number(P.t.margen_1) * 100), unidad: 'unidad', contenido: '', unico: false, visible: true, categoria: '', agrupar: 'categoria' });
+
+/* ---------- v2.49 · lo leído con IA de una foto → producto ---------- */
+const REF = { PYG: 7500, BRL: 5.5 };
+function deIA(x, c) {
+  const mon = x.moneda || (I.opts.moneda === 'usd' ? 'USD' : 'ARS');
+  const aUsd = v => mon === 'USD' ? v : mon === 'ARS' ? v / c : v / (Number((I.tasas || {})[mon]) > 0 ? Number(I.tasas[mon]) : REF[mon] || c);
+  const ars = v => mon === 'ARS' ? Math.round(v) : Math.round(aUsd(v) * c), p = Number(x.precio) || 0;
+  const d = { nombre: x.nombre, costo_usd: p > 0 ? Math.round(aUsd(p) * 10000) / 10000 : null, precio_ars: p > 0 ? ars(p) : null, iaLeido: true };
+  if (x.detalle && x.detalle.length > 3) d.descripcion = x.detalle;
+  if (x.escalas && x.escalas.length >= 2 && I.opts.escalas !== 'no') d.escalas = x.escalas.map(e => ({ q: e.q, p: ars(e.p) }));
+  if (x.minimo > 1) d.minimo = x.minimo;
+  return d;
+}
+
+/* ---------- v2.49 · agrupar la tienda por marca ---------- */
+let MARCAS = null;   // las del catálogo maestro (se traen una vez)
+const sinAc = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const GENERICOS = new Set('perfume perfumes fragancia crema cremas body splash mist set kit combo pack serum shampoo acondicionador labial labiales base mascara delineador gel aceite oleo locion jabon desodorante protector tonico agua eau de del la el los las y con para x edp edt parfum colonia decant mini nuevo nueva original zapatilla zapatillas remera remeras buzo campera pantalon jean cargador cable auricular auriculares funda estuche reloj cartera mochila billetera vaso termo botella mate perfumeria cosmetica maquillaje paleta sombras rubor polvo corrector esmalte unas mascarilla exfoliante limpiador hidratante tratamiento capilar spray brillo'.split(' '));
+const titulo = t => t.split(/(\s+)/).map(w => w.length > 1 && w === w.toUpperCase() ? w.charAt(0) + w.slice(1).toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1)).join('');
+function grupos(items) {
+  const marcas = (MARCAS || []).map(m => ({ m, k: ' ' + sinAc(m).replace(/[^a-z0-9]+/g, ' ').trim() + ' ' })).filter(x => x.k.trim().length >= 3).sort((a, b) => b.k.length - a.k.length);
+  const prim = new Map(), primera = x => (sinAc(x.nombre).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).find(w => w.length >= 3 && !/^\d/.test(w) && !GENERICOS.has(w) && !/^\d+(ml|g|gr|kg|cm|oz)$/.test(w)) || '');
+  items.forEach(x => { const w = primera(x); if (w) prim.set(w, (prim.get(w) || 0) + 1); });
+  const out = new Map();
+  items.forEach(x => {
+    let g = (x.marca || '').trim();
+    if (!g) { const n = ' ' + sinAc(x.nombre).replace(/[^a-z0-9]+/g, ' ').trim() + ' ', h = marcas.find(b => n.includes(b.k)); if (h) g = h.m; }
+    if (!g) { const w = primera(x); if (w && prim.get(w) >= 2) { const orig = (String(x.nombre).match(new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i')) || [w])[0]; g = titulo(orig); } }
+    out.set(x.uid, g ? titulo(g).slice(0, 60) : '');
+  });
+  return out;
+}
+async function traerMarcas() { if (MARCAS) return; MARCAS = []; MARCAS = await api.maestroMarcas(); if (I.pub && I.pub.agrupar === 'marca') refrescar(); }
 
 /* ---------- arma la lista de productos a partir de todas las fuentes ---------- */
 function procesar() {
@@ -83,6 +118,10 @@ function procesar() {
   const cats = new Map(); I.fotos.forEach(f => { const lc = !f.leyenda && f.texto ? listaCatalogo(f.texto) : []; if (lc.length >= 2) cats.set(f.uid, lc); });
   const enCat = new Set(unirCatalogos([...cats.values()]));
   I.fotos.forEach(f => {
+    // v2.49: la foto ya se leyó con IA (lista: un producto por renglón; producto: su nombre y precio)
+    if (f.ia && f.ia.productos.length && (f.ia.modo === 'lista' || f.ia.productos.length > 1) && !f.leyenda) {
+      f.ia.productos.forEach((x, i) => out.push(ajuste({ ...deIA(x, c), uid: f.uid + '-ia' + i, fuente: f.archivo, categoria: 'General', variantes: [] })));
+      return; }
     if (cats.has(f.uid)) { const usd = I.opts.moneda === 'usd', aP = v => usd ? Math.round(v * c) : v;
       cats.get(f.uid).forEach((x, i) => { if (!enCat.has(x)) return; out.push(ajuste({ nombre: x.nombre, costo_usd: usd ? x.precio : Math.round(x.precio / c * 10000) / 10000, precio_ars: aP(x.precio), categoria: x.categoria || 'General', variantes: [], ...(x.detalle ? { descripcion: x.detalle } : {}), ...(x.escalas && I.opts.escalas !== 'no' ? { escalas: x.escalas.map(e => ({ q: e.q, p: aP(e.p) })) } : {}), uid: f.uid + '-c' + i, fuente: f.archivo + ' · catálogo', revisar: x.cortado, cortado: x.cortado })); });
       return; }
@@ -98,6 +137,7 @@ function procesar() {
       d = { nombre: pub.nombre, costo_usd: pr > 0 ? (usd ? pr : Math.round(pr / c * 10000) / 10000) : null, precio_ars: pr > 0 ? (usd ? Math.round(pr * c) : pr) : null, descripcion: pub.descripcion || null, pub };
     }
     else if (f.leyenda) { const l = parsearLista(f.leyenda, c, 'General', I.opts.moneda).find(x => x.costo_usd > 0); if (l) d = { nombre: l.nombre, costo_usd: l.costo_usd, precio_ars: l.precio_ars, inferido: l.inferido }; else d = { ...deTextoDeFoto(f.leyenda, c, I.opts.moneda) }; }
+    if (!d && f.ia && f.ia.productos.length) d = deIA(f.ia.productos[0], c);   // v2.49: leída con IA
     const dOcr = f.texto ? deTextoDeFoto(f.texto, c, I.opts.moneda, f.lineas) : null;
     if (dOcr && !nombreCreible(dOcr.nombre)) dOcr.nombre = '';   // manchas de la foto leídas como letras ("au Eo"): no es un nombre
     const dArch = deArchivoNombre(f.archivo, c, I.opts.moneda);   // "ZAPATILLA NIKE - PRECIO 70000.jpg"
@@ -108,7 +148,8 @@ function procesar() {
     if (!(d.costo_usd > 0) && dArch && dArch.costo_usd > 0) Object.assign(d, { costo_usd: dArch.costo_usd, precio_ars: dArch.precio_ars });
     if (!d.nombre) d.nombre = (dOcr && dOcr.nombre) || (dArch && dArch.nombre) || nombreDeArchivo(f.archivo) || '';
     const px = d.pub; delete d.pub;
-    const extra = px ? { variantes: px.variantes || [], ...(px.escalas.length >= 2 && I.opts.escalas !== 'no' ? { escalas: px.escalas.map(e => ({ q: e.q, p: I.opts.moneda === 'usd' ? Math.round(e.p * c) : e.p })) } : {}), ...(px.minimo ? { minimo: px.minimo } : {}), ...(px.pvp ? { pvp: px.pvp } : {}), ...(px.unidad ? { unidad: px.unidad } : {}) } : { variantes: [] };
+    const ia = d.iaLeido ? { escalas: d.escalas, minimo: d.minimo } : null; if (ia) { delete d.escalas; delete d.minimo; }
+    const extra = ia ? { variantes: [], ...(ia.escalas ? { escalas: ia.escalas } : {}), ...(ia.minimo ? { minimo: ia.minimo } : {}) } : px ? { variantes: px.variantes || [], ...(px.escalas.length >= 2 && I.opts.escalas !== 'no' ? { escalas: px.escalas.map(e => ({ q: e.q, p: I.opts.moneda === 'usd' ? Math.round(e.p * c) : e.p })) } : {}), ...(px.minimo ? { minimo: px.minimo } : {}), ...(px.pvp ? { pvp: px.pvp } : {}), ...(px.unidad ? { unidad: px.unidad } : {}) } : { variantes: [] };
     out.push(ajuste({ ...d, ...extra, uid: f.uid, foto: f.foto, fotoUrl: f.url, captura: !!f.captura, categoria: 'General', fuente: f.fuente || 'foto', revisar: true }));
   });
   // ediciones hechas a mano en la revisión
@@ -116,6 +157,7 @@ function procesar() {
     const e = I.ed[it.uid]; if (!e) return;
     if (e.nombre != null) it.nombre = e.nombre;
     if (e.costoArs != null) { it.precio_ars = e.costoArs; it.costo_usd = e.costoArs > 0 ? Math.round(e.costoArs / c * 10000) / 10000 : null; it.inferido = false; }
+    if (e.descripcion) { it.descripcion = e.descripcion; it.descIA = true; }
   });
   // v2.45 · catálogo maestro: lo que entró incompleto se completa (nombre cortado, marca, descripción, foto)
   out.forEach(x => {
@@ -132,6 +174,7 @@ function procesar() {
     if (c.foto_url && !x.foto && !x.imagen_url) { x.imagen_url = c.foto_url; x.fotoMaestro = true; }
     Object.assign(x.maestro, { id: d.m.id, nombre: nombreDe(d.m), renombrado: !!c.nombre, completo: Object.keys(c) });
   });
+  out.forEach(it => { const e = I.ed[it.uid]; if (e && e.descripcion) it.descripcion = e.descripcion; });
   const faltanM = out.filter(x => (x.nombre || '').trim() && !(I.ed[x.uid] || {}).sinMaestro && !enCache(x.nombre)).map(x => x.nombre);
   if (faltanM.length && !I.buscandoM && !maestroApagado()) { I.buscandoM = true; buscarMaestro(faltanM.slice(0, 900)).finally(() => { I.buscandoM = false; procesar(); refrescar(); }); }
   const rech = new Set(Object.entries(I.ed).filter(([, e]) => e.mismo === false).map(([u]) => u));
@@ -235,6 +278,7 @@ function vistaOpcionesLectura() {
     <div class="fg"><label class="flabel">Números sin $ ni USD son</label><select class="fi" data-change="i-opt" data-k="moneda"><option value="ars" ${I.opts.moneda === 'ars' ? 'selected' : ''}>Pesos</option><option value="usd" ${I.opts.moneda === 'usd' ? 'selected' : ''}>Dólares</option></select></div></div>
     ${I.opts.tipo === 'venta' ? `<div class="fg"><label class="flabel">¿Qué ganancia tenía ese precio? (%)</label><input class="fi" type="number" min="0" max="900" value="${esc(I.opts.margen)}" data-input="i-opt" data-k="margen"></div>` : ''}
     ${(I.items || []).some(x => x.escalas) || I.opts.escalas === 'no' ? `<div class="fg"><label class="flabel">Los precios por cantidad de las publicaciones (10x · 20x · 50x…)</label><select class="fi" data-change="i-opt" data-k="escalas"><option value="publicar" ${I.opts.escalas !== 'no' ? 'selected' : ''}>Publicarlos tal cual en mi tienda</option><option value="no" ${I.opts.escalas === 'no' ? 'selected' : ''}>No usarlos: van mis márgenes</option></select></div>` : ''}
+    ${iaHtml()}
     <p class="hint">Lo leído de una foto puede tener errores: los marcamos con 🔎 para que los revises.</p>
     ${I.fotos.some(f => f.foto) ? `<p class="hint">📸 <b>Fotos con el precio del proveedor:</b> sirven para leer tu costo, pero no para publicarlas (tu cliente vería ese precio). Las <b>capturas de pantalla</b> ya vienen en "Sin foto". En cada producto podés elegir <b>Usar foto</b>, <b>Sin foto</b> o <b>✂️ Recortar</b> solo el producto.</p>
     <label class="chk"><input type="checkbox" data-change="i-sinfotos" ${I.sinFotos ? 'checked' : ''}> No usar ninguna de estas imágenes como foto (solo leer nombre y costo)</label>` : ''}</div>`;
@@ -248,6 +292,8 @@ function vistaPublicar(nNuevos) {
     <div class="row2"><div class="fg"><label class="flabel">Se venden por</label><select class="fi" data-change="i-pub" data-k="unidad">${UNIDADES.map(([k, n]) => `<option value="${k}" ${u.unidad === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     ${CON_CONTENIDO.includes(u.unidad) ? `<div class="fg"><label class="flabel">¿Cuántas unidades trae cada ${esc(etiquetaUnidad(u.unidad).toLowerCase())}?</label><input class="fi" type="number" min="1" max="100000" value="${esc(u.contenido)}" placeholder="Ej: 12" data-input="i-pub" data-k="contenido"></div>` : '<div></div>'}</div>
     ${P.t.modalidad !== 'minorista' ? `<div class="fg"><label class="flabel">Precio mayorista</label><select class="fi" data-change="i-pub" data-k="unico"><option value="0" ${!u.unico ? 'selected' : ''}>Con descuento por cantidad</option><option value="1" ${u.unico ? 'selected' : ''}>Precio único (mismo precio sin importar la cantidad)</option></select></div>` : ''}
+    <div class="fg"><label class="flabel">Organizar tu tienda</label><select class="fi" data-change="i-pub" data-k="agrupar"><option value="categoria" ${u.agrupar !== 'marca' ? 'selected' : ''}>Por categoría</option><option value="marca" ${u.agrupar === 'marca' ? 'selected' : ''}>Por marca</option></select>${u.agrupar === 'marca' ? gruposHtml() : ''}</div>
+    ${descIAHtml()}
     <label class="chk"><input type="checkbox" data-change="i-pub" data-k="visible" ${u.visible ? 'checked' : ''}> Publicarlos ya en la tienda (si no, quedan ocultos para revisarlos)</label>
     <p class="hint">Los productos que ya existen solo actualizan su costo (y el stock o la foto si faltaban): no cambian cómo se publican.</p></div>`;
 }
@@ -258,7 +304,7 @@ function fila(x) {
   const costoArs = x.costo_usd > 0 ? Math.round(x.costo_usd * cot()) : '';
   return `<tr class="${x.incluir ? '' : 'off'}"><td><input type="checkbox" aria-label="Incluir" data-change="i-inc" data-u="${esc(x.uid)}" ${x.incluir ? 'checked' : ''}></td>
     <td>${x.fotoUrl ? `<img class="imp-th${x.usoFoto === 'no' ? ' imp-th-no' : ''}" src="${esc(x.fotoUrl)}" alt=""><select class="imp-uso" aria-label="Foto para la tienda" data-change="i-uso" data-u="${esc(x.uid)}"><option value="usar" ${x.usoFoto === 'usar' ? 'selected' : ''}>Usar foto</option><option value="no" ${x.usoFoto === 'no' ? 'selected' : ''}>Sin foto</option><option value="recortar">✂️ Recortar…</option></select>${x.captura ? '<small class="muted">captura</small>' : ''}` : x.imagen_url ? `<img class="imp-th" src="${esc(x.imagen_url)}" alt="" loading="lazy">` : ''}</td>
-    <td><input class="fi fi-s" maxlength="160" value="${esc(x.nombre || '')}" placeholder="Escribí el nombre" data-input="i-ed" data-u="${esc(x.uid)}" data-k="nombre">${x.revisar ? ' <span title="Leído de una foto: revisalo">🔎</span>' : ''}${x.variantes && x.variantes.length ? '<br><small class="muted">' + esc(x.variantes.join(', ')) + '</small>' : ''}${mLinea(x)}${x.escalas ? `<br><small class="imp-esc">🔢 ${x.escalas.map((e, i) => `x${i === 0 && x.minimo ? x.minimo : e.q} ${fmt(e.p)}`).join(' · ')}</small>` : x.minimo ? `<br><small class="imp-esc">Desde ${x.minimo} u.</small>` : ''}${x.descripcion ? `<br><small class="muted imp-desc" title="${esc(x.descripcion)}">📝 ${esc(x.descripcion.length > 110 ? x.descripcion.slice(0, 110) + '…' : x.descripcion)}</small>` : ''}<br><small class="muted">${esc(x.fuente || '')}${x.activo === false ? ' · estaba oculto' : ''}</small></td>
+    <td><input class="fi fi-s" maxlength="160" value="${esc(x.nombre || '')}" placeholder="Escribí el nombre" data-input="i-ed" data-u="${esc(x.uid)}" data-k="nombre">${x.iaLeido ? ' <span title="Leído con IA: revisalo igual">✨</span>' : x.revisar ? ' <span title="Leído de una foto: revisalo">🔎</span>' : ''}${x.descIA ? ' <small class="tag" title="' + esc(String(x.descripcion || '').slice(0, 300)) + '">📝 descripción IA</small>' : ''}${x.variantes && x.variantes.length ? '<br><small class="muted">' + esc(x.variantes.join(', ')) + '</small>' : ''}${mLinea(x)}${x.escalas ? `<br><small class="imp-esc">🔢 ${x.escalas.map((e, i) => `x${i === 0 && x.minimo ? x.minimo : e.q} ${fmt(e.p)}`).join(' · ')}</small>` : x.minimo ? `<br><small class="imp-esc">Desde ${x.minimo} u.</small>` : ''}${x.descripcion ? `<br><small class="muted imp-desc" title="${esc(x.descripcion)}">📝 ${esc(x.descripcion.length > 110 ? x.descripcion.slice(0, 110) + '…' : x.descripcion)}</small>` : ''}<br><small class="muted">${esc(x.fuente || '')}${x.activo === false ? ' · estaba oculto' : ''}</small></td>
     <td><input class="fi fi-s" type="number" min="0" step="any" value="${costoArs}" placeholder="$" data-input="i-ed" data-u="${esc(x.uid)}" data-k="costo" style="max-width:110px">${x.inferido ? '<br><small class="muted">número sin $: revisalo</small>' : ''}</td>
     ${I.destino === 'mis' ? `<td class="r">${x.costo_usd > 0 ? fmt(x.existente && !x.duda ? ventaDe(x.existente, x.costo_usd) : pv(x.costo_usd)) : '—'}</td>` : ''}<td>${estado}</td></tr>`;
 }
@@ -779,10 +825,16 @@ on('i-ok', async () => {
       const filas = nuevos.map(x => ({ tenant_id: t.id, nombre: x.nombre.trim().slice(0, 160), categoria: ((x.categoria && x.categoria !== 'General' ? x.categoria : u.categoria.trim()) || 'General').slice(0, 60), marca: x.marca || null, sku: x.sku || null, descripcion: x.descripcion || null, costo_usd: x.costo_usd, variantes: x.variantes || [], imagen_url: x.imagen_url || null, stock: x.stock != null ? x.stock : (x.agotado ? 0 : null), activo: u.visible && x.activo !== false, emoji: '📦', margen_override: mOvr, unidad: u.unidad, contenido: cont, precio_unico: !!u.unico }));
       // v2.44: lo leído de cada publicación (precios por cantidad tal cual, mínimo, precio sugerido y unidad)
       filas.forEach((f, i) => { const x = nuevos[i]; if (x.escalas) f.precios_cant = x.escalas; if (x.minimo > 1) f.minimo = Math.min(99999, x.minimo); if (x.pvp > 0) f.pvp_sugerido = x.pvp; if (x.unidad) f.unidad = x.unidad; });
+      if (u.agrupar === 'marca') { const G = grupos(nuevos); filas.forEach((f, i) => { const g = G.get(nuevos[i].uid); if (g) { f.categoria = g; if (!f.marca) f.marca = g; } }); }   // v2.49
       const vistos = new Set(); filas.forEach(f => { if (!f.sku) return; const k = clave(f.sku); if (vistos.has(k) || P.prods.some(p => p.sku && clave(p.sku) === k)) f.sku = null; else vistos.add(k); });
       progreso('Guardando productos…');
       const fueraCupo = pausarFueraDeCupo(filas);   // v2.33: plan Gratis, hasta 50 publicados (100 las tiendas de antes de la v2.40)
       const usM = nuevos.filter(x => x.maestro && x.maestro.id).map(x => x.maestro.id); if (usM.length) api.maestroUsado(usM);   // v2.45
+      // v2.49: lo que no estaba en el catálogo maestro y vino con descripción, como sugerencia (el administrador la revisa)
+      // (con la marca y la categoría con las que se guardó: si se agrupó por marca, la sección es la marca y no va como categoría)
+      const sug = nuevos.map((x, i) => [x, filas[i]]).filter(([x]) => !(x.maestro && x.maestro.id) && !x.cortado && (x.descripcion || '').trim().length >= 20).slice(0, 100)
+        .map(([x, f]) => ({ nombre: x.nombre.trim(), marca: f.marca || null, categoria: [x.categoria, f.categoria].find(c => c && c !== 'General' && c !== f.marca) || null, descripcion: x.descripcion.trim(), origen: x.descIA ? 'ia' : 'tienda' }));
+      if (sug.length) api.maestroSugerir(sug);
       if (filas.length) { try { await api.insertarProductos(filas); } catch (e) {   // base sin la migración 40: se guardan sin precios por cantidad propios ni mínimo
         if (!/precios_cant|minimo|migraci[oó]n 40/i.test(e.message)) throw e; filas.forEach(f => { delete f.precios_cant; delete f.minimo; }); await api.insertarProductos(filas); I.aviso40 = true; } }
       for (let i = 0; i < upd.length; i += 6) await Promise.all(upd.slice(i, i + 6).map(x => { const c = { costo_usd: x.costo_usd }; if (x.stock != null) c.stock = x.stock; else if (x.agotado) c.stock = 0; if (x.imagen_url && !x.existente.imagen_url) c.imagen_url = x.imagen_url; if (x.escalas && 'precios_cant' in x.existente) c.precios_cant = x.escalas; return api.guardarProducto(x.existente.id, c); }));
@@ -808,4 +860,62 @@ on('i-ok', async () => {
     if (dest === 'mis' && quizasEstreno()) { I.busy = false; P.repintar(); return; }   // v2.48: la primera carga de una tienda nueva termina en el estreno
   } catch (e) { I.err = e.message; }
   I.busy = false; refrescar();
+});
+
+/* ---------- v2.49 · leer las fotos con IA (listas en papel, boletas, capturas) ---------- */
+const fotosParaIA = () => I.fotos.filter(f => f.foto && !f.leyenda && !f.bruto);
+function iaHtml() {
+  const L = fotosParaIA(); if (!L.length || !can('ocr')) return '';
+  const hechas = L.filter(f => f.ia).length, A = I.ia;
+  if (A.leyendo) return `<div class="imp-ia"><span class="spin"></span> Leyendo con IA: foto ${A.n} de ${A.de}…</div>`;
+  return `<div class="imp-ia">${hechas ? `<b>✨ Leímos ${hechas === 1 ? 'la foto' : hechas + ' fotos'} con IA.</b> <button type="button" class="btn-link" data-act="i-ia-quitar">Volver a la lectura común</button>`
+    : `<button type="button" class="btn btn-p btn-sm" data-act="i-ia-leer">✨ Leer ${L.length === 1 ? 'la foto' : 'las ' + L.length + ' fotos'} con IA</button><small class="muted">Más preciso con listas en papel, boletas y capturas, aunque estén torcidas o borrosas.</small>`}
+    ${A.err ? `<div class="err-box" style="margin-top:6px">${esc(A.err)}</div>` : ''}</div>`;
+}
+const aDataUrl = b => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error('No se pudo leer la foto.')); r.readAsDataURL(b); });
+on('i-ia-leer', async () => {
+  const L = fotosParaIA().filter(f => !f.ia); if (!L.length || I.ia.leyendo) return;
+  Object.assign(I.ia, { leyendo: true, n: 0, de: L.length, err: '' }); refrescar();
+  for (const f of L) {
+    I.ia.n++; refrescar();
+    try {
+      const b = await redimensionar(f.foto, 1600, .85), d = await api.leerListaIA({ imagen: await aDataUrl(b), modo: I.fotoModo });
+      f.ia = { modo: I.fotoModo, productos: Array.isArray(d.productos) ? d.productos : [] };
+      if (!f.ia.productos.length) I.ia.err = `En “${f.archivo}” la IA no encontró productos con precio.`;
+    } catch (e) { I.ia.err = e.message; if (/máximo|plan|activada|sesión/i.test(e.message)) break; }
+  }
+  I.ia.leyendo = false; procesar(); refrescar();
+  const n = I.fotos.filter(f => f.ia).length; if (n) toast(`✨ Leímos ${n === 1 ? '1 foto' : n + ' fotos'} con IA`);
+});
+on('i-ia-quitar', () => { I.fotos.forEach(f => { delete f.ia; }); I.ia.err = ''; procesar(); refrescar(); });
+
+/* ---------- v2.49 · cómo queda la tienda agrupada por marca ---------- */
+function gruposHtml() {
+  traerMarcas();
+  const L = listos().filter(x => !x.existente); if (!L.length) return '';
+  const G = grupos(L), cont = new Map(); let sin = 0;
+  L.forEach(x => { const g = G.get(x.uid); if (g) cont.set(g, (cont.get(g) || 0) + 1); else sin++; });
+  const top = [...cont.entries()].sort((a, b) => b[1] - a[1]);
+  return `<p class="hint imp-grupos">${top.length ? `Quedan ${top.length} ${top.length === 1 ? 'marca' : 'marcas'}: ${top.slice(0, 8).map(([g, n]) => `<b>${esc(g)}</b> (${n})`).join(' · ')}${top.length > 8 ? ` y ${top.length - 8} más` : ''}.` : 'No reconocimos marcas en los nombres.'}${sin ? ` ${sin} sin marca reconocida van en su categoría.` : ''} En la tienda cada marca es una sección, con su banner.</p>`;
+}
+
+/* ---------- v2.49 · escribir con IA las descripciones que faltan (plan Eskala IA) ---------- */
+const sinDesc = () => listos().filter(x => !x.existente && !(x.descripcion || '').trim());
+function descIAHtml() {
+  if (!can('fichas')) return '';
+  const D = I.dIA, L = sinDesc(), hechas = (I.items || []).filter(x => x.descIA).length;
+  if (D.corriendo) return `<div class="imp-ia"><span class="spin"></span> Escribiendo descripciones con IA: ${D.n} de ${D.de}…</div>`;
+  if (!L.length && !hechas) return '';
+  return `<div class="imp-ia">${L.length ? `<button type="button" class="btn btn-s btn-sm" data-act="i-desc-ia">✨ Escribir con IA las ${L.length === 1 ? 'descripción que falta' : Math.min(L.length, 30) + ' descripciones que faltan'}</button><small class="muted">Con el nombre y la marca, sin inventar medidas ni ingredientes. Después las podés cambiar en cada producto.</small>` : ''}
+    ${hechas ? `<small class="muted">✓ ${hechas} ${hechas === 1 ? 'descripción escrita' : 'descripciones escritas'} con IA.</small>` : ''}${D.err ? `<div class="err-box" style="margin-top:6px">${esc(D.err)}</div>` : ''}</div>`;
+}
+on('i-desc-ia', async () => {
+  const L = sinDesc().slice(0, 30), D = I.dIA; if (!L.length || D.corriendo) return;
+  Object.assign(D, { corriendo: true, n: 0, de: L.length, err: '' }); refrescar();
+  for (const x of L) {
+    D.n++; refrescar();
+    try { const r = await api.fichaIA({ nombre: x.nombre, marca: x.marca || '', categoria: x.categoria && x.categoria !== 'General' ? x.categoria : (I.pub.categoria || '') }); if (r && r.ficha) (I.ed[x.uid] = I.ed[x.uid] || {}).descripcion = r.ficha; }
+    catch (e) { D.err = e.message; if (/máximo|plan|activad|sesión/i.test(e.message)) break; }
+  }
+  D.corriendo = false; procesar(); refrescar();
 });
