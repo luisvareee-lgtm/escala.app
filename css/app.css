@@ -2384,3 +2384,11 @@ input.fi.rev-pct{width:96px;flex:none}
 @keyframes hxDest{0%{transform:translateX(-120%) skewX(-14deg);opacity:0}6%{opacity:1}34%{transform:translateX(330%) skewX(-14deg);opacity:1}38%,100%{transform:translateX(330%) skewX(-14deg);opacity:0}}
 .dz-brillo{display:flex;align-items:center;gap:6px;font-size:.88rem;margin:2px 0 8px}
 .st-hero.hx-brillo{isolation:isolate}.st-hero.hx-brillo::before{z-index:1}.st-hero.hx-brillo .st-hero-tx{position:relative;z-index:2}
+/* v2.52 · formas de cobro en dólares: una tarjeta por forma, con sus datos adentro cuando está tildada */
+.us-ops{display:grid;gap:8px}
+.us-op{border:1px solid var(--bd);border-radius:12px;padding:10px 12px;background:var(--bg2)}
+.us-op.on{border-color:color-mix(in srgb,var(--ac) 55%,var(--bd))}
+.us-op .chk{margin:0}
+.us-op-f{margin-top:10px;padding-top:10px;border-top:1px dashed var(--bd);display:grid;gap:6px}
+.us-op-f .fg{margin:0}
+.us-cot-f{margin-top:4px}
