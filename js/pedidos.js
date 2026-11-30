@@ -63,7 +63,7 @@ export function vistaPedidos() {
   if (tab) return cab + `<input class="fi" id="oq" placeholder="Buscar por cliente, N° de pedido o seguimiento…" data-input="pd-q" value="${esc(F.q)}" aria-label="Buscar pedido" style="margin-bottom:10px">` + tablero(P.pedidos.filter(o => pasa(o, 'todos') && (!q || o.cliente_nombre.toLowerCase().includes(q) || String(o.numero) === q.replace('#', ''))));
   return cab + `<div class="ped-filtros" role="tablist" aria-label="Filtrar pedidos">${FILTROS.map(([k, t]) => { const c = n(k); return (k === 'todos' || c) ? `<button class="chipf ${F.filtro === k ? 'on' : ''}" data-act="pd-filtro" data-k="${k}">${t}${k !== 'todos' ? ` <b>${c}</b>` : ''}</button>` : ''; }).join('')}</div>
   <input class="fi" id="oq" placeholder="Buscar por cliente, N° de pedido o seguimiento…" data-input="pd-q" value="${esc(F.q)}" aria-label="Buscar pedido" style="margin-bottom:10px">
-  <div class="card">${L.slice(0, F.lim).map(o => `<div class="srow" style="cursor:pointer" data-act="p-pedido" data-id="${o.id}" role="button" tabindex="0"><span>#${o.numero} · ${esc(o.cliente_nombre)}${o.sub_revendedor_id ? ` <span class="tag">${esc(rv.get(o.sub_revendedor_id) || 'revendedor')}</span>` : ''}<br><span class="ped-tags">${badgeEtapa(o)} ${badgeCobro(o)}${o.proxima_tanda && ABIERTAS.includes(etapaDe(o)) ? ' <span class="tag warn">Próxima tanda</span>' : ''} ${semHtml(o)}${o.envio_nombre ? ` <small class="muted">· ${esc(o.envio_nombre)}</small>` : ''}</span><small class="muted"> · ${fecha(o.created_at)}${o.nota ? ' · 📝' : ''}</small></span><span class="v">${totalTxt(o)}</span></div>`).join('') || '<p class="muted">Sin pedidos para mostrar.</p>'}${L.length > F.lim ? `<button class="btn btn-s btn-sm" data-act="pd-mas">Ver más (${L.length - F.lim})</button>` : ''}</div>`;
+  <div class="card">${L.slice(0, F.lim).map(o => `<div class="srow" style="cursor:pointer" data-act="p-pedido" data-id="${o.id}" role="button" tabindex="0"><span>#${o.numero} · ${esc(o.cliente_nombre)}${o.sub_revendedor_id ? ` <span class="tag">${esc(rv.get(o.sub_revendedor_id) || 'revendedor')}</span>` : ''}<br><span class="ped-tags">${badgeEtapa(o)} ${badgeCobro(o)}${o.proxima_tanda && ABIERTAS.includes(etapaDe(o)) ? ' <span class="tag warn">Próxima tanda</span>' : ''} ${semHtml(o)}${o.envio_nombre ? ` <small class="muted">· ${esc(o.envio_nombre)}</small>` : ''}</span><small class="muted"> · ${fecha(o.created_at)}${o.nota ? ' · 📝' : ''}</small></span><span class="v">${totalTxt(o)}${waMini(o)}</span></div>`).join('') || '<p class="muted">Sin pedidos para mostrar.</p>'}${L.length > F.lim ? `<button class="btn btn-s btn-sm" data-act="pd-mas">Ver más (${L.length - F.lim})</button>` : ''}</div>`;
 }
 
 // ---- mensajes de WhatsApp por etapa ----
@@ -85,6 +85,9 @@ function mensaje(o, k) {
   })[k];
 }
 export const mensajePedido = mensaje;
+// v2.46 · contacto directo con el cliente, a la vista (en la lista y arriba del pedido)
+const waMini = o => normWsp(o.cliente_whatsapp) ? `<a class="ped-wa-mini" data-act="pd-wa" target="_blank" rel="noopener" href="${esc(waLink(normWsp(o.cliente_whatsapp), mensaje(o, 'nuevo')))}" aria-label="WhatsApp de ${esc(o.cliente_nombre)}" title="Escribirle por WhatsApp">💬</a>` : '';
+on('pd-wa', () => { });   // abre WhatsApp (el enlace) sin abrir el pedido
 const wa = (o, k, txt, cls = 'btn-wa') => `<a class="btn ${cls}" target="_blank" rel="noopener" href="${esc(waLink(normWsp(o.cliente_whatsapp), mensaje(o, k)))}">${txt}</a>`;
 
 export function modalPedido(m) {
@@ -96,7 +99,7 @@ export function modalPedido(m) {
   const hist = (o.historial || []).map(h => `<li>${ETAPA[h.etapa] ? ETAPA[h.etapa][0] + ' ' + ETAPA[h.etapa][1] : esc(h.etapa)} <small class="muted">${hora(h.at)}</small></li>`).join('');
   return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Pedido ${o.numero}"><div class="view-title">Pedido #${o.numero} ${badgeEtapa(o)} ${badgeCobro(o)}${o.proxima_tanda ? ' <span class="tag warn">Próxima tanda</span>' : ''}</div>${semHtml(o) ? `<p style="margin:-4px 0 6px">${semHtml(o)}</p>` : ''}<div id="mm"></div>
   <ol class="ped-pasos${canc ? ' canc' : ''}">${pasos}</ol>
-  <p><b>${esc(o.cliente_nombre)}</b> · <span class="muted">+${esc(o.cliente_whatsapp)}${o.cliente_dni ? ' · DNI/CUIT ' + esc(o.cliente_dni) : ''}</span><br><span class="muted">${esc(o.modalidad_precio)} · pago: ${esc(o.medio_pago)} · ${hora(o.created_at)}</span>
+  <p class="ped-cli"><b>${esc(o.cliente_nombre)}</b> ${normWsp(o.cliente_whatsapp) ? wa(o, 'nuevo', '💬 WhatsApp', 'btn-wa btn-sm ped-wa-top') : ''}<br><span class="muted">+${esc(o.cliente_whatsapp)}${o.cliente_dni ? ' · DNI/CUIT ' + esc(o.cliente_dni) : ''}</span><br><span class="muted">${esc(o.modalidad_precio)} · pago: ${esc(o.medio_pago)} · ${hora(o.created_at)}</span>
   ${o.envio_nombre ? `<br>🚚 ${esc(o.envio_nombre)}${o.direccion ? ' · ' + esc(o.direccion) : ''}` : o.direccion ? `<br>🏠 ${esc(o.direccion)}` : ''}${ubic(o) ? `<br>📍 ${esc(ubic(o))}` : ''}${o.entrega_referencias ? `<br>🔎 ${esc(o.entrega_referencias)}` : ''}
   ${o.nota_cliente ? `<br>💬 <i>${esc(o.nota_cliente)}</i>` : ''}
   ${rv ? `<br><span class="tag">Vendió: ${esc(rv.nombre)} · comisión ${fmt(o.comision_ars)}</span>` : ''}</p>

@@ -22,11 +22,11 @@ import { guiaHtml, ayudaHtml, arranqueHtml } from './guia.js';
 import { urlTiendaDe, MARCA } from './marca.js';
 import { planesHtml, avisoPlan } from './planes.js';
 import { demoPendienteHtml, filasDemo, descartarDemo } from './demo.js';
-import { buscarMaestro, nombreDe, claveM } from './maestro.js';
+import { buscarMaestro, nombreDe, claveM, decidir } from './maestro.js';
 import { hayPromo, promoSecHtml, promoDe, promoChip, usarPrecio, propiaDe } from './promo_ui.js';
 import { vistaTiendaTab, trasPintarTienda, irSeccion, resetTT } from './tienda_tab.js';
 import { promosModal, usarPrecioPromo } from './promos_hub.js';
-import { abrirFlyer } from './flyer.js';
+import { abrirFlyer, completarDesc } from './flyer.js';
 import { recepcionModal } from './recepcion.js';
 import { activarApp, instalarHtml } from './instalar.js';
 import { vistaProductos, setAyudas, modalMasivo, modalBorrar, resetProd, limpiarSel } from './productos.js';
@@ -206,7 +206,7 @@ const UNIDADES_P = [['unidad', 'Unidad'], ['par', 'Par'], ['docena', 'Docena'], 
 function filaProd(p, extra) {
   const pr = finales(p, preciosDe(p.costo_usd, p.margen_override, p)), may = P.t.modalidad !== 'minorista';
   const of = Number(p.oferta_pct) > 0 ? (ofertaVig(p) ? `🏷️ -${Math.round(p.oferta_pct)}% hasta ${new Date(p.oferta_hasta).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })}` : p.oferta_desde && new Date(p.oferta_desde) > new Date() ? `🏷️ -${Math.round(p.oferta_pct)}% desde ${new Date(p.oferta_desde).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })}` : '') : '';
-  const det = [Array.isArray(p.combo) && p.combo.length ? `🧩 combo de ${p.combo.reduce((a, c) => a + (+c.cant || 0), 0)} u.` : '', of, promoChip(p), p.categoria, p.unidad && p.unidad !== 'unidad' ? 'por ' + p.unidad + (p.contenido ? ' x' + p.contenido : '') : '', p.precio_unico ? 'precio único' : '', Number(p.precio_fijo) > 0 ? 'precio fijo' : '', preciosPropios(p) ? 'precios por cantidad propios' : p.escala && p.escala !== 'def' && pr.esc.id ? 'escala ' + pr.esc.nombre : '', Number(p.minimo) > 1 ? 'desde ' + p.minimo + ' u.' : '', P.t.modo_stock === 'mixto' && p.a_pedido ? 'por encargo' : '', usd(p.costo_usd), p.margen_override != null ? 'margen propio ' + Math.round(p.margen_override * 100) + '%' : '', p.stock_talles ? resumenTalles(p) : p.stock != null ? (p.stock > 0 ? 'stock ' + p.stock : 'sin stock') : '', p.activo ? '' : 'oculto'].filter(Boolean).join(' · ');
+  const det = [Array.isArray(p.combo) && p.combo.length ? `🧩 combo de ${p.combo.reduce((a, c) => a + (+c.cant || 0), 0)} u.` : '', of, promoChip(p), p.categoria, p.unidad && p.unidad !== 'unidad' ? 'por ' + p.unidad + (p.contenido ? ' x' + p.contenido : '') : '', p.precio_unico ? 'precio único' : '', p.escena_ia_url ? '✨ escena IA' : '', Number(p.precio_fijo) > 0 ? 'precio fijo' : '', preciosPropios(p) ? 'precios por cantidad propios' : p.escala && p.escala !== 'def' && pr.esc.id ? 'escala ' + pr.esc.nombre : '', Number(p.minimo) > 1 ? 'desde ' + p.minimo + ' u.' : '', P.t.modo_stock === 'mixto' && p.a_pedido ? 'por encargo' : '', usd(p.costo_usd), p.margen_override != null ? 'margen propio ' + Math.round(p.margen_override * 100) + '%' : '', p.stock_talles ? resumenTalles(p) : p.stock != null ? (p.stock > 0 ? 'stock ' + p.stock : 'sin stock') : '', p.activo ? '' : 'oculto'].filter(Boolean).join(' · ');
   const sel = Q.fly && Q.fly.includes(p.id), fuera = CUPO && p.activo && !CUPO.has(p.id);
   return `<div class="prow${p.activo ? '' : ' off'}${fuera ? ' fuera' : ''}${sel ? ' sel' : ''}" data-act="${Q.fly ? 'pf-sel' : 'p-editar'}" data-id="${p.id}" role="button" tabindex="0" aria-label="${Q.fly ? 'Elegir' : 'Editar'} ${esc(p.nombre)}"${Q.fly ? ` aria-pressed="${!!sel}"` : ''}>
     ${Q.fly ? `<span class="pf-chk" aria-hidden="true">${sel ? '✓' : ''}</span>` : ''}<span class="th">${p.imagen_url ? `<img src="${esc(p.imagen_url)}" alt="" loading="lazy">` : esc(p.emoji)}</span>
@@ -218,7 +218,7 @@ function filaProd(p, extra) {
 function itemFlyer(p) {
   const b = preciosDe(p.costo_usd, p.margen_override, p), m = P.t.modalidad, may = m !== 'minorista', pr = finales(p, b);
   const base = m === 'mayorista' ? b[1] : b.min, precio = m === 'mayorista' ? pr[1] : pr.min;
-  return { nombre: p.nombre, categoria: p.categoria, img: p.imagen_url || '', emoji: p.emoji, precio, antes: precio < base ? base : 0, pct: Math.round(ofertaVig(p) || 0),
+  return { id: p.id, nombre: p.nombre, categoria: p.categoria, marca: p.marca || '', desc: p.descripcion || '', escena: p.escena_ia_url || '', img: p.imagen_url || '', emoji: p.emoji, precio, antes: precio < base ? base : 0, pct: Math.round(ofertaVig(p) || 0),
     escalas: may && pr.L.length > 1 ? Object.fromEntries(pr.L.filter((n, i, A) => i === 0 || n.p < A[i - 1].p).map(n => [n.q, n.p])) : null, min: m === 'hibrido' ? pr.min : 0 };   // v2.43: un nivel que no baja el precio (por el precio fijo) no se estampa
 }
 const encargoP = p => P.t.modo_stock === 'encargo' || (P.t.modo_stock === 'mixto' && !!p.a_pedido);
@@ -228,7 +228,17 @@ function flyerDe(ids, badge) {
   abrirFlyer({ modo: 'comercio', items: L.map(itemFlyer), badge: badge || (L.every(p => ofertaVig(p)) ? '⚡ Oferta' : L.every(encargoP) ? '📦 Por Encargo' : '🔥 En Stock'),
     marca: { nombre: t.nombre, logo: t.logo_url || '', color: t.color, url: urlTienda().replace(/^https?:\/\//, '').replace(/\/$/, ''), wsp: '+' + t.whatsapp },
     // v2.37: estética según el rubro; foto con IA y Shorts en Eskala IA (el dueño)
-    rubro: rubroDe(t, P.prods), ia: P.miembro ? null : { foto: can('flyerIA'), video: can('shorts'), crear: d => api.flyerIA(d) } });
+    rubro: rubroDe(t, P.prods), ia: P.miembro ? null : { foto: can('flyerIA'), video: can('shorts'), crear: d => api.flyerIA(d), guardar: guardarEscena,
+      sugerir: can('fichas') ? d => api.fichaIA({ ...d, modo: 'beneficios' }) : null } });
+  // v2.46: sin descripción, se busca en el catálogo maestro (para las notas del perfume o los beneficios del flyer)
+  if (L.length === 1 && !L[0].descripcion) buscarMaestro([L[0].nombre]).then(M => { const r = decidir(L[0].nombre, M.get(L[0].nombre)); if (r && r.tipo === 'seguro' && r.m.descripcion) completarDesc(0, r.m.descripcion); }).catch(() => { });
+}
+// v2.46 · la escena IA queda guardada en el producto: se sube a tus fotos y se anota en el producto
+async function guardarEscena(it, blob) {
+  const p = P.prods.find(x => x.id === it.id); if (!p) return '';
+  const url = await api.subirFoto(P.t.id, blob, 'escena-' + p.id);
+  const r = await api.guardarProducto(p.id, { escena_ia_url: url });
+  Object.assign(p, r || { escena_ia_url: url }); return url;
 }
 on('pf-modo', () => { Q.fly = Q.fly ? null : []; pintar(); });
 on('pf-sel', d => { if (!Q.fly) return; const i = Q.fly.indexOf(d.id); if (i >= 0) Q.fly.splice(i, 1); else if (Q.fly.length >= 4) { toast('Un flyer lleva hasta 4 productos'); return; } else Q.fly.push(d.id); pintar(); });

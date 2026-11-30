@@ -2,6 +2,8 @@
 // doble sombra (ambiente + contacto), pastillas de vidrio, títulos que se ajustan solos en 2 renglones y un pie
 // de marca grande que se lee en un Estado de WhatsApp. Con foto IA, la escena va a sangre completa con viñeta.
 // Se dibuja con el kit K de flyer.js (K.txt registra todo el texto que sale en la imagen).
+// v2.46: Editorial, Lujo Oscuro y Catálogo Limpio suman la ficha (notas del perfume o 3 beneficios con íconos) si hay qué decir.
+import { dibujarFicha, ALTO_FICHA } from './ficha_flyer.js';
 
 export const TIPOS = {
   serif: '"Fraunces", Georgia, "Times New Roman", serif',
@@ -147,6 +149,13 @@ function grilla(ctx, K, S, P, y0, y1, o = {}) {
   });
 }
 const pesoT = S => S.fam.t === TIPOS.serif ? 700 : 800;
+// v2.46 · la ficha va justo arriba del pie; si el precio ocupa ese lugar (nombre muy largo + tabla), no se dibuja
+function ficha(ctx, K, S, P, desde) {
+  if (!S.ficha) return; const y = S.H - PIE - ALTO_FICHA - 16;
+  if (desde > y + 8) { K.F.fichaFuera = true; return; }
+  // sobre la escena IA (oscura) los íconos y las etiquetas van en blanco: el color de la marca puede no leerse
+  dibujarFicha(ctx, K, S.ficha, 70, S.W - 70, y, S.ia ? { ...P, ac: '#ffffff', tarjeta: 'rgba(255,255,255,.14)', borde: 'rgba(255,255,255,.3)' } : P, S.fam);
+}
 
 /* ---------- los 5 estilos ---------- */
 export const ESTILOS_AG = {
@@ -160,10 +169,12 @@ export const ESTILOS_AG = {
         ctx.fillStyle = radial(ctx, W / 2, 620, 60, 900, [[0, 'rgba(255,255,255,.85)'], [1, 'rgba(255,255,255,0)']]); ctx.fillRect(0, 0, W, H); grano(ctx, W, H, 0.06); }
       vidrio(ctx, K, K.F.badge, W / 2, 96, { al: 'center', px: 32, bg: ia ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.65)', bd: ia ? 'rgba(255,255,255,.4)' : 'rgba(23,19,15,.12)', fg: P.fg });
       if (!uno) { grilla(ctx, K, S, P, 240, H - PIE - 60); pieAg(ctx, K, S, P, H - PIE); return; }
-      if (!ia) productoAg(ctx, K, S.ims[0], it, 150, 240, W - 300, 900);
-      const t = titulo(ctx, K, it.nombre, W / 2, 1290, { px: 92, min: 44, max: W - 180, n: 2, al: 'center', color: P.fg, fam: S.fam.t, peso: pesoT(S) });
-      ctx.fillStyle = P.ac; ctx.fillRect(W / 2 - 50, 1290 + t.alto - t.px * 0.4, 100, 5);
-      precioAg(ctx, K, it, W / 2, 1290 + t.alto + 20, P, { al: 'center', px: 120, w: W - 180 });
+      const fi = S.ficha, yt = fi ? (ia ? 1150 : 1040) : 1290;
+      if (!ia) productoAg(ctx, K, S.ims[0], it, 150, fi ? 210 : 240, W - 300, fi ? 700 : 900);
+      const t = titulo(ctx, K, it.nombre, W / 2, yt, { px: fi ? 80 : 92, min: 44, max: W - 180, n: 2, al: 'center', color: P.fg, fam: S.fam.t, peso: pesoT(S) });
+      ctx.fillStyle = P.ac; ctx.fillRect(W / 2 - 50, yt + t.alto - t.px * 0.4, 100, 5);
+      const hp = precioAg(ctx, K, it, W / 2, yt + t.alto + 20, P, { al: 'center', px: fi ? 104 : 120, w: W - 180, hEsc: fi ? 150 : 168 });
+      ficha(ctx, K, S, P, yt + t.alto + 20 + hp + 24);
       if (it.pct > 0) vidrio(ctx, K, '-' + it.pct + '%', W - 90, 96, { al: 'right', px: 32, bg: P.ac, bd: 'rgba(255,255,255,.4)', fg: P.onAc });
       pieAg(ctx, K, S, P, H - PIE);
     },
@@ -201,11 +212,13 @@ export const ESTILOS_AG = {
       else { ctx.fillStyle = '#09080a'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = radial(ctx, W / 2, 380, 20, 1000, [[0, rgba(K.mezcla(oro, 0.3), 0.32)], [0.5, rgba(oro, 0.06)], [1, 'rgba(0,0,0,0)']]); ctx.fillRect(0, 0, W, H); grano(ctx, W, H, 0.08); }
       K.txt(ctx, String(K.F.badge || '').replace(/^[^\wÁÉÍÓÚÑáéíóúñ]+\s*/u, '').toUpperCase(), W / 2, 150, { px: 30, peso: 700, color: P.precio, al: 'center', fam: TIPOS.sans });
       if (!uno) { grilla(ctx, K, S, P, 230, H - PIE - 60, { oscuro: true }); pieAg(ctx, K, S, P, H - PIE); return; }
-      if (!ia) { ctx.fillStyle = radial(ctx, W / 2, 1110, 10, 420, [[0, rgba(oro, 0.22)], [1, rgba(oro, 0)]]); ctx.fillRect(0, 900, W, 420);   // brillo cálido sobre el piso
-        productoAg(ctx, K, S.ims[0], it, 180, 260, W - 360, 820, { oscuro: true }); }
-      const t = titulo(ctx, K, it.nombre, W / 2, 1300, { px: 84, min: 42, max: W - 200, n: 2, al: 'center', color: P.fg, fam: TIPOS.serif, peso: 600 });
-      ctx.fillStyle = P.precio; ctx.fillRect(W / 2 - 40, 1300 + t.alto - t.px * 0.42, 80, 2);
-      precioAg(ctx, K, it, W / 2, 1300 + t.alto + 16, P, { al: 'center', px: 108, w: W - 200 });
+      const fi = S.ficha, yt = fi ? (ia ? 1150 : 1040) : 1300;
+      if (!ia) { ctx.fillStyle = radial(ctx, W / 2, fi ? 880 : 1110, 10, 420, [[0, rgba(oro, 0.22)], [1, rgba(oro, 0)]]); ctx.fillRect(0, fi ? 670 : 900, W, 420);   // brillo cálido sobre el piso
+        productoAg(ctx, K, S.ims[0], it, 180, fi ? 230 : 260, W - 360, fi ? 640 : 820, { oscuro: true }); }
+      const t = titulo(ctx, K, it.nombre, W / 2, yt, { px: fi ? 74 : 84, min: 42, max: W - 200, n: 2, al: 'center', color: P.fg, fam: TIPOS.serif, peso: 600 });
+      ctx.fillStyle = P.precio; ctx.fillRect(W / 2 - 40, yt + t.alto - t.px * 0.42, 80, 2);
+      const hp = precioAg(ctx, K, it, W / 2, yt + t.alto + 16, P, { al: 'center', px: fi ? 96 : 108, w: W - 200, hEsc: fi ? 150 : 168 });
+      ficha(ctx, K, S, P, yt + t.alto + 16 + hp + 24);
       if (it.pct > 0) vidrio(ctx, K, '-' + it.pct + '%', W - 90, 100, { al: 'right', px: 30, bg: 'rgba(0,0,0,.3)', bd: rgba(oro, 0.6), fg: P.precio });
       pieAg(ctx, K, S, P, H - PIE);
     },
@@ -220,10 +233,12 @@ export const ESTILOS_AG = {
       else { ctx.fillStyle = radial(ctx, W / 2, 640, 80, 1300, [[0, '#ffffff'], [1, '#ecebe8']]); ctx.fillRect(0, 0, W, H); grano(ctx, W, H, 0.035); }
       vidrio(ctx, K, K.F.badge, 84, 90, { px: 32, bg: ia ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.85)', bd: ia ? 'rgba(255,255,255,.4)' : '#e5e7eb', fg: P.fg });
       if (!uno) { grilla(ctx, K, S, P, 230, H - PIE - 60); pieAg(ctx, K, S, P, H - PIE); return; }
-      if (!ia) productoAg(ctx, K, S.ims[0], it, 120, 220, W - 240, 900);
+      const fi = S.ficha, yt = fi ? (ia ? 1150 : 1040) : 1250;
+      if (!ia) productoAg(ctx, K, S.ims[0], it, 120, fi ? 200 : 220, W - 240, fi ? 700 : 900);
       if (it.pct > 0) vidrio(ctx, K, '-' + it.pct + '%', W - 84, 90, { al: 'right', px: 32, bg: '#111827', bd: '#111827', fg: '#fff' });
-      const t = titulo(ctx, K, it.nombre, 84, 1250, { px: 76, min: 40, max: W - 168, n: 2, color: P.fg, fam: S.fam.t, peso: pesoT(S) });
-      precioAg(ctx, K, it, 84, 1250 + t.alto + 10, P, { px: 124, w: W - 168 });
+      const t = titulo(ctx, K, it.nombre, 84, yt, { px: fi ? 70 : 76, min: 40, max: W - 168, n: 2, color: P.fg, fam: S.fam.t, peso: pesoT(S) });
+      const hp = precioAg(ctx, K, it, 84, yt + t.alto + 10, P, { px: fi ? 104 : 124, w: W - 168, hEsc: fi ? 150 : 168 });
+      ficha(ctx, K, S, P, yt + t.alto + 10 + hp + 24);
       pieAg(ctx, K, S, P, H - PIE);
     },
     prompt: (n, x) => `Foto de producto de catálogo, vertical (9:16), del producto de la foto adjunta${n}: estudio blanco/neutro sin costuras, luz suave de softbox, sombra de contacto natural, nítida y con colores fieles${x}.`
@@ -256,3 +271,4 @@ export const ESTILOS_AG = {
   },
 };
 export const CLAVES_AG = Object.keys(ESTILOS_AG);
+export const CON_FICHA = ['editorial', 'lujo', 'catalogo'];   // v2.46: los estilos que dibujan la ficha

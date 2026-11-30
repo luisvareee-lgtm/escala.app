@@ -4,7 +4,8 @@
 //             'comercio' (panel: con logo, nombre, enlace y WhatsApp de la tienda)  y  'demo' (portada).
 import { esc, fmt, on, toast, store, debounce, copiar } from './util.js';
 import { ESTILOS_PRO, CODIGOS, estiloDeCodigo, escenaIA } from './flyer_pro.js';
-import { ESTILOS_AG, CLAVES_AG, TIPOS, tipoDeLook, FUENTES_CANVAS } from './flyer_agencia.js';
+import { ESTILOS_AG, CLAVES_AG, CON_FICHA, TIPOS, tipoDeLook, FUENTES_CANVAS } from './flyer_agencia.js';
+import { fichaAuto, fichaManual, esPerfume } from './ficha_flyer.js';
 import { LOOKS, lookAuto, VIDEOS, COD_VIDEO, videoDeCodigo, DURACIONES, promptImagen, promptVideo } from './estudio_ia.js';
 import { previa, parar, grabar, formatoVideo, W as VW, H as VH } from './shorts.js';
 
@@ -185,7 +186,9 @@ export async function dibujar(canvas) {
   if (ag) {   // v2.38: los 5 estilos principales, con la tipografía según la estética
     const lk = lookDe(), tipo = F.estilo === 'urbano' ? 'cond' : F.estilo === 'lujo' ? 'serif' : tipoDeLook(lk);
     const color = F.modo === 'comercio' && F.marca && HEX.test(F.marca.color || '') ? F.marca.color : LOOKS[lk].color;
-    ctx.save(); ag.dibujar(ctx, K, { W, H, its, ims, logo, color, ia, fam: { t: TIPOS[tipo], p: TIPOS.sans } }); ctx.restore();
+    F.fichaFuera = false;   // v2.46: la ficha (notas o beneficios) solo con un producto, en el panel y en los estilos que la dibujan
+    const ficha = its.length === 1 && F.modo === 'comercio' && CON_FICHA.includes(F.estilo) ? F.ficha : null;
+    ctx.save(); ag.dibujar(ctx, K, { W, H, its, ims, logo, color, ia, ficha, fam: { t: TIPOS[tipo], p: TIPOS.sans } }); ctx.restore();
     return terminar(canvas);
   }
   if (pro || ia) {
@@ -238,6 +241,7 @@ export async function dibujar(canvas) {
 }
 function terminar(canvas) {
   canvas.setAttribute('aria-label', 'Flyer: ' + F.textos.join(' · ')); canvas.dataset.listo = String(Date.now()); canvas.dataset.fallos = String(F.fallos);
+  const fn = document.getElementById('fl-fi-nota'); if (fn) fn.textContent = F.fichaFuera ? 'Con este nombre y este precio la ficha no entra: el flyer va sin ella.' : '';
   const nota = document.getElementById('fl-nota');
   if (nota) nota.textContent = F.fallos ? `${F.fallos === 1 ? 'Una foto no se pudo usar' : F.fallos + ' fotos no se pudieron usar'} en la imagen (el sitio donde está guardada no lo permite). Va con un ícono en su lugar.` : '';
 }
@@ -257,6 +261,7 @@ function pintar() {
       <div class="fg"><span class="flabel">Elegí un estilo</span><div class="fl-cards">${CLAVES_AG.map(k => `<button type="button" class="fl-card ${F.estilo === k ? 'on' : ''}" data-act="fl-estilo" data-v="${k}" aria-pressed="${F.estilo === k}"><b>${ESTILOS_AG[k].ico} ${esc(ESTILOS_AG[k].nombre)}</b><small>${esc(ESTILOS_AG[k].desc)}</small></button>`).join('')}</div>
         ${ESTILOS_AG[F.estilo] ? '' : `<p class="hint fl-desc">Estilo elegido por código: <b>${esc((ESTILOS_PRO[F.estilo] || {}).nombre || ESTILOS[F.estilo] || F.estilo)}</b>.</p>`}</div>
       ${ia ? iaHtml() : ''}
+      ${com && !varios ? fichaHtml() : ''}
       ${rev || F.modo === 'demo' ? `<div class="fg"><span class="flabel">${rev ? 'Tu precio de venta al público' : 'Precio que muestra'}</span>${F.items.map((it, i) => `<label class="fl-precio"><span>${esc(it.nombre)}</span><span class="fl-pin"><i>$</i><input class="fi" inputmode="numeric" data-input="fl-precio" data-i="${i}" value="${num(it.precio)}" aria-label="Precio de ${esc(it.nombre)}"></span></label>`).join('')}${rev ? '<p class="hint">Es el precio que ven tus clientes. Lo que te cuesta a vos no aparece.</p>' : ''}</div>` : ''}
       ${rev ? `<div class="fg"><span class="flabel">Tu contacto al pie <small class="muted">(opcional)</small></span><input class="fi" data-input="fl-pie" data-k="nombre" maxlength="40" placeholder="Tu nombre o el de tu emprendimiento" value="${esc(F.pie.nombre)}" aria-label="Tu nombre o marca"><input class="fi" style="margin-top:6px" data-input="fl-pie" data-k="wsp" maxlength="24" inputmode="tel" placeholder="Tu WhatsApp" value="${esc(F.pie.wsp)}" aria-label="Tu WhatsApp"></div>` : ''}
       ${avanzadoHtml(chips, com)}
@@ -281,15 +286,20 @@ on('fl-av', (d, el) => { F.av = !el.parentElement.open; });
 /* ---------- v2.37/v2.38 · foto con IA ---------- */
 function iaHtml() {
   const c = F.iaCfg, ocupado = F.iaEstado === 'creando';
-  if (!c.foto) return `<div class="fl-iabox"><button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia">✨ Transformar foto con IA <span class="tag warn">🔒 Pro</span></button>${F.iaErr ? `<p class="hint">${esc(F.iaErr)}</p>` : ''}</div>`;
-  if (F.items.length > 1) return `<div class="fl-iabox"><p class="hint">✨ La foto con IA se hace de a un producto: armá el flyer con uno solo.</p></div>`;
+  if (F.items.length > 1) return c.foto ? `<div class="fl-iabox"><p class="hint">✨ La foto con IA se hace de a un producto: armá el flyer con uno solo.</p></div>` : '';
+  const it0 = F.items[0];
+  // v2.46: con una escena guardada se puede usar aunque el plan ya no incluya fotos IA (ya está hecha, no gasta nada)
+  if (!c.foto && !(it0 && it0.escena)) return `<div class="fl-iabox"><button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia">✨ Transformar foto con IA <span class="tag warn">🔒 Pro</span></button>${F.iaErr ? `<p class="hint">${esc(F.iaErr)}</p>` : ''}</div>`;
+  const it = F.items[0], guardada = !!(it && it.escena);
   const subir = F.iaSubir ? `<label class="btn btn-s btn-sm fl-subir">📤 Subir foto para esta escena<input type="file" accept="image/*" hidden data-change="fl-ia-subir"></label>` : '';
   return `<div class="fl-iabox">
-    ${F.ia && !ocupado ? `<p class="hint fl-iaok">✓ Foto creada con IA. Tu precio, tu logo y tu enlace van encima.</p>
+    ${F.ia && !ocupado ? `<p class="hint fl-iaok">${F.iaDe === 'guardada' ? '✓ Escena IA guardada de este producto: no gasta fotos IA.' : F.iaDe === 'nueva' && guardada ? '✓ Foto creada con IA y guardada en el producto: los próximos flyers y videos la usan sin gastar otra.' : '✓ Foto creada con IA. Tu precio, tu logo y tu enlace van encima.'}</p>
+      ${F.iaGuardando ? '<p class="hint"><span class="spin"></span> Guardando la escena en el producto…</p>' : F.iaGuardaErr ? `<p class="hint">${esc(F.iaGuardaErr)}</p>` : ''}
       <div class="fl-iabts"><button type="button" class="btn btn-p btn-sm" data-act="fl-tab" data-v="video">🎬 Hacer video con esta foto</button><button type="button" class="btn btn-s btn-sm" data-act="fl-ia-bajar">⬇️ Guardar solo la foto IA</button></div>
-      <div class="fl-iabts"><button type="button" class="btn btn-s btn-sm" data-act="fl-ia">🔄 Otra versión</button><button type="button" class="btn btn-s btn-sm" data-act="fl-ia-quitar">✕ Usar la foto original</button></div>`
-    : `<button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Transformando la foto… (unos 20 s)' : '✨ Transformar foto con IA'}</button>
-      <p class="hint">${F.fotoSubida ? 'Usa la foto que subiste' : 'Usa tu foto real'}, la estética <b>${esc(LOOKS[lookDe()].n)}</b> y el estilo elegido.</p>`}
+      <div class="fl-iabts">${c.foto ? `<button type="button" class="btn btn-s btn-sm" data-act="fl-ia">🔄 Otra versión${guardada ? ' <small>(usa 1 foto IA)</small>' : ''}</button>` : ''}<button type="button" class="btn btn-s btn-sm" data-act="fl-ia-quitar">✕ Usar la foto original</button></div>`
+    : `${guardada && !ocupado ? `<button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia-guardada">✨ Usar la escena IA guardada</button><p class="hint">Ya la hiciste para este producto: no gasta fotos IA.</p>` : ''}
+      ${c.foto ? `<button type="button" class="btn ${guardada && !ocupado ? 'btn-s btn-sm' : 'btn-p'} fl-ia-main" data-act="fl-ia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Transformando la foto… (unos 20 s)' : guardada ? '🔄 Hacer una escena nueva' : '✨ Transformar foto con IA'}</button>
+      ${guardada && !ocupado ? '' : `<p class="hint">${F.fotoSubida ? 'Usa la foto que subiste' : 'Usa tu foto real'}, la estética <b>${esc(LOOKS[lookDe()].n)}</b> y el estilo elegido.</p>`}` : ''}`}
     ${F.iaErr ? `<div class="err-box" style="margin-top:6px">${esc(F.iaErr)}</div>${subir}` : ''}
   </div>`;
 }
@@ -309,10 +319,32 @@ on('fl-ia', async () => {
   try {
     const d = await F.iaCfg.crear({ foto, prompt: promptImagen(ESTILOS_AG[F.estilo] || ESTILOS_PRO[F.estilo], lookDe(), F.items) });
     const nueva = await new Promise((ok, mal) => { const x = new Image(); x.onload = () => ok(x); x.onerror = () => mal(new Error('La imagen llegó dañada. Probá de nuevo.')); x.src = d.imagen; });
-    F.ia = nueva; F.iaUrl = d.imagen; toast('✨ Foto transformada');
+    F.ia = nueva; F.iaUrl = d.imagen; F.iaDe = 'nueva'; toast('✨ Foto transformada');
+    guardarEscena(it, nueva);
   } catch (e) { F.iaErr = e.message || 'No se pudo crear la foto.'; }
   F.iaEstado = ''; if (F.abierto) pintar();
 });
+// v2.46 · la escena queda guardada en el producto (achicada a 1080 px, en webp): los próximos flyers y Shorts la usan sin gastar otra
+function escenaBlob(im) {
+  const k = Math.min(1, 1080 / im.naturalWidth, 1920 / im.naturalHeight), c = document.createElement('canvas');
+  c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+  return new Promise((ok, mal) => c.toBlob(b => b && b.type === 'image/webp' ? ok(b) : c.toBlob(j => j ? ok(j) : mal(new Error('sin imagen')), 'image/jpeg', 0.9), 'image/webp', 0.9));
+}
+async function guardarEscena(it, im) {
+  if (!F.iaCfg || !F.iaCfg.guardar || !it || !it.id) return;
+  F.iaGuardando = true; F.iaGuardaErr = '';
+  try { const url = await F.iaCfg.guardar(it, await escenaBlob(im)); if (url) { it.escena = url; cache.set(url, Promise.resolve(im)); } }
+  catch (e) { F.iaGuardaErr = 'No se pudo guardar la escena en el producto: si la querés conservar, descargala con ⬇️.'; }
+  F.iaGuardando = false; if (F.abierto && F.items[0] === it) pintar();
+}
+async function usarGuardada() {
+  const it = F.items[0]; if (!it || !it.escena) return;
+  const im = await cargar(it.escena);
+  if (!im) { it.escena = ''; F.iaErr = ''; if (F.abierto) pintar(); return; }   // la escena ya no está: se ofrece hacer otra
+  if (F.items[0] !== it || F.iaEstado === 'creando') return;
+  F.ia = im; F.iaUrl = it.escena; F.iaDe = 'guardada'; if (F.abierto) pintar();
+}
+on('fl-ia-guardada', () => usarGuardada());
 on('fl-ia-subir', (d, el) => {
   const f = el.files && el.files[0]; if (!f) return; if (!/^image\//.test(f.type)) { toast('Elegí una imagen'); return; }
   const url = URL.createObjectURL(f), x = new Image();
@@ -320,8 +352,48 @@ on('fl-ia-subir', (d, el) => {
   x.onerror = () => { toast('No se pudo leer esa imagen'); }; x.src = url;
 });
 const acts_ia = () => { const b = document.querySelector('[data-act=fl-ia]'); if (b) b.click(); };
-on('fl-ia-bajar', () => { if (!F.iaUrl) return; const a = document.createElement('a'); a.href = F.iaUrl; a.download = 'foto-ia-' + (F.items[0].nombre || 'producto').normalize('NFD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 30) + (/image\/jpe?g/.test(F.iaUrl.slice(0, 30)) ? '.jpg' : '.png'); document.body.appendChild(a); a.click(); a.remove(); toast('Foto guardada ✓'); });
-on('fl-ia-quitar', () => { F.ia = null; F.iaUrl = ''; pintar(); });
+on('fl-ia-bajar', () => { if (!F.iaUrl) return; const a = document.createElement('a'); a.href = F.iaUrl; if (!/^data:/.test(F.iaUrl)) { a.target = '_blank'; a.rel = 'noopener'; } a.download = 'foto-ia-' + (F.items[0].nombre || 'producto').normalize('NFD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 30) + (/image\/jpe?g/.test(F.iaUrl.slice(0, 30)) ? '.jpg' : '.png'); document.body.appendChild(a); a.click(); a.remove(); toast('Foto guardada ✓'); });
+on('fl-ia-quitar', () => { F.ia = null; F.iaUrl = ''; F.iaDe = ''; pintar(); });
+
+/* ---------- v2.46 · ficha del flyer: notas del perfume o 3 beneficios ---------- */
+const ETQ_NOTAS = ['Salida', 'Corazón', 'Fondo'];
+function fichaHtml() {
+  const f = F.ficha, notas = F.fiTipo === 'notas', c = F.iaCfg || {}, ocupado = F.fiEstado === 'creando', sirve = CON_FICHA.includes(F.estilo);
+  const tit = f ? `${f.tipo === 'notas' ? 'Notas del perfume' : 'Beneficios'} en el flyer (${f.L.length})` : 'Sumar notas o beneficios al flyer';
+  const campos = [0, 1, 2].map(i => `<label class="fl-fi-c">${notas ? `<small>${ETQ_NOTAS[i]}</small>` : `<small>${i + 1}</small>`}<input class="fi" data-input="fl-fi" data-i="${i}" maxlength="60" value="${esc(F.fiVals[i] || '')}" placeholder="${notas ? ['bergamota, limón', 'jazmín, rosa', 'vainilla, ámbar'][i] : ['Hidrata 24 h', 'Textura liviana', 'Apto piel sensible'][i]}" aria-label="${notas ? 'Nota de ' + ETQ_NOTAS[i].toLowerCase() : 'Beneficio ' + (i + 1)}"></label>`).join('');
+  return `<details class="fl-fi"${F.fiAb ? ' open' : ''}><summary data-act="fl-fiab">📝 ${tit}</summary>
+    <div class="fl-chips">${[['beneficios', '✓ Beneficios'], ['notas', '🌸 Notas del perfume']].map(([v, t]) => `<button type="button" class="pill ${F.fiTipo === v ? 'on' : ''}" data-act="fl-fitipo" data-v="${v}" aria-pressed="${F.fiTipo === v}">${t}</button>`).join('')}</div>
+    <div class="fl-fi-cs">${campos}</div>
+    ${!notas && c.sugerir ? `<button type="button" class="btn btn-s btn-sm" data-act="fl-fiia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Pensando…' : '✨ Sugerir 3 beneficios con IA'}</button>` : ''}
+    ${F.fiErr ? `<div class="err-box" style="margin-top:6px">${esc(F.fiErr)}</div>` : ''}
+    <p class="hint">${sirve ? (notas ? 'Salen de la descripción (o del catálogo). ' : '') + 'Dejalos vacíos y el flyer queda limpio, sin íconos.' : 'Se ven en los estilos Editorial, Lujo Oscuro y Catálogo Limpio.'}</p>
+    <p class="hint" id="fl-fi-nota" role="status"></p>
+  </details>`;
+}
+function fichaInicial() {
+  const it = F.items[0], a = it ? fichaAuto(it, lookDe()) : null;
+  F.ficha = a; F.fiTipo = a ? a.tipo : esPerfume(it, lookDe()) ? 'notas' : 'beneficios';
+  F.fiVals = ['', '', '']; if (a) a.L.forEach((x, i) => { const k = a.tipo === 'notas' ? ETQ_NOTAS.indexOf(x.k) : i; if (k >= 0) F.fiVals[k] = x.v; });
+  F.fiEdit = false; F.fiErr = ''; F.fiEstado = '';
+}
+// el panel completa la descripción (del catálogo maestro) después de abrir: si todavía no se tocó la ficha, se arma con eso
+export function completarDesc(i, desc) {
+  const it = F.items[i]; if (!F.abierto || !it || it.desc || !desc) return;
+  it.desc = desc; if (F.fiEdit || F.items.length !== 1) return; fichaInicial(); if (F.ficha) pintar();
+}
+on('fl-fiab', (d, el) => { F.fiAb = !el.parentElement.open; });
+on('fl-fitipo', d => { F.fiTipo = d.v === 'notas' ? 'notas' : 'beneficios'; F.ficha = fichaManual(F.fiTipo, F.fiVals); F.fiEdit = true; F.fiAb = true; pintar(); });
+on('fl-fi', (d, el) => { F.fiVals[+d.i] = el.value; F.fiEdit = true; F.ficha = fichaManual(F.fiTipo, F.fiVals); redibujar(); });
+on('fl-fiia', async () => {
+  const c = F.iaCfg, it = F.items[0]; if (!c || !c.sugerir || !it || F.fiEstado === 'creando') return;
+  F.fiEstado = 'creando'; F.fiErr = ''; F.fiAb = true; pintar();
+  try {
+    const d = await c.sugerir({ nombre: it.nombre, marca: it.marca || '', categoria: it.categoria || '', actual: it.desc || '' });
+    const L = (d && d.beneficios || []).slice(0, 3); if (L.length < 2) throw new Error('No salieron beneficios útiles. Escribilos vos o probá de nuevo.');
+    F.fiTipo = 'beneficios'; F.fiVals = [0, 1, 2].map(i => L[i] || ''); F.fiEdit = true; F.ficha = fichaManual('beneficios', F.fiVals);
+  } catch (e) { F.fiErr = e.message || 'No se pudo sugerir.'; }
+  F.fiEstado = ''; if (F.abierto) pintar();
+});
 on('fl-look', d => { F.look = d.v; store.set('fly:look', d.v); pintar(); });
 on('fl-tab', d => { F.tab = d.v === 'video' ? 'video' : 'img'; pintar(); });
 
@@ -392,9 +464,11 @@ export function abrirFlyer(cfg) {
   F.rubro = cfg.rubro || 'otro'; F.iaCfg = F.modo === 'comercio' && cfg.ia ? cfg.ia : null; F.tab = 'img'; F.ia = null; F.iaEstado = ''; F.iaErr = '';
   F.look = store.get('fly:look', 'auto'); if (F.look !== 'auto' && !LOOKS[F.look]) F.look = 'auto';
   F.vid = { estilo: VIDEOS[store.get('fly:vest', '')] ? store.get('fly:vest', '') : 'retail-commercial', seg: 10, cod: '', prog: 0, res: null, err: '' };
-  F.estilo = estiloInicial(); F.av = false; F.avV = false; F.fotoSubida = null; F.iaUrl = ''; F.iaSubir = false;
+  F.estilo = estiloInicial(); F.av = false; F.avV = false; F.fotoSubida = null; F.iaUrl = ''; F.iaSubir = false; F.iaDe = ''; F.iaGuardando = false; F.iaGuardaErr = '';
+  F.fiAb = false; fichaInicial();
   const g = store.get('fly:pie', null); F.pie = { nombre: g && typeof g.nombre === 'string' ? g.nombre.slice(0, 40) : '', wsp: g && typeof g.wsp === 'string' ? g.wsp.slice(0, 24) : '' };
   pintar();
+  if (F.iaCfg && F.items.length === 1 && F.items[0].escena) usarGuardada();   // v2.46: la escena IA guardada sale sola
 }
 export const flyerAbierto = () => F.abierto;
 const cerrar = () => { if (F.vid.prog > 0 && F.vid.prog < 1) return; F.abierto = false; pintar(); };
