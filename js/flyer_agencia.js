@@ -3,7 +3,7 @@
 // de marca grande que se lee en un Estado de WhatsApp. Con foto IA, la escena va a sangre completa con viñeta.
 // Se dibuja con el kit K de flyer.js (K.txt registra todo el texto que sale en la imagen).
 // v2.46: Editorial, Lujo Oscuro y Catálogo Limpio suman la ficha (notas del perfume o 3 beneficios con íconos) si hay qué decir.
-import { dibujarFicha, ALTO_FICHA } from './ficha_flyer.js';
+import { dibujarFicha, ALTO_FICHA, icono } from './ficha_flyer.js';
 
 export const TIPOS = {
   serif: '"Fraunces", Georgia, "Times New Roman", serif',
@@ -139,7 +139,9 @@ function escena(ctx, S, fuerte = 0.88) {
 const OSCURO = { fg: '#ffffff', sub: 'rgba(255,255,255,.78)', precio: '#ffffff', tarjeta: 'rgba(255,255,255,.12)', borde: 'rgba(255,255,255,.3)', linea: 'rgba(255,255,255,.28)' };
 // 2 a 4 productos: tarjetas parejas
 function grilla(ctx, K, S, P, y0, y1, o = {}) {
-  const its = S.its, n = its.length, M = 84, gap = 32, cw = (S.W - M * 2 - gap) / 2, filas = Math.ceil(n / 2), alto = (y1 - y0 - gap * (filas - 1)) / filas, fh = Math.min(alto - 210, cw);
+  const its = S.its, n = its.length, M = 84, gap = 32, cw = (S.W - M * 2 - gap) / 2, filas = Math.ceil(n / 2), alto = (y1 - y0 - gap * (filas - 1)) / filas;
+  // v2.51: con 2 productos (una fila) las fotos pueden ser más altas y el bloque va centrado: no queda medio flyer vacío
+  const fh = Math.min(alto - 210, filas === 1 ? cw * 1.75 : cw); if (filas === 1) y0 += Math.max(0, (alto - fh - 210) / 2);
   its.forEach((it, i) => {
     const f = Math.floor(i / 2), sola = i === n - 1 && n % 2 === 1, x = sola ? (S.W - cw) / 2 : M + (i % 2) * (cw + gap), top = y0 + f * (alto + gap);
     productoAg(ctx, K, S.ims[i], it, x + 10, top, cw - 20, fh - 20, o);
@@ -270,5 +272,138 @@ export const ESTILOS_AG = {
     prompt: (n, x) => `Imagen publicitaria vertical (9:16) de alto impacto del producto de la foto adjunta${n}: estética urbana/streetwear, contraste fuerte, luz dura lateral, fondo oscuro con textura, energía de campaña deportiva${x}.`
   },
 };
+
+/* ---------- v2.51 · Estudio Pro: 3 estilos de campaña ---------- */
+// sobre fondo oscuro, una foto de fondo blanco no va en tarjeta: se apoya en un disco de luz (queda integrada a la escena)
+function productoLuz(ctx, K, im, it, x, y, w, h, ac) {
+  if (!im || !fondoBlanco(im)) return productoAg(ctx, K, im, it, x, y, w, h, { oscuro: true });
+  const s = Math.min(w / im.naturalWidth, h / im.naturalHeight) * 0.92, dw = im.naturalWidth * s, dh = im.naturalHeight * s, cx = x + w / 2, cy = y + h / 2, R = Math.max(dw, dh) * 0.62;
+  ctx.fillStyle = radial(ctx, cx, cy, R * 0.15, R, [[0, '#ffffff'], [0.55, K.mezcla(ac, 0.82)], [0.82, rgba(K.mezcla(ac, 0.4), 0.35)], [1, rgba(ac, 0)]]); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip(); ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(im, cx - dw / 2, cy - dh / 2, dw, dh); ctx.restore();
+  return { x: cx - dw / 2, y: cy - dh / 2, w: dw, h: dh };
+}
+// marca del producto en mayúsculas espaciadas (MONTALE · LATTAFA), como firma de campaña
+function firma(ctx, K, s, x, y, color, al = 'center', px = 28) {
+  s = String(s || '').trim().toUpperCase(); if (!s) return 0;
+  const esp = s.split('').join(' '); K.txt(ctx, esp, x, y, { px, peso: 800, color, al, fam: TIPOS.sans, mudo: true }); K.F.textos.push(s); return px;
+}
+// columna de la ficha (notas o beneficios) uno debajo del otro; devuelve hasta dónde llegó
+function columnaFicha(ctx, K, f, x, y, w, alto, P, fam, o = {}) {
+  if (!f || !f.L || !f.L.length) return y;
+  const n = Math.min(3, f.L.length), paso = Math.min(o.paso || 300, alto / n), notas = f.tipo === 'notas', r = o.r || 34, xt = x + r * 2 + 26;
+  if (notas) { ctx.save(); ctx.strokeStyle = P.linea || P.borde; ctx.lineWidth = 2; ctx.setLineDash([2, 10]); ctx.beginPath(); ctx.moveTo(x + r, y + r); ctx.lineTo(x + r, y + paso * (n - 1) + r); ctx.stroke(); ctx.restore(); }
+  f.L.slice(0, n).forEach((it, i) => {
+    const yy = y + i * paso;
+    ctx.save(); ctx.beginPath(); ctx.arc(x + r, yy + r, r, 0, Math.PI * 2); ctx.fillStyle = P.tarjeta || 'rgba(255,255,255,.12)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = P.ac; ctx.stroke(); ctx.restore();
+    icono(ctx, notas ? 'gota' : it.ico, x + r, yy + r, r * 0.62, P.ac);
+    let ty = yy + (notas ? 22 : r + 12);
+    if (notas) { K.txt(ctx, String(it.k || '').toUpperCase(), xt, ty, { px: 26, peso: 800, color: P.ac, fam: TIPOS.sans }); ty += 46; }
+    const px = o.px || 36, L = K.renglones(ctx, it.v, px, notas ? 600 : 700, w - (xt - x), notas ? 3 : 2, fam.p);
+    L.forEach((l, j) => K.txt(ctx, l, xt, ty + j * px * 1.2, { px, peso: notas ? 600 : 700, color: P.fg, fam: fam.p, mudo: true }));
+    K.F.textos.push((notas ? it.k + ': ' : '') + it.v);
+  });
+  return y + paso * n;
+}
+function botonPedir(ctx, K, x, y, w, h, P, txt = 'Pedilo por WhatsApp') {
+  ctx.save(); K.rr(ctx, x, y, w, h, h / 2); ctx.fillStyle = P.ac; ctx.fill(); ctx.restore();
+  K.txt(ctx, txt, x + w / 2, y + h * 0.63, { px: Math.round(h * 0.38), peso: 800, color: P.onAc, al: 'center', fam: TIPOS.sans, max: w - 30 });
+}
+Object.assign(ESTILOS_AG, {
+  campana: {
+    nombre: 'Campaña', ico: '📣', desc: 'Aviso de marca: titular arriba, el producto grande y una banda con las notas o 3 beneficios.', cod: 'campana',
+    dibujar(ctx, K, S) {
+      const { W, H } = S, it = S.its[0], ac = S.color || '#db2777', onAc = K.lum(ac) > 0.6 ? '#111' : '#fff', uno = S.its.length === 1, ia = uno && S.ia, fi = S.ficha;
+      const P = ia ? { ...OSCURO, ac: '#ffffff', onAc: '#111' } : { fg: '#15121b', sub: 'rgba(21,18,27,.6)', precio: '#15121b', ac, onAc, tarjeta: '#ffffff', borde: 'rgba(21,18,27,.1)', linea: 'rgba(21,18,27,.14)' };
+      if (ia) escena(ctx, S, 0.8);
+      else {
+        ctx.fillStyle = lineal(ctx, 0, 0, 0, H, [[0, K.mezcla(ac, 0.94)], [0.55, K.mezcla(ac, 0.84)], [1, K.mezcla(ac, 0.7)]]); ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = radial(ctx, W / 2, 800, 30, 560, [[0, 'rgba(255,255,255,.96)'], [0.6, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]); ctx.fillRect(0, 0, W, H);
+        ctx.save(); ctx.strokeStyle = rgba(ac, 0.22); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(W / 2, 800, 440, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(W / 2, 800, 500, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        grano(ctx, W, H, 0.05);
+      }
+      if (!uno) { vidrio(ctx, K, K.F.badge, W / 2, 90, { al: 'center', px: 32, bg: ia ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.8)', bd: P.borde, fg: P.fg }); grilla(ctx, K, S, P, 230, H - PIE - 60); pieAg(ctx, K, S, P, H - PIE); return; }
+      let y = 118;
+      if (firma(ctx, K, it.marca, W / 2, y, ia ? 'rgba(255,255,255,.85)' : ac)) y += 24;
+      const t = titulo(ctx, K, it.nombre, W / 2, y + 74, { px: 86, min: 46, max: W - 150, n: 2, al: 'center', color: P.fg, fam: S.fam.t, peso: pesoT(S) });
+      const yPrecio = H - PIE - 190, yBanda = fi ? yPrecio - 50 - (ALTO_FICHA + 44) : yPrecio, yProd = y + 74 + t.alto;
+      if (!ia) productoAg(ctx, K, S.ims[0], it, 150, yProd, W - 300, yBanda - yProd - 40);
+      vidrio(ctx, K, K.F.badge, W - 70, yProd + 6, { al: 'right', px: 30, bg: ia ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.85)', bd: P.borde, fg: P.fg });
+      if (it.pct > 0) vidrio(ctx, K, '-' + it.pct + '%', 70, yProd + 6, { px: 30, bg: ac, bd: ac, fg: onAc });
+      if (fi) {
+        ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.18)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12; K.rr(ctx, 56, yBanda, W - 112, ALTO_FICHA + 44, 40);
+        ctx.fillStyle = ia ? 'rgba(10,10,14,.55)' : 'rgba(255,255,255,.94)'; ctx.fill(); ctx.restore();
+        dibujarFicha(ctx, K, fi, 80, W - 80, yBanda + 22, ia ? { ...P, ac: '#ffffff', tarjeta: 'rgba(255,255,255,.14)', borde: 'rgba(255,255,255,.3)' } : P, S.fam);
+      }
+      if (K.F.precios === 'escalas' && K.hayEsc(it.escalas)) precioAg(ctx, K, it, 84, yPrecio + 10, P, { w: W - 168, hEsc: 150 });
+      else { precioAg(ctx, K, it, 84, yPrecio, P, { px: 104, w: 560 }); botonPedir(ctx, K, W - 84 - 380, yPrecio + 40, 380, 96, ia ? { ac: '#ffffff', onAc: '#111' } : P, 'Pedilo  →'); }
+      pieAg(ctx, K, S, P, H - PIE);
+    },
+    prompt: (n, x) => `Imagen publicitaria vertical (9:16) de campaña del producto de la foto adjunta${n}: el producto grande y centrado, apoyado sobre una superficie con luz de estudio suave, fondo limpio del color de la marca con un halo de luz detrás${x}. Dejá libres el cuarto de arriba (titular) y el tercio de abajo (beneficios y precio).`
+  },
+  notas: {
+    nombre: 'Notas en columna', ico: '🌸', desc: 'Perfumería de campaña: el producto a un lado y, al otro, las notas (o los beneficios) en columna.', cod: 'notas',
+    dibujar(ctx, K, S) {
+      const { W, H } = S, it = S.its[0], base = S.color || '#7c3aed', uno = S.its.length === 1, ia = uno && S.ia, fi = S.ficha;
+      const ac = K.lum(base) > 0.42 ? base : K.mezcla(base, 0.5);
+      const P = { fg: '#f8f4ee', sub: 'rgba(248,244,238,.7)', precio: '#ffffff', ac, onAc: K.lum(ac) > 0.6 ? '#111' : '#fff', tarjeta: 'rgba(255,255,255,.08)', borde: 'rgba(255,255,255,.22)', linea: rgba(ac, 0.55) };
+      if (ia) escena(ctx, S, 0.9);
+      else {
+        ctx.fillStyle = lineal(ctx, 0, 0, W, H, [[0, K.mezcla(base, -0.78)], [1, '#0a0a0e']]); ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = radial(ctx, 330, 900, 20, 720, [[0, rgba(ac, 0.42)], [0.55, rgba(ac, 0.1)], [1, 'rgba(0,0,0,0)']]); ctx.fillRect(0, 0, W, H);
+        grano(ctx, W, H, 0.08);
+      }
+      if (!uno) { grilla(ctx, K, S, P, 230, H - PIE - 60, { oscuro: true }); pieAg(ctx, K, S, P, H - PIE); return; }
+      let y = 140;
+      if (firma(ctx, K, it.marca || K.F.badge, W / 2, y, ac, 'center', 28)) y += 30;
+      const t = titulo(ctx, K, it.nombre, W / 2, y + 70, { px: 78, min: 42, max: W - 160, n: 2, al: 'center', color: P.fg, fam: TIPOS.serif, peso: 600 });
+      ctx.fillStyle = ac; ctx.fillRect(W / 2 - 40, y + 70 + t.alto - t.px * 0.38, 80, 3);
+      const top = y + 70 + t.alto + 30, fin = H - PIE - 230;
+      if (fi) {
+        if (!ia) productoLuz(ctx, K, S.ims[0], it, 40, top, 520, fin - top, ac);
+        else { ctx.save(); K.rr(ctx, 560, top - 10, W - 600, fin - top, 36); ctx.fillStyle = 'rgba(8,8,12,.55)'; ctx.fill(); ctx.restore(); }
+        columnaFicha(ctx, K, fi, 590, top + 40, W - 590 - 60, fin - top - 60, P, S.fam, { paso: 300 });
+      } else if (!ia) productoLuz(ctx, K, S.ims[0], it, 150, top, W - 300, fin - top, ac);
+      if (it.pct > 0) vidrio(ctx, K, '-' + it.pct + '%', W - 84, 90, { al: 'right', px: 30, bg: 'rgba(0,0,0,.3)', bd: rgba(ac, 0.6), fg: '#fff' });
+      precioAg(ctx, K, it, W / 2, fin + 30, P, { al: 'center', px: 108, w: W - 200, hEsc: 150 });
+      pieAg(ctx, K, S, P, H - PIE);
+    },
+    prompt: (n, x) => `Fotografía de perfumería de lujo vertical (9:16) del producto de la foto adjunta${n}: el producto a la izquierda, sobre una superficie oscura con reflejo, luz cálida lateral y bruma suave; la mitad derecha oscura y despejada para el texto${x}.`
+  },
+  columna: {
+    nombre: 'Columna de color', ico: '🧩', desc: 'Moderno y ordenado: una columna del color de tu marca con el precio y los datos, y el producto grande al lado.', cod: 'columna',
+    dibujar(ctx, K, S) {
+      const { W, H } = S, it = S.its[0], ac = S.color || '#0f766e', onAc = K.lum(ac) > 0.6 ? '#111' : '#fff', uno = S.its.length === 1, ia = uno && S.ia, fi = S.ficha;
+      const C = 400, cfg = onAc === '#fff' ? { fg: '#ffffff', sub: 'rgba(255,255,255,.78)' } : { fg: '#111111', sub: 'rgba(17,17,17,.7)' };
+      const Pc = { fg: cfg.fg, sub: cfg.sub, precio: cfg.fg, ac: cfg.fg, onAc: ac, tarjeta: 'rgba(255,255,255,.14)', borde: 'rgba(255,255,255,.35)', linea: 'rgba(255,255,255,.35)' };
+      const P = { fg: '#121214', sub: 'rgba(18,18,20,.6)', precio: '#121214', ac, onAc, tarjeta: '#f4f4f5', borde: 'rgba(0,0,0,.08)', linea: 'rgba(0,0,0,.12)' };
+      ctx.fillStyle = radial(ctx, W * 0.66, 700, 60, 1100, [[0, '#ffffff'], [1, '#ebeae6']]); ctx.fillRect(0, 0, W, H);
+      if (!uno) {   // combo: banda de color arriba y los productos en grilla
+        ctx.fillStyle = lineal(ctx, 0, 0, W, 0, [[0, ac], [1, K.mezcla(ac, -0.25)]]); ctx.fillRect(0, 0, W, 250);
+        K.txt(ctx, String(K.F.badge || 'Elegí el tuyo').replace(/^[^\wÁÉÍÓÚÑáéíóúñ]+\s*/u, '').toUpperCase(), 84, 150, { px: 64, peso: 800, color: onAc, fam: TIPOS.cond });
+        grilla(ctx, K, S, P, 320, H - PIE - 60); pieAg(ctx, K, S, P, H - PIE); return;
+      }
+      if (ia) { ctx.save(); ctx.beginPath(); ctx.rect(C, 0, W - C, H - PIE); ctx.clip(); cubrir(ctx, S.ia, C, 0, W - C, H - PIE); ctx.restore(); }
+      ctx.fillStyle = lineal(ctx, 0, 0, 0, H - PIE, [[0, ac], [1, K.mezcla(ac, -0.3)]]); ctx.fillRect(0, 0, C, H - PIE); grano(ctx, C, H - PIE, 0.06);
+      let y = 96;
+      vidrio(ctx, K, K.F.badge, 56, y, { px: 28, bg: 'rgba(255,255,255,.18)', bd: 'rgba(255,255,255,.4)', fg: Pc.fg }); y += 140;
+      if (firma(ctx, K, it.marca, 56, y, Pc.sub, 'left', 26)) y += 60;
+      // precio en la columna (o la tabla, abajo a lo ancho)
+      const esc = K.F.precios === 'escalas' && K.hayEsc(it.escalas), pr = K.precioDe(it), an = K.antesDe(it);
+      if (!esc) {
+        if (an) { const w0 = K.txt(ctx, 'Antes ' + an, 56, y, { px: 32, peso: 600, color: Pc.sub, fam: TIPOS.sans }); ctx.fillStyle = Pc.sub; ctx.fillRect(52, y - 11, w0 + 8, 3); y += 40; }
+        if (pr.pre) { K.txt(ctx, pr.pre, 56, y + 6, { px: 30, peso: 700, color: Pc.sub, fam: TIPOS.sans }); y += 30; }
+        K.txt(ctx, pr.p, 56, y + 96, { px: 104, peso: 800, color: Pc.fg, fam: TIPOS.cond, max: C - 90 }); y += 150;
+        if (it.pct > 0) { vidrio(ctx, K, '-' + it.pct + '% OFF', 56, y, { px: 30, bg: '#ffffff', bd: '#ffffff', fg: '#111' }); y += 90; }
+      }
+      if (fi) columnaFicha(ctx, K, fi, 56, y + 30, C - 90, H - PIE - y - 160, Pc, S.fam, { r: 28, px: 30, paso: 250 });
+      if (!ia) productoAg(ctx, K, S.ims[0], it, C + 50, 150, W - C - 100, 1000);
+      const t = titulo(ctx, K, it.nombre, C + 56, 1300, { px: 72, min: 40, max: W - C - 100, n: 2, color: ia ? '#ffffff' : P.fg, fam: S.fam.t, peso: pesoT(S) });
+      if (esc) precioAg(ctx, K, it, C + 56, 1300 + t.alto + 10, P, { w: W - C - 100, hEsc: 140 });
+      else botonPedir(ctx, K, C + 56, Math.min(1300 + t.alto + 20, H - PIE - 130), Math.min(460, W - C - 100), 96, P);
+      pieAg(ctx, K, S, P, H - PIE);
+    },
+    prompt: (n, x) => `Foto de producto vertical (9:16) del producto de la foto adjunta${n}: el producto grande sobre la derecha, fondo de estudio claro y limpio, luz suave con sombra de contacto natural${x}. El tercio izquierdo, liso y despejado.`
+  },
+});
 export const CLAVES_AG = Object.keys(ESTILOS_AG);
-export const CON_FICHA = ['editorial', 'lujo', 'catalogo'];   // v2.46: los estilos que dibujan la ficha
+export const CON_FICHA = ['editorial', 'lujo', 'catalogo', 'campana', 'notas', 'columna'];   // v2.46: los estilos que dibujan la ficha

@@ -91,7 +91,7 @@ export function fichaManual(tipo, vals) {
 }
 
 /* ---------- dibujo ---------- */
-function icono(ctx, tipo, cx, cy, r, color) {
+export function icono(ctx, tipo, cx, cy, r, color) {
   const u = r / 10; ctx.save(); ctx.translate(cx, cy); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = Math.max(2, u * 1.25); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath();
   if (tipo === 'gota') { ctx.moveTo(0, -6 * u); ctx.bezierCurveTo(3.5 * u, -1.5 * u, 5 * u, 1 * u, 5 * u, 2.6 * u); ctx.arc(0, 2.6 * u, 5 * u, 0, Math.PI); ctx.bezierCurveTo(-5 * u, 1 * u, -3.5 * u, -1.5 * u, 0, -6 * u); ctx.stroke(); }
