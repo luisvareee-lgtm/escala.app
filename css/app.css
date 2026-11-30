@@ -2275,3 +2275,12 @@ input.fi.rev-pct{width:96px;flex:none}
 .fl-fi-cs{display:grid;gap:6px;margin:8px 0}
 .fl-fi-c{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px}
 .fl-fi-c small{color:var(--t3);font-weight:700;font-size:12px}
+/* v2.47 · el próximo mensaje de WhatsApp de un pedido y "Mis mensajes" */
+.ped-sig{margin:10px 0;padding:12px;border:1px solid rgba(31,168,85,.45);border-radius:12px;background:rgba(31,168,85,.07)}
+.ped-sig textarea{font-size:14px;line-height:1.45;resize:vertical;min-height:72px}
+.ped-sig .ped-acc{margin-top:8px}
+.ms-lista{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.ms-vars{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ms-vars .pill{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.ms-prev{margin:10px 0}
+.ms-burbuja{white-space:pre-wrap;max-width:420px;padding:10px 12px;border-radius:12px 12px 12px 4px;background:#d9fdd3;color:#111b21;font-size:14px;line-height:1.45;box-shadow:0 1px 1px rgba(0,0,0,.12)}
