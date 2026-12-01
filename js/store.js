@@ -150,19 +150,6 @@ const envios = () => Array.isArray(S.tienda.envios) ? S.tienda.envios : [];
 const envioSel = () => envios().find(e => e.id === S.env) || null;
 // mismo criterio que el servidor (el servidor recalcula y es el que cobra)
 const costoEnvio = (e, total) => !e ? 0 : S.cupon && S.cupon.ok && S.cupon.tipo === 'envio' && !(totales().cuponFalta > 0) ? 0 : e.tipo !== 'retiro' && +S.tienda.envio_gratis_desde > 0 && total >= +S.tienda.envio_gratis_desde ? 0 : +e.costo || 0;
-// v2.53 · "a coordinar": con costo 0, la moto, el correo y "a coordinar" se cotizan aparte (no son gratis)
-const aCoord = x => !!x && (x.tipo === 'acordar' || x.tipo === 'correo' || x.tipo === 'moto');
-// v2.53 · envíos por zona: la moto / cadete "solo AMBA" aparece si el código postal es de CABA o GBA (1000 a 1999, o "C…")
-export function zonaAmba(cp, prov) {
-  const c = String(cp || '').toUpperCase().replace(/\s/g, '');
-  if (/^C\d{4}/.test(c)) return true;
-  const m = c.match(/\d{4}/); if (m) { const n = +m[0]; return n >= 1000 && n <= 1999; }
-  const p = String(prov || '').trim(); if (!p) return null;
-  return /^(caba|capital|ciudad)/i.test(p) ? true : /^buenos aires$/i.test(p) ? null : false;
-}
-const valCo = n => { const e = document.querySelector(`#co-form [name=${n}]`); return e ? e.value : ((S.coMemo || {})[n] || ''); };
-const enZona = x => x.zona !== 'amba' || zonaAmba(valCo('cp'), valCo('provincia')) !== false;
-const enviosCo = () => envios().filter(enZona);
 const ENV_ICO = { retiro: '🏪', envio: '🚚', moto: '🛵', correo: '📮', acordar: '💬' };
 // v2.39 · compra mínima por monto y/o unidades (mismo criterio que el servidor, minimo_falta). En híbrido, solo para la
 // lista mayorista (como siempre); en minorista y mayorista, para todo pedido. Con los dos cargados alcanza con uno, salvo "los dos".
@@ -1055,13 +1042,13 @@ function dirModo() {
 function direccionUi() {
   const m = dirModo(); if (!m) return '';
   const ob = m === 'oblig', e = envioSel(), correo = !!(e && e.tipo === 'correo' && ob), op = ' <small class="muted">(opcional)</small>';
-  const nec = k => pide(k) === 'obligatorio' || (correo && (k === 'provincia' || k === 'cp')) || (k === 'cp' && !!(e && e.zona === 'amba' && ob));   // la moto por zona necesita el CP   // el correo necesita provincia y CP
+  const nec = k => pide(k) === 'obligatorio' || (correo && (k === 'provincia' || k === 'cp'));   // el correo necesita provincia y CP
   return `<fieldset class="co-dir" id="co-dirb"><legend>📍 Dirección de entrega${ob ? '' : op}</legend>
     <div class="fg"><label class="flabel" for="co-calle">Calle y altura</label><input class="fi" id="co-calle" name="calle" maxlength="120" autocomplete="address-line1" placeholder="Ej: Av. Mitre 1234" ${ob ? 'required minlength="5"' : ''}></div>
     <div class="row2"><div class="fg"><label class="flabel" for="co-piso">Piso / depto${op}</label><input class="fi" id="co-piso" name="piso" maxlength="40" autocomplete="address-line2" placeholder="Ej: 3° B"></div>
       <div class="fg"><label class="flabel" for="co-loc">Localidad${ob ? '' : op}</label><input class="fi" id="co-loc" name="localidad" maxlength="80" autocomplete="address-level2" placeholder="Barrio / ciudad" ${ob ? 'required' : ''}></div></div>
-    <div class="row2"><div class="fg"><label class="flabel" for="co-prov">Provincia${nec('provincia') ? '' : op}</label><select class="fi" id="co-prov" name="provincia" data-change="st-zona" autocomplete="address-level1" ${nec('provincia') ? 'required' : ''}><option value="">Elegí…</option>${PROVINCIAS.map(p => `<option>${p}</option>`).join('')}</select></div>
-      <div class="fg"><label class="flabel" for="co-cp">Cód. postal${nec('cp') ? '' : op}</label><input class="fi" id="co-cp" name="cp" data-input="st-zona" maxlength="8" placeholder="Ej: 1846" autocomplete="postal-code" ${nec('cp') ? 'required' : ''}></div></div>
+    <div class="row2"><div class="fg"><label class="flabel" for="co-prov">Provincia${nec('provincia') ? '' : op}</label><select class="fi" id="co-prov" name="provincia" autocomplete="address-level1" ${nec('provincia') ? 'required' : ''}><option value="">Elegí…</option>${PROVINCIAS.map(p => `<option>${p}</option>`).join('')}</select></div>
+      <div class="fg"><label class="flabel" for="co-cp">Cód. postal${nec('cp') ? '' : op}</label><input class="fi" id="co-cp" name="cp" maxlength="8" placeholder="Ej: 1846" autocomplete="postal-code" ${nec('cp') ? 'required' : ''}></div></div>
     <div class="fg"><label class="flabel" for="co-ref">Referencias${op}</label><input class="fi" id="co-ref" name="referencias" maxlength="160" placeholder="Entre calles, timbre, horario para recibir"></div></fieldset>`;
 }
 function camposExtra() {
@@ -1072,8 +1059,8 @@ function camposExtra() {
   if (pide('localidad') !== 'no') h += `<div class="fg"><label class="flabel" for="co-loc">${lab('localidad', 'Localidad')}</label><input class="fi" id="co-loc" name="localidad" maxlength="80" placeholder="Barrio / ciudad" ${req('localidad')}></div>`;
   if (pide('provincia') !== 'no' || pide('cp') !== 'no') {
     h += '<div class="row2">';
-    if (pide('provincia') !== 'no') h += `<div class="fg"><label class="flabel" for="co-prov">${lab('provincia', 'Provincia')}</label><select class="fi" id="co-prov" name="provincia" data-change="st-zona" ${req('provincia')}><option value="">Elegí…</option>${PROVINCIAS.map(p => `<option>${p}</option>`).join('')}</select></div>`;
-    if (pide('cp') !== 'no') h += `<div class="fg"><label class="flabel" for="co-cp">${lab('cp', 'Código postal')}</label><input class="fi" id="co-cp" name="cp" data-input="st-zona" maxlength="8" placeholder="Ej: 1846" autocomplete="postal-code" ${req('cp')}></div>`;
+    if (pide('provincia') !== 'no') h += `<div class="fg"><label class="flabel" for="co-prov">${lab('provincia', 'Provincia')}</label><select class="fi" id="co-prov" name="provincia" ${req('provincia')}><option value="">Elegí…</option>${PROVINCIAS.map(p => `<option>${p}</option>`).join('')}</select></div>`;
+    if (pide('cp') !== 'no') h += `<div class="fg"><label class="flabel" for="co-cp">${lab('cp', 'Código postal')}</label><input class="fi" id="co-cp" name="cp" maxlength="8" placeholder="Ej: 1846" autocomplete="postal-code" ${req('cp')}></div>`;
     h += '</div>';
   }
   return h;
@@ -1086,19 +1073,17 @@ function encargoUi() {
 }
 const notaUi = () => pide('nota') !== 'no' ? `<div class="fg"><label class="flabel" for="co-nota">Aclaraciones para el vendedor${pide('nota') === 'opcional' ? ' <small class="muted">(opcional)</small>' : ''}</label><textarea class="fi" id="co-nota" name="nota" rows="2" maxlength="300" placeholder="Ej: horario de entrega, factura A, etc." ${pide('nota') === 'obligatorio' ? 'required' : ''}></textarea></div>` : '';
 function envioUi() {
-  const L = enviosCo(); if (!envios().length) return '';
-  if (S.env && !L.some(x => x.id === S.env)) S.env = null;   // v2.53: la moto no llega a ese código postal
+  const L = envios(); if (!L.length) return '';
   if (!envioSel()) S.env = L.length === 1 ? L[0].id : null;
-  S.zonaK = L.map(x => x.id).join();
   const T = totales(), e = envioSel();
-  return `<div class="fg"><span class="flabel" id="env-lbl">¿Cómo lo recibís?</span><div role="radiogroup" aria-labelledby="env-lbl">${L.map(x => { const c = costoEnvio(x, T.final); return `<button type="button" role="radio" aria-checked="${S.env === x.id}" class="opt ${S.env === x.id ? 'on' : ''}" data-act="st-env" data-e="${esc(x.id)}"><span class="opt-ico">${ENV_ICO[x.tipo] || '🚚'}</span><span class="opt-tx"><div class="opt-nm">${esc(x.nombre)}</div><div class="opt-ds">${aCoord(x) && !c && !(+S.tienda.envio_gratis_desde > 0 && totales().final >= +S.tienda.envio_gratis_desde) ? 'Costo a coordinar' : c ? fmt(c) : x.tipo === 'retiro' ? 'Sin cargo' : 'Gratis'}${x.detalle ? ' · ' + esc(x.detalle) : ''}${x.zona === 'amba' ? ' · Solo CABA y GBA' : ''}</div></span><span class="radio"></span></button>`; }).join('')}</div></div>
+  return `<div class="fg"><span class="flabel" id="env-lbl">¿Cómo lo recibís?</span><div role="radiogroup" aria-labelledby="env-lbl">${L.map(x => { const c = costoEnvio(x, T.final); return `<button type="button" role="radio" aria-checked="${S.env === x.id}" class="opt ${S.env === x.id ? 'on' : ''}" data-act="st-env" data-e="${esc(x.id)}"><span class="opt-ico">${ENV_ICO[x.tipo] || '🚚'}</span><span class="opt-tx"><div class="opt-nm">${esc(x.nombre)}</div><div class="opt-ds">${(x.tipo === 'acordar' || x.tipo === 'correo') && !c && !(+S.tienda.envio_gratis_desde > 0 && totales().final >= +S.tienda.envio_gratis_desde) ? 'Costo a coordinar' : c ? fmt(c) : x.tipo === 'retiro' ? 'Sin cargo' : 'Gratis'}${x.detalle ? ' · ' + esc(x.detalle) : ''}</div></span><span class="radio"></span></button>`; }).join('')}</div></div>
 `;
 }
 const descRows = T => `${T.dm > 0 ? `<div class="srow"><span>🎁 Descuento por monto</span><span class="v save">-${fmt(T.dm)}</span></div>` : ''}${T.dc > 0 ? `<div class="srow"><span>🎟️ Cupón ${esc(T.cupon.codigo)}</span><span class="v save">-${fmt(T.dc)}</span></div>` : ''}`;
 function resumenCo() {
   const T = totales(), e = envioSel(), c = costoEnvio(e, T.final);
   if (!envios().length) return `<div class="card">${T.dm || T.dc ? `<div class="srow"><span>Productos</span><span class="v">${fmt(T.total)}</span></div>${descRows(T)}` : ''}<div class="srow tot"><span>Total</span><span class="v">${fmt(T.final)}</span></div>${enPesos(T.final)}</div>`;
-  return `<div class="card"><div class="srow"><span>Productos</span><span class="v">${fmt(T.total)}</span></div>${descRows(T)}<div class="srow"><span>Envío</span><span class="v">${e ? (c ? fmt(c) : e.tipo === 'retiro' ? 'Sin cargo' : aCoord(e) && !+e.costo ? 'A coordinar' : 'Gratis') : '—'}</span></div><div class="srow tot"><span>Total</span><span class="v">${fmt(T.final + c)}</span></div>${enPesos(T.final + c)}</div>`;
+  return `<div class="card"><div class="srow"><span>Productos</span><span class="v">${fmt(T.total)}</span></div>${descRows(T)}<div class="srow"><span>Envío</span><span class="v">${e ? (c ? fmt(c) : e.tipo === 'retiro' ? 'Sin cargo' : (e.tipo === 'acordar' || e.tipo === 'correo') && !+e.costo ? 'A coordinar' : 'Gratis') : '—'}</span></div><div class="srow tot"><span>Total</span><span class="v">${fmt(T.final + c)}</span></div>${enPesos(T.final + c)}</div>`;
 }
 const cp0 = i => { const p = prod(i.producto_id); return !!(p && Array.isArray(i.talles) && i.talles.length); };
 const ctTxt = i => { const L = []; (i.talles || []).forEach(x => { const q = prod(x.id), n = q ? q.nombre : 'Producto', o = L.find(y => y.n === n); const v = x.v + (+x.n > 1 ? ' x' + x.n : ''); o ? o.v.push(v) : L.push({ n, v: [v] }); }); return L.map(o => o.n + ' ' + o.v.join(', ')).join(' · '); };
@@ -1115,7 +1100,7 @@ function ticket(r, cliente) {
   if (r.cupon) t += +r.descuento_cupon > 0 ? `🎟️ Cupón ${r.cupon}: -${fmt(r.descuento_cupon)}\n` : r.cupon_envio ? `🎟️ Cupón ${r.cupon}: envío gratis\n` : '';
   if (r.envio) {
     const e = envioSel(), gratis = +S.tienda.envio_gratis_desde > 0 && +r.subtotal >= +S.tienda.envio_gratis_desde;
-    const env = +r.envio_costo ? fmt(r.envio_costo) : e && e.tipo === 'retiro' ? 'sin cargo' : aCoord(e) && !gratis ? 'a coordinar' : 'gratis';
+    const env = +r.envio_costo ? fmt(r.envio_costo) : e && e.tipo === 'retiro' ? 'sin cargo' : e && (e.tipo === 'acordar' || e.tipo === 'correo') && !gratis ? 'a coordinar' : 'gratis';
     t += `\nEntrega: ${r.envio}${cliente.direccion ? ' · ' + cliente.direccion : ''}\nProductos: ${fmt(r.subtotal)} · Envío: ${env}\n`;
   }
   if (r.moneda === 'USD') {
@@ -1131,7 +1116,7 @@ function ticket(r, cliente) {
   if (cliente.nota) t += `Aclaraciones: ${cliente.nota}\n`;
   { const enc = lineas().filter(l => l.p.a_pedido); if (enc.length) t += `Por encargo: llega en hasta ${Math.max(...enc.map(l => +l.p.demora_dias || 0))} días\n`; }
   if (r.proxima_tanda) t += `Entra en la próxima tanda de pedidos\n`;
-  { const e = envioSel(); if (r.envio && !+r.envio_costo && aCoord(e) && !(+S.tienda.envio_gratis_desde > 0 && +r.subtotal >= +S.tienda.envio_gratis_desde)) return t + `*TOTAL: ${totalTk(r)}* (sin el envío)`; }
+  { const e = envioSel(); if (r.envio && !+r.envio_costo && e && (e.tipo === 'acordar' || e.tipo === 'correo') && !(+S.tienda.envio_gratis_desde > 0 && +r.subtotal >= +S.tienda.envio_gratis_desde)) return t + `*TOTAL: ${totalTk(r)}* (sin el envío)`; }
   return t + `*TOTAL: ${totalTk(r)}*`;
 }
 function pantallaOk() {
@@ -1298,12 +1283,6 @@ on('st-pay', d => { S.pay = d.p; repintarCo(); });
 on('st-payusd', d => { S.payUsd = d.p; repintarCo(); });
 on('st-mon', d => { S.usd = d.m === 'usd'; store.set('usd:' + S.slug, S.usd); pintar(); toast(S.usd ? '💵 Precios en dólares' : 'Precios en pesos'); });
 on('st-env', d => { S.env = d.e; repintarCo(); });
-// v2.53 · al escribir el código postal (o elegir la provincia), aparece o se va la moto "solo AMBA"
-on('st-zona', (d, el) => {
-  if (!envios().some(x => x.zona === 'amba') || enviosCo().map(x => x.id).join() === S.zonaK) return;
-  const id = el.id, pos = el.selectionStart; repintarCo();
-  const n = document.getElementById(id); if (n) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch (e) { } }
-});
 
 on('may-abrir', async () => { if (S.demo) { try { const lista = await api.listaMayoristaDemo(S.slug); S.may = new Map(lista.map(r => [r.producto_id, r])); pintar(); toast('💼 Lista mayorista activada'); } catch (e) { toast(e.message); } return; }
   if (S.tienda.requiere_codigo) { S.pedirCodigo = true; pintar(); const i = document.querySelector('#gremio-box input'); if (i) i.focus(); } else await activarMay(null); });
@@ -1329,7 +1308,6 @@ on('st-pedir', async (d, f) => {
   ['dni', 'provincia', 'cp', 'nota', 'calle', 'piso', 'referencias'].forEach(k => { if (val(k)) cliente[k] = val(k); });   // v2.39: dirección por partes
   if (envios().length) {
     if (!envioSel()) { $('#co-err').innerHTML = '<div class="err-box">Elegí cómo querés recibir el pedido.</div>'; window.scrollTo(0, 0); return; }
-    if (!enZona(envioSel())) { S.env = null; repintarCo(); $('#co-err').innerHTML = '<div class="err-box">La moto / cadete llega solo a CABA y GBA. Elegí otra forma de envío.</div>'; window.scrollTo(0, 0); return; }
     cliente.envio = S.env;
   }
   const items = S.cart.map(l => l.ct ? { producto_id: l.id, variante: '', cantidad: l.qty, talles: l.ct } : { producto_id: l.id, variante: l.vr, cantidad: l.qty });
