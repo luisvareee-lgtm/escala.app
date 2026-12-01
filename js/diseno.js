@@ -50,10 +50,10 @@ const tiendaVista = () => Object.assign({}, P.t, { envios: lista() }, hayPagos()
 // ---- v2.34 · vender en dólares o USDT (plan Pro): borrador, vista previa y guardado junto con envíos y pagos ----
 const RED_USDT = [['TRC20', 'TRC20 · Tron'], ['BEP20', 'BEP20 · BNB Chain'], ['ERC20', 'ERC20 · Ethereum'], ['Polygon', 'Polygon'], ['Solana', 'Solana'], ['TON', 'TON']];
 const WALLET_RX = /^[A-Za-z0-9_-]{20,120}$/;
-const usdB = () => (E.usd = E.usd || { modo: P.t.tienda_usd || 'no', desde: P.t.usd_desde ?? null, cot: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, cuenta: P.t.usd_cuenta || '', red: P.t.usdt_red || 'TRC20', wallet: P.t.usdt_wallet || '', ef: !!P.t.usd_efectivo, ars: !!P.t.usd_pesos });
+const usdB = () => (E.usd = E.usd || { modo: P.t.tienda_usd || 'no', desde: P.t.usd_desde ?? null, cot: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, cuenta: P.t.usd_cuenta || '', red: P.t.usdt_red || 'TRC20', wallet: P.t.usdt_wallet || '', ef: !!P.t.usd_efectivo, ars: !!P.t.usd_pesos, ctaOn: !!String(P.t.usd_cuenta || '').trim(), usdtOn: !!P.t.usdt_wallet });
 function usdCampos() {
-  const u = usdB(), w = String(u.wallet || '').trim();
-  const o = { tienda_usd: u.modo, usd_cotizacion: u.cot > 0 ? Math.round(u.cot * 100) / 100 : null, usd_cuenta: String(u.cuenta || '').trim() || null, usdt_red: w ? u.red : null, usdt_wallet: w || null, usd_efectivo: !!u.ef };
+  const u = usdB(), w = u.usdtOn ? String(u.wallet || '').trim() : '';
+  const o = { tienda_usd: u.modo, usd_cotizacion: u.cot > 0 ? Math.round(u.cot * 100) / 100 : null, usd_cuenta: u.ctaOn ? String(u.cuenta || '').trim() || null : null, usdt_red: w ? u.red : null, usdt_wallet: w || null, usd_efectivo: !!u.ef };
   if ('usd_pesos' in P.t) o.usd_pesos = !!u.ars;   // v2.52
   if ('usd_desde' in P.t) { const q = cantidades(P.t); o.usd_desde = u.modo === 'niveles' ? (q.includes(+u.desde) ? +u.desde : q[2]) : (P.t.usd_desde ?? null); }   // v2.43
   return o;
@@ -68,25 +68,33 @@ function usdHtml() {
   const medios = (c.usd_cuenta ? 1 : 0) + (c.usdt_wallet ? 1 : 0) + (c.usd_efectivo ? 1 : 0) + (c.usd_pesos ? 1 : 0);
   const ej = 24900, conNiv = 'usd_desde' in P.t && P.t.modalidad !== 'minorista' && can('escalas'), MODOS = [['no', 'Solo pesos'], ['boton', 'Pesos y dólares'], ['solo', 'Solo dólares'], ...(conNiv || u.modo === 'niveles' ? [['niveles', 'Dólares por mayor']] : [])];
   const q = cantidades(P.t), desde = q.includes(+u.desde) ? +u.desde : q[2];
-  return tit + `<p class="hint" style="margin-bottom:8px">En el panel todo sigue en pesos. La tienda muestra cada precio dividido por la cotización del dólar. Mercado Pago cobra solo en pesos, así que en dólares se paga por transferencia a una cuenta en dólares, en USDT o en efectivo.</p>
+  return tit + `<p class="hint" style="margin-bottom:8px">En el panel todo sigue en pesos: la tienda muestra cada precio dividido por tu cotización.</p>
   <div class="seg" role="group" aria-label="Moneda de la tienda">${MODOS.map(([k, n]) => `<button type="button" class="${u.modo === k ? 'on' : ''}" data-act="us-modo" data-k="${k}" aria-pressed="${u.modo === k}">${n}</button>`).join('')}</div>
   <p class="hint" style="margin:6px 0 10px">${u.modo === 'boton' ? 'Tu cliente ve los precios en pesos y con un botón ($ / US$) los pasa a dólares.' : u.modo === 'solo' ? 'Tu cliente ve y paga todo en dólares.' : u.modo === 'niveles' ? 'Hasta la cantidad que elijas, en pesos. Si el pedido llega a esa cantidad, todo el pedido va en dólares.' : 'La tienda vende en pesos, como siempre.'}</p>
   ${u.modo === 'niveles' ? `<div class="fg"><label class="flabel" for="us-desde">En dólares desde</label><select class="fi" id="us-desde" data-change="us-set" data-k="desde">${q.map(n => `<option value="${n}" ${desde === n ? 'selected' : ''}>x${n}${n === q[2] ? ' o más' : ''}</option>`).join('')}</select>${escalasPropias(P.t).length ? '<p class="hint">Tus otras escalas eligen el suyo en Ajustes.</p>' : ''}</div>` : ''}
-  ${u.modo === 'no' ? '' : `<p class="hint us-cot-h">Se usa la cotización del dólar de Ajustes (${fmt(P.t.cotizacion_usd)})${u.cot > 0 ? `, salvo la tuya de abajo (${fmt(u.cot)})` : ''}. ${cot > 0 ? `Ejemplo: un producto de ${fmt(ej)} se ve a <b>US$ ${(ej / cot).toFixed(2).replace('.', ',')}</b>.` : ''}</p>
-  <details class="aj-avz us-cot-av"${u.cot > 0 ? ' open' : ''}><summary>Otra cotización para el público (opcional)</summary><div class="fg"><label class="flabel" for="us-cot">Cuántos pesos vale US$ 1 para tus clientes</label><input class="fi" id="us-cot" type="number" min="1" step="0.01" inputmode="decimal" value="${u.cot > 0 ? u.cot : ''}" placeholder="${Number(P.t.cotizacion_usd) || ''}" data-input="us-set" data-k="cot">
-    <p class="hint">Solo si a tus clientes les cobrás a otro valor (MEP, blue o cripto). Vacía, se usa la de Ajustes. Cada pedido guarda la que tenía.</p></div></details>
-  <div class="fg"><label class="flabel" for="us-cta">🏦 Cuenta en dólares (para transferencias)</label><textarea class="fi" id="us-cta" rows="2" maxlength="300" data-input="us-set" data-k="cuenta" placeholder="Banco, caja de ahorro en dólares, CBU o alias y titular">${esc(u.cuenta || '')}</textarea><p class="hint">Vacío = no aceptás transferencias en dólares. Se le muestra al cliente solo después de confirmar el pedido.</p></div>
-  <div class="row2"><div class="fg"><label class="flabel" for="us-red">🪙 USDT · red</label><select class="fi" id="us-red" data-change="us-set" data-k="red">${RED_USDT.map(([k, n]) => `<option value="${k}" ${u.red === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+  ${u.modo === 'no' ? '' : `
+  <div class="fg us-cot-f"><label class="flabel" for="us-cot">💱 Tu cotización del dólar (cuántos pesos vale US$ 1)</label><input class="fi" id="us-cot" type="number" min="1" step="0.01" inputmode="decimal" value="${u.cot > 0 ? u.cot : ''}" placeholder="${Number(P.t.cotizacion_usd) || ''}" data-input="us-set" data-k="cot">
+    <p class="hint">Vacía, se usa la de Ajustes (${fmt(P.t.cotizacion_usd)}). Si cobrás al dólar del día, actualizala cada mañana.${cot > 0 ? ` Ejemplo: un producto de ${fmt(ej)} se ve a <b>US$ ${(ej / cot).toFixed(2).replace('.', ',')}</b>.` : ''}</p></div>
+  <h3 style="margin-top:10px" id="us-cobros">💳 Cómo te pagan</h3>
+  <p class="hint" style="margin-bottom:6px">Tildá las que aceptás. Tu cliente elige una al confirmar el pedido y recibe los datos en el ticket.</p>
+  <div class="us-ops">
+  ${usOp('ef', '💵', 'Dólares en efectivo', 'Lo coordinan por WhatsApp.', u.ef, '')}
+  ${usOp('cta', '🏦', 'Transferencia en dólares', 'A tu cuenta en dólares.', u.ctaOn, `<label class="flabel" for="us-cta">Datos de tu cuenta en dólares</label><textarea class="fi" id="us-cta" rows="2" maxlength="300" data-input="us-set" data-k="cuenta" placeholder="Banco, caja de ahorro en dólares, CBU o alias y titular">${esc(u.cuenta || '')}</textarea><p class="hint">Se le muestra al cliente después de confirmar el pedido.</p>`)}
+  ${usOp('usdt', '🪙', 'USDT', 'A tu billetera cripto.', u.usdtOn, `<div class="row2"><div class="fg"><label class="flabel" for="us-red">Red</label><select class="fi" id="us-red" data-change="us-set" data-k="red">${RED_USDT.map(([k, n]) => `<option value="${k}" ${u.red === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fg"><label class="flabel" for="us-w">Tu billetera (dirección)</label><input class="fi" id="us-w" maxlength="120" autocomplete="off" spellcheck="false" value="${esc(u.wallet || '')}" data-input="us-set" data-k="wallet" placeholder="Ej: TX9a…"></div></div>
-  <p class="hint">Vacía = no aceptás USDT. Revisá bien la dirección y la red: un envío a otra red o a una dirección equivocada no se puede recuperar.</p>
-  <label class="chk" style="margin-top:6px"><input type="checkbox" data-change="us-ef" ${u.ef ? 'checked' : ''}><span><b>💵 Dólares en efectivo</b><br><small class="muted">Lo coordinan por WhatsApp.</small></span></label>
-  ${'usd_pesos' in P.t ? `<label class="chk" style="margin-top:6px"><input type="checkbox" data-change="us-ars" ${u.ars ? 'checked' : ''}><span><b>🏦 Transferencia en pesos a tu cotización</b><br><small class="muted">El cliente ve el total en dólares y en pesos, y transfiere los pesos a tu alias${String(aliasV()).trim() ? ` (${esc(aliasV())})` : ''}. Actualizá la cotización cada día.</small></span></label>${u.ars && !String(aliasV()).trim() ? '<p class="hint">Cargá tu alias / CBU arriba, en Medios de pago: si no, el ticket dice “pasámelo por acá”.</p>' : ''}` : ''}
-  ${medios ? '' : '<div class="err-box" style="margin-top:8px">Cargá al menos una forma de cobrar en dólares. Mientras tanto, la tienda sigue en pesos.</div>'}`}`;
+    <p class="hint">Revisá bien la dirección y la red: un envío a otra red o a otra dirección no se puede recuperar.</p>`)}
+  ${'usd_pesos' in P.t ? usOp('ars', '🏦', 'Transferencia en pesos a la cotización del día', `El cliente ve el total en dólares y cuánto es en pesos${cot > 0 ? ` (US$ 1 = ${fmt(cot)})` : ''}.`, u.ars, soloUsd() ? `<div class="row2"><div class="fg"><label class="flabel" for="us-alias">Alias / CBU</label><input class="fi" id="us-alias" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(aliasV())}" data-input="en-alias" placeholder="Ej: filstore.mp"></div>${'titular_cobro' in P.t ? `<div class="fg"><label class="flabel" for="us-tit">A nombre de</label><input class="fi" id="us-tit" maxlength="80" autocomplete="off" value="${esc(titularV())}" data-input="en-titular" placeholder="Ej: Fil Store"></div>` : ''}</div><p class="hint">Vacío: el ticket dice “pasámelo por acá” y se lo mandás vos.</p>` : `<p class="hint">Usa tu alias / CBU de arriba${String(aliasV()).trim() ? ` (${esc(aliasV())})` : ': cargalo para que salga en el ticket'}.</p>`) : ''}
+  </div>
+  ${medios ? '' : '<div class="err-box" style="margin-top:8px">Tildá al menos una forma de cobro en dólares (con sus datos). Mientras tanto, la tienda sigue en pesos.</div>'}`}`;
 }
+// v2.52 · una forma de cobro en dólares: la tilde y, si está tildada, sus datos
+const usOp = (k, ico, tit, sub, on, campos) => `<div class="us-op${on ? ' on' : ''}"><label class="chk"><input type="checkbox" data-change="us-op" data-k="${k}" ${on ? 'checked' : ''}><span><b>${ico} ${tit}</b><br><small class="muted">${sub}</small></span></label>${on && campos ? `<div class="us-op-f">${campos}</div>` : ''}</div>`;
+// en "Solo dólares" los medios en pesos no van: se muestra solo "Cómo te pagan" (en dólares) y el alias va adentro de la transferencia en pesos
+const soloUsd = () => 'tienda_usd' in P.t && can('usd') && usdB().modo === 'solo';
 on('us-modo', d => { usdB().modo = ['no', 'boton', 'solo', 'niveles'].includes(d.k) ? d.k : 'no'; P.repintar(); previaSync(); });
 on('us-set', (d, el) => { const u = usdB(); if (d.k === 'cot') u.cot = Number(String(el.value).replace(',', '.')) || null; else if (d.k === 'desde') u.desde = Number(el.value) || null; else u[d.k] = el.value; if (d.k === 'red') P.repintar(); previaSync(); });
-on('us-ef', (d, el) => { usdB().ef = el.checked; P.repintar(); previaSync(); });
-on('us-ars', (d, el) => { usdB().ars = el.checked; P.repintar(); previaSync(); });
+on('us-op', (d, el) => { const u = usdB(), k = { ef: 'ef', ars: 'ars', cta: 'ctaOn', usdt: 'usdtOn' }[d.k]; if (k) u[k] = el.checked; P.repintar(); previaSync();
+  if (el.checked && (d.k === 'cta' || d.k === 'usdt' || d.k === 'ars')) setTimeout(() => { const i = document.getElementById({ cta: 'us-cta', usdt: 'us-w', ars: 'us-alias' }[d.k]); if (i && !i.value) i.focus(); }, 60); });
 
 // v2.26: la pestaña Tienda muestra una sección a la vez (tienda_tab.js); la vista previa es la tienda real (vista_previa.js)
 export const vistaEnviosSec = () => vistaEnvios();
@@ -115,16 +123,17 @@ function vistaEnvios() {
   <p class="hint" style="margin-bottom:8px">Tu cliente elige uno al confirmar el pedido. El costo lo suma el sistema (no lo puede cambiar el comprador). Si no cargás ninguno, se coordina por WhatsApp.</p>
   ${L.map((x, i) => `<div class="env-row${x.activo === false ? ' off' : ''}">
     <div class="row2"><div class="fg"><label class="flabel" for="en-n${i}">Nombre</label><input class="fi" id="en-n${i}" maxlength="60" value="${esc(x.nombre)}" data-input="en-set" data-i="${i}" data-k="nombre" placeholder="Ej: Vía Cargo a sucursal"></div>
-    <div class="fg"><label class="flabel" for="en-t${i}">Tipo</label><select class="fi" id="en-t${i}" data-change="en-set" data-i="${i}" data-k="tipo">${TIPOS.map(([k, n]) => `<option value="${k}" ${x.tipo === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
-    <div class="row2"><div class="fg"><label class="flabel" for="en-c${i}">Costo $ ${x.tipo === 'acordar' || x.tipo === 'correo' ? '(0 = se cotiza aparte)' : ''}</label><input class="fi" id="en-c${i}" type="number" min="0" step="1" value="${Number(x.costo) || 0}" data-input="en-set" data-i="${i}" data-k="costo" ${x.tipo === 'retiro' ? 'disabled' : ''}></div>
+    <div class="fg"><label class="flabel" for="en-t${i}">Tipo</label><select class="fi" id="en-t${i}" data-change="en-set" data-i="${i}" data-k="tipo">${TIPOS.filter(([k]) => k !== 'envio' || x.tipo === 'envio').map(([k, n]) => `<option value="${k}" ${x.tipo === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+    <div class="row2"><div class="fg"><label class="flabel" for="en-c${i}">Costo $ ${x.tipo === 'acordar' || x.tipo === 'correo' || x.tipo === 'moto' ? '(0 = se cotiza aparte)' : ''}</label><input class="fi" id="en-c${i}" type="number" min="0" step="1" value="${Number(x.costo) || 0}" data-input="en-set" data-i="${i}" data-k="costo" ${x.tipo === 'retiro' ? 'disabled' : ''}></div>
     <div class="fg"><label class="flabel" for="en-d${i}">Detalle (zona, demora)</label><input class="fi" id="en-d${i}" maxlength="120" value="${esc(x.detalle || '')}" data-input="en-set" data-i="${i}" data-k="detalle" placeholder="Ej: a todo el país · 3 a 6 días"></div></div>
+    ${x.tipo === 'moto' ? `<div class="fg en-zona"><label class="flabel" for="en-z${i}">Llega a</label><select class="fi" id="en-z${i}" data-change="en-set" data-i="${i}" data-k="zona"><option value="amba" ${x.zona === 'amba' ? 'selected' : ''}>Solo CABA y GBA (según el código postal)</option><option value="" ${x.zona === 'amba' ? '' : 'selected'}>Cualquier zona</option></select><p class="hint">Con “Solo CABA y GBA”, la opción le aparece al cliente solo si su código postal es de CABA o del Gran Buenos Aires (1000 a 1999).</p></div>` : ''}
     <div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><label class="flabel" style="margin:0"><input type="checkbox" data-change="en-act" data-i="${i}" ${x.activo === false ? '' : 'checked'}> Disponible</label><button class="btn btn-s btn-sm" data-act="en-del" data-i="${i}" aria-label="Quitar ${esc(x.nombre)}">Quitar</button></div></div>`).join('') || '<p class="muted" style="margin-bottom:8px">Sin métodos de envío cargados.</p>'}
-  ${L.length < 12 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px"><button class="btn btn-s btn-sm" data-act="en-add" data-t="retiro">+ Retiro</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="moto">+ Moto</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="correo">+ Correo / transporte</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="acordar">+ A coordinar</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="envio">+ Otro</button></div>` : ''}
-  ${hayPagos() ? `<h3 style="margin-top:6px">💳 Medios de pago</h3>
+  ${L.length < 12 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px"><button class="btn btn-s btn-sm" data-act="en-add" data-t="retiro">+ Retiro</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="moto">+ Moto</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="correo">+ Correo / transporte</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="acordar">+ A coordinar</button></div>` : ''}
+  ${soloUsd() ? usdHtml() : `${hayPagos() ? `<h3 style="margin-top:6px">💳 Medios de pago</h3>
   <p class="hint" style="margin-bottom:2px">Tildá los que aceptás. Tu cliente elige uno al confirmar; tiene que quedar al menos uno.</p>
   <div class="pg-list">${PAGOS.map(([k, i, n, d]) => `<label class="chk"><input type="checkbox" data-change="en-pago" data-k="${k}" ${pagos().includes(k) ? 'checked' : ''}><span><b>${i} ${n}</b><br><small class="muted">${d}</small></span></label>`).join('')}</div>` : ''}
   ${aliasHtml()}
-  ${usdHtml()}
+  ${usdHtml()}`}
   <h3 style="margin-top:6px">🧾 Datos que le pedís al cliente</h3>
   <p class="hint" style="margin-bottom:6px">Nombre y WhatsApp se piden siempre. La dirección (calle y altura, piso/depto, localidad, provincia, código postal y referencias) aparece sola cuando elige un envío.</p>
   ${'pedir_direccion_siempre' in t ? `<label class="chk en-pds"><input type="checkbox" data-change="en-pds" ${pdsV() ? 'checked' : ''}><span><b>📍 Pedir siempre la dirección</b><br><small class="muted">Aunque elija retiro en el local (por ejemplo, para facturar o para tener la dirección de tus clientes).</small></span></label>` : ''}
@@ -308,10 +317,11 @@ export const enviosSucio = () => usdSucio() || E.alias != null && (String(E.alia
 export const borradorDiseno = () => Object.assign({ diseno: limpio() }, colorTema());
 
 // ---- envíos ----
-on('en-add', d => { const L = lista(); if (L.length >= 12) return; const n = { retiro: 'Retiro en el local', moto: 'Moto / cadete', correo: 'Correo a todo el país', acordar: 'Coordinar entrega', envio: 'Envío a domicilio' }[d.t]; L.push({ id: idNuevo(n), nombre: n, tipo: d.t, costo: 0, detalle: '' }); E.msg = ''; P.repintar(); });
+on('en-add', d => { const L = lista(); if (L.length >= 12) return; const n = { retiro: 'Retiro en el local', moto: 'Moto / cadete', correo: 'Correo a todo el país', acordar: 'Coordinar entrega', envio: 'Envío a domicilio' }[d.t]; L.push({ id: idNuevo(n), nombre: n, tipo: d.t, costo: 0, detalle: '', ...(d.t === 'moto' ? { zona: 'amba' } : {}) }); E.msg = ''; P.repintar(); });
 on('en-del', d => { lista().splice(+d.i, 1); P.repintar(); });
 on('en-act', (d, el) => { const x = lista()[+d.i]; if (x) { if (el.checked) delete x.activo; else x.activo = false; } P.repintar(); });
-on('en-set', (d, el) => { const x = lista()[+d.i]; if (!x) return; if (d.k === 'costo') x.costo = Math.max(0, Math.round(Number(el.value) || 0)); else x[d.k] = el.value; if (d.k === 'tipo') { if (x.tipo === 'retiro') x.costo = 0; P.repintar(); } });
+on('en-set', (d, el) => { const x = lista()[+d.i]; if (!x) return; if (d.k === 'costo') x.costo = Math.max(0, Math.round(Number(el.value) || 0)); else if (d.k === 'zona') { if (el.value === 'amba') x.zona = 'amba'; else delete x.zona; previaSync(); } else x[d.k] = el.value;
+  if (d.k === 'tipo') { if (x.tipo === 'retiro') x.costo = 0; if (x.tipo !== 'moto') delete x.zona; else if (!('zona' in x)) x.zona = 'amba'; P.repintar(); } });
 on('en-gr', (d, el) => { E.gratis = Math.max(0, Number(el.value) || 0); });
 on('en-av', (d, el) => { E.aviso = Math.max(0, Math.min(1000, Math.floor(Number(el.value) || 0))); });
 on('en-rev', (d, el) => { E.rev = el.checked; });
@@ -323,7 +333,7 @@ on('en-pago', (d, el) => {
   E.pagos = PAGOS.map(p => p[0]).filter(k => s.has(k)); P.repintar();
 });
 on('en-guardar', async () => {
-  const L = lista().map(x => { const y = { id: x.id, nombre: String(x.nombre || '').trim(), tipo: x.tipo, costo: x.tipo === 'retiro' ? 0 : Math.max(0, Math.round(Number(x.costo) || 0)) }; if (x.detalle && x.detalle.trim()) y.detalle = x.detalle.trim(); if (x.activo === false) y.activo = false; return y; });
+  const L = lista().map(x => { const y = { id: x.id, nombre: String(x.nombre || '').trim(), tipo: x.tipo, costo: x.tipo === 'retiro' ? 0 : Math.max(0, Math.round(Number(x.costo) || 0)) }; if (x.detalle && x.detalle.trim()) y.detalle = x.detalle.trim(); if (x.activo === false) y.activo = false; if (x.zona === 'amba' && x.tipo !== 'retiro') y.zona = 'amba'; return y; });
   const mal = L.find(x => x.nombre.length < 2); if (mal) { E.err = 'Cada método de envío necesita un nombre.'; E.msg = ''; return P.repintar(); }
   const dc = {}; Object.entries(datos()).forEach(([k, v]) => { if (DATOS.some(x => x[0] === k) && v !== 'no') dc[k] = v; });
   const c = { envios: L, envio_gratis_desde: E.gratis != null ? E.gratis : Number(P.t.envio_gratis_desde || 0), datos_checkout: dc };
@@ -337,10 +347,15 @@ on('en-guardar', async () => {
     const u = usdCampos();
     if (u.usdt_wallet && !WALLET_RX.test(u.usdt_wallet)) { E.err = 'La billetera USDT tiene que ser una dirección (letras y números, sin espacios). Copiala desde tu billetera o exchange.'; E.msg = ''; return P.repintar(); }
     if (u.tienda_usd !== 'no' && !(u.usd_cotizacion > 0) && !(Number(P.t.cotizacion_usd) > 0)) { E.err = 'Poné tu cotización del dólar para vender en dólares.'; E.msg = ''; return P.repintar(); }
+    if (u.tienda_usd === 'solo' && hayPagos()) {   // v2.52: el pedido en dólares se registra como transferencia o efectivo
+      const pg = [...((u.usd_cuenta || u.usdt_wallet || u.usd_pesos) ? ['transferencia'] : []), ...(u.usd_efectivo ? ['efectivo'] : [])];
+      if (!pg.length) { E.err = 'Tildá al menos una forma de cobro en dólares.'; E.msg = ''; return P.repintar(); }
+      c.pagos_activos = pg; E.pagos = pg.slice();
+    }
     Object.assign(c, u);
   }
   try { P.t = await api.guardarTienda(P.t.id, c) || P.t; Object.assign(E, { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, usd: null, alias: null, titular: null, pds: null, err: '', msg: 'Guardado. Ya lo ven tus clientes.' }); toast('Guardado'); }
-  catch (e) { E.err = e.message; E.msg = ''; }
+  catch (e) { E.err = /envios_chk/.test(e.message) ? 'Para guardar la zona de la moto falta correr en Supabase la migración 50 (50-migracion_v2.53.sql).' : e.message; E.msg = ''; }
   P.repintar();
 });
 
