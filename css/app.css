@@ -2392,3 +2392,11 @@ input.fi.rev-pct{width:96px;flex:none}
 .us-op-f{margin-top:10px;padding-top:10px;border-top:1px dashed var(--bd);display:grid;gap:6px}
 .us-op-f .fg{margin:0}
 .us-cot-f{margin-top:4px}
+/* v2.54 · costo con su moneda ($ fijo en pesos / US$ que sigue al dólar) */
+.cmon{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px}
+.cmon select.fi{width:auto;min-width:72px;padding-right:26px}
+.aj-mon{margin-top:8px}
+.aj-mon .stack{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+/* v2.54 · carrito: el precio por unidad sin descuento, tachado, al lado del que paga */
+.citem-antes,.tot-antes{color:var(--t3);font-weight:400;text-decoration-thickness:1px;font-variant-numeric:tabular-nums}
+.tot-antes{font-size:.85em;margin-right:4px}
