@@ -1084,7 +1084,7 @@ function encargoUi() {
   const max = Math.max(...L.map(l => +l.p.demora_dias || 0));
   return `<div class="enc-note enc-co">📦 ${S.tienda.modo_stock === 'encargo' ? 'Trabajamos por encargo' : (L.length === 1 ? '1 producto es por encargo' : L.length + ' productos son por encargo')}: tu pedido llega en hasta <b>${max} días</b> desde que lo confirmamos.</div>`;
 }
-const notaUi = () => pide('nota') !== 'no' ? `<div class="fg"><label class="flabel" for="co-nota">Aclaraciones para el vendedor${pide('nota') === 'opcional' ? ' <small class="muted">(opcional)</small>' : ''}</label><textarea class="fi" id="co-nota" name="nota" rows="2" maxlength="300" placeholder="Ej: horario de entrega, dejar a portero/familiar, etc." ${pide('nota') === 'obligatorio' ? 'required' : ''}></textarea></div>` : '';
+const notaUi = () => pide('nota') !== 'no' ? `<div class="fg"><label class="flabel" for="co-nota">Aclaraciones para el vendedor${pide('nota') === 'opcional' ? ' <small class="muted">(opcional)</small>' : ''}</label><textarea class="fi" id="co-nota" name="nota" rows="2" maxlength="300" placeholder="Ej: horario de entrega, quién recibe, referencias..." ${pide('nota') === 'obligatorio' ? 'required' : ''}></textarea></div>` : '';
 function envioUi() {
   const L = enviosCo(); if (!envios().length) return '';
   if (S.env && !L.some(x => x.id === S.env)) S.env = null;   // v2.53: la moto no llega a ese código postal
