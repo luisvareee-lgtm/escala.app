@@ -1,5 +1,5 @@
 // Tienda pública: catálogo, modo minorista/mayorista/híbrido, carrito, pedido y ticket por WhatsApp.
-import { api } from './api.js';
+import { api, sb } from './api.js';
 import { $, esc, fmt, on, toast, copiar, normWsp, waLink, soloDigitos, store, debounce, monedaVista, enUsd, fmtArs, fmtUsd } from './util.js';
 import { htmlCatalogo, imprimir, htmlPresupuesto } from './catalogo.js';
 import { MARCA } from './marca.js';
@@ -12,7 +12,7 @@ import { anuncioHtml, heroHtml, beneficiosHtml, testimoniosHtml, popupHtml, firm
 import { fxTienda } from './fx.js';
 import { estiloDe, tokensEstilo, presetDe, heroCfg, catbanCfg, destacadosOn, top3, estrella, cuentaHasta, relojTxt, destacados, planBanners, fotoBanner } from './estilos.js';
 
-const S = { ref: null, slug: '', tienda: null, prods: [], cart: [], may: null, codigo: '', cat: 'Todas', q: '', limite: 60, sel: {}, vista: 'cat', pay: 'transferencia', env: null, pedirCodigo: false, enviando: false, ultimo: null, fly: [], rubro: null, foco: null, niveles: null, orden: 'dest', ct: {} };
+const S = { ref: null, slug: '', tienda: null, prods: [], cart: [], may: null, codigo: '', cat: 'Todas', q: '', limite: 60, sel: {}, vista: 'cat', pay: 'transferencia', env: null, pedirCodigo: false, enviando: false, ultimo: null, fly: [], rubro: null, foco: null, niveles: null, orden: 'dest', ct: {}, entregas: [], entregaVer: null };
 // Vista previa (v2.26): la tienda dentro del panel del comercio. No guarda carrito, no cuenta visitas y no manda pedidos;
 // el panel le pasa lo que se está editando y le pide ir a una pantalla o resaltar una parte.
 const PREVIA = (() => { try { return new URLSearchParams(location.search).get('vista') === 'previa' && window.parent !== window; } catch (e) { return false; } })();
@@ -397,6 +397,7 @@ export async function mostrarTienda(slug, app) {
   S.presu = null; S.presuTok = null;
   try { const pt = new URLSearchParams(location.search).get('presupuesto'); if (pt && /^[a-f0-9]{32,80}$/.test(pt) && !S.previa) { S.presuTok = pt; S.vista = 'presu'; try { S.presu = await api.verPresupuesto(pt); } catch (e) { S.presu = null; } } } catch (e) { }
   pintar();
+  cargarEntregas(slug);
   if (S.previa) { if (S.prevMsg) aplicarPrevia(S.prevMsg); try { window.parent.postMessage({ t: 'eskalapp-previa-lista' }, location.origin); } catch (e) { } }
 }
 /* ---------- vista previa dentro del panel ---------- */
@@ -445,7 +446,7 @@ function pintar() {
     <div id="hdr"${L.compacto ? ' class="hdr-c"' : ''}><div class="hdr-store" style="display:flex;gap:8px;align-items:center;font-weight:800;color:var(--t1);font-size:.95rem">${S.tienda.logo_url ? `<img src="${esc(S.tienda.logo_url)}" alt="" style="height:28px;border-radius:6px">` : ''}${L.compacto ? `<span class="hdr-nm">${esc(S.tienda.nombre)}${S.tienda.eslogan ? `<small>${esc(S.tienda.eslogan)}</small>` : ''}</span>` : esc(S.tienda.nombre)}</div>
       <div class="hdr-acc">${L.modo && !es ? temaBtn() : ''}${c && secOn(S.tienda.diseno, 'comprar') ? '<button type="button" class="hdr-pill" data-act="st-comprar">📖<span> Cómo comprar</span></button>' : ''}${c ? '<button type="button" class="hdr-pill" data-act="st-pdf">📄<span> Lista PDF</span></button>' : ''}${usdTog()}<button id="cart-fab" data-act="st-ir" data-v="cart" aria-label="Carrito">${fabHtml(T)}</button></div></div>
     ${demoBarra()}${cierreHtml()}${anuncioHtml(S.tienda.diseno)}${usdNota()}<div id="content">${S.vista === 'cat' ? pantallaCat() : S.vista === 'presu' ? pantallaPresu() : S.vista === 'cart' ? pantallaCarrito() : S.vista === 'co' ? pantallaCheckout() : pantallaOk()}</div>${firmaGratis()}</div>`;
-  if (S.vista === 'cat') { pintarGrid(); pintarBarra(); pintarFlybar(); pintarPopup(); iniciarCarrusel(app); iniciarHero(app); iniciarVitrina(); fxTienda(); }
+  if (S.vista === 'cat') { pintarGrid(); pintarBarra(); pintarFlybar(); pintarPopup(); iniciarCarrusel(app); iniciarHero(app); iniciarVitrina(); iniciarEntregas(); fxTienda(); }
 }
 
 // v2.33: plan Gratis: firma discreta al pie (en los planes pagos, sin marca).
@@ -590,6 +591,164 @@ function iniciarVitrina() {
   });
 }
 on('vt-mov', (d, b) => { const sec = b.closest('section.vt'); if (sec && sec._mover) sec._mover(+d.d); });
+
+/* ---------- carrusel de entregas reales (capturas de WhatsApp · solo elitemayorista) ---------- */
+const ENTREGAS_CFG = {
+  slug: 'elitemayorista',
+  bucket: 'product-images',
+  carpeta: 'elitemayorista/testimonios',
+  titulo: 'Pedidos entregados · Clientes reales',
+  badge: '✓ A pedido · 4 días hábiles',
+  // Plan B opcional: si preferís listar los archivos a mano en vez de habilitar el listado de la carpeta
+  // en Supabase Storage, pegá acá los nombres exactos (ej: '01.jpg', '02.webp') o URLs completas https://...
+  manuales: []
+};
+let entTimer = null;
+
+function inyectarCssEntregas() {
+  if (document.getElementById('entregas-css')) return;
+  const st = document.createElement('style');
+  st.id = 'entregas-css';
+  st.textContent = `
+.ent-sec{margin:10px 0 14px;padding:12px 12px 14px;border-radius:14px;background:var(--bg2,rgba(148,163,184,.08));border:1px solid rgba(148,163,184,.22)}
+.ent-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.ent-hl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.ent-h h3{margin:0;font-size:.92rem;font-weight:800;color:var(--t1,inherit);line-height:1.2}
+.ent-pill{font-size:.7rem;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(22,163,74,.14);color:#15803d;white-space:nowrap}
+[data-theme="dark"] .ent-pill{background:rgba(34,197,94,.18);color:#86efac}
+.ent-nav{display:flex;gap:6px;flex-shrink:0}
+.ent-b{width:28px;height:28px;border-radius:999px;border:1px solid rgba(148,163,184,.35);background:transparent;color:var(--t1,inherit);font-size:1rem;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.ent-b:hover{background:rgba(148,163,184,.16)}
+.ent-track{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
+.ent-track::-webkit-scrollbar{display:none}
+.ent-card{position:relative;flex:0 0 148px;height:212px;border-radius:12px;overflow:hidden;border:1px solid rgba(148,163,184,.26);background:#0f172a;cursor:pointer;scroll-snap-align:start;padding:0;transition:transform .18s ease,box-shadow .18s ease}
+.ent-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.16)}
+.ent-card img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+.ent-tag{position:absolute;left:6px;bottom:6px;font-size:.66rem;font-weight:700;padding:2px 7px;border-radius:999px;background:rgba(15,23,42,.78);color:#fff;backdrop-filter:blur(4px);pointer-events:none}
+.ent-lb-bg{position:fixed;inset:0;z-index:9999;background:rgba(2,6,23,.88);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px}
+.ent-lb{position:relative;max-width:94vw;max-height:90vh;display:flex;flex-direction:column;align-items:center;gap:10px}
+.ent-lb img{max-width:92vw;max-height:78vh;border-radius:12px;object-fit:contain;box-shadow:0 16px 48px rgba(0,0,0,.5);background:#0f172a}
+.ent-lb-bar{display:flex;align-items:center;gap:12px;color:#fff;font-size:.82rem;font-weight:600}
+.ent-lb-btn{width:38px;height:38px;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:rgba(15,23,42,.7);color:#fff;font-size:1.2rem;cursor:pointer;display:grid;place-items:center;padding:0}
+.ent-lb-btn:hover{background:rgba(255,255,255,.18)}
+.ent-lb-x{position:fixed;top:14px;right:14px;width:40px;height:40px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(15,23,42,.82);color:#fff;font-size:1.3rem;cursor:pointer;display:grid;place-items:center;padding:0}
+@media(min-width:640px){.ent-card{flex:0 0 176px;height:248px}.ent-sec{padding:14px 16px 16px}}
+`;
+  document.head.appendChild(st);
+}
+
+function urlEntregaDe(item) {
+  const s = String(item || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  const path = s.includes('/') ? s : (ENTREGAS_CFG.carpeta + '/' + s);
+  try { return sb.storage.from(ENTREGAS_CFG.bucket).getPublicUrl(path).data.publicUrl; } catch (e) { return ''; }
+}
+
+async function cargarEntregas(slug) {
+  S.entregas = []; S.entregaVer = null;
+  if (slug !== ENTREGAS_CFG.slug) return;
+  let urls = [];
+  try {
+    if (sb && sb.storage) {
+      const { data, error } = await sb.storage.from(ENTREGAS_CFG.bucket).list(ENTREGAS_CFG.carpeta, {
+        limit: 30,
+        sortBy: { column: 'name', order: 'asc' }
+      });
+      if (!error && Array.isArray(data)) {
+        urls = data
+          .filter(f => f && f.name && !f.name.startsWith('.') && /\.(jpe?g|png|webp|avif)$/i.test(f.name))
+          .map(f => urlEntregaDe(f.name))
+          .filter(Boolean);
+      }
+    }
+  } catch (e) { }
+  if (!urls.length && Array.isArray(ENTREGAS_CFG.manuales) && ENTREGAS_CFG.manuales.length) {
+    urls = ENTREGAS_CFG.manuales.map(urlEntregaDe).filter(Boolean);
+  }
+  if (S.slug !== slug || !urls.length) return;
+  S.entregas = urls;
+  const slot = $('#entregas-slot');
+  if (slot && S.vista === 'cat') {
+    inyectarCssEntregas();
+    slot.innerHTML = entregasInnerHtml();
+    iniciarEntregas();
+  }
+}
+
+function entregasInnerHtml() {
+  if (S.slug !== ENTREGAS_CFG.slug || !Array.isArray(S.entregas) || !S.entregas.length) return '';
+  inyectarCssEntregas();
+  return `<section class="ent-sec" id="entregas-sec" aria-roledescription="carrusel" aria-label="${esc(ENTREGAS_CFG.titulo)}">
+    <div class="ent-h">
+      <div class="ent-hl"><h3>💬 ${esc(ENTREGAS_CFG.titulo)}</h3><span class="ent-pill">${esc(ENTREGAS_CFG.badge)}</span></div>
+      <div class="ent-nav"><button type="button" class="ent-b" data-act="ent-mov" data-d="-1" aria-label="Ver entregas anteriores">‹</button><button type="button" class="ent-b" data-act="ent-mov" data-d="1" aria-label="Ver siguientes entregas">›</button></div>
+    </div>
+    <div class="ent-track">${S.entregas.map((u, i) => `<button type="button" class="ent-card" data-act="ent-ver" data-i="${i}" aria-label="Ampliar entrega ${i + 1} de ${S.entregas.length}"><img src="${esc(u)}" alt="Pedido entregado a cliente ${i + 1}" loading="lazy" decoding="async"><span class="ent-tag">✓ Entregado</span></button>`).join('')}</div>
+  </section>`;
+}
+
+const entregasSlotHtml = () => S.slug === ENTREGAS_CFG.slug ? `<div id="entregas-slot">${entregasInnerHtml()}</div>` : '';
+
+function iniciarEntregas() {
+  if (entTimer) { clearInterval(entTimer); entTimer = null; }
+  const sec = $('#entregas-sec'); if (!sec) return;
+  const tr = sec.querySelector('.ent-track'); if (!tr) return;
+  const paso = () => { const c = tr.querySelector('.ent-card'); return c ? c.getBoundingClientRect().width + 10 : 160; };
+  sec._mover = d => {
+    const max = tr.scrollWidth - tr.clientWidth - 4;
+    if (max <= 0) return;
+    if (d > 0 && tr.scrollLeft >= max) tr.scrollTo({ left: 0, behavior: 'smooth' });
+    else if (d < 0 && tr.scrollLeft <= 4) tr.scrollTo({ left: max, behavior: 'smooth' });
+    else tr.scrollBy({ left: d * paso(), behavior: 'smooth' });
+  };
+  if (menosMovimiento()) return;
+  let encima = false, tocado = 0, visible = true;
+  sec.addEventListener('mouseenter', () => { encima = true; });
+  sec.addEventListener('mouseleave', () => { encima = false; });
+  ['pointerdown', 'touchstart', 'focusin', 'wheel'].forEach(ev => sec.addEventListener(ev, () => { tocado = Date.now(); }, { passive: true }));
+  if (typeof IntersectionObserver !== 'undefined') new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(sec);
+  entTimer = setInterval(() => {
+    if (!tr.isConnected) { clearInterval(entTimer); entTimer = null; return; }
+    if (encima || document.hidden || !visible || S.entregaVer !== null || Date.now() - tocado < 6000) return;
+    if (tr.scrollWidth <= tr.clientWidth + 4) return;
+    sec._mover(1);
+  }, 2800);
+}
+
+function pintarEntregaLb() {
+  const r = $('#entregas-lb-root'); if (!r) return;
+  const i = S.entregaVer, L = S.entregas || [];
+  if (i === null || !L[i]) { r.innerHTML = ''; return; }
+  r.innerHTML = `<div class="ent-lb-bg" data-act="ent-lb-bg" role="dialog" aria-modal="true" aria-label="Captura de pedido entregado">
+    <button type="button" class="ent-lb-x" data-act="ent-lb-x" aria-label="Cerrar">×</button>
+    <div class="ent-lb">
+      <img src="${esc(L[i])}" alt="Pedido entregado ${i + 1} de ${L.length}">
+      <div class="ent-lb-bar">
+        ${L.length > 1 ? '<button type="button" class="ent-lb-btn" data-act="ent-lb-nav" data-d="-1" aria-label="Anterior">‹</button>' : ''}
+        <span>${i + 1} / ${L.length} · ✓ Pedido entregado</span>
+        ${L.length > 1 ? '<button type="button" class="ent-lb-btn" data-act="ent-lb-nav" data-d="1" aria-label="Siguiente">›</button>' : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+on('ent-mov', (d, b) => { const sec = b.closest('#entregas-sec'); if (sec && sec._mover) sec._mover(+d.d); });
+on('ent-ver', d => { const i = +d.i; if (S.entregas && S.entregas[i]) { S.entregaVer = i; pintarEntregaLb(); } });
+on('ent-lb-x', () => { S.entregaVer = null; pintarEntregaLb(); });
+on('ent-lb-bg', (d, b, e) => { if (e.target === b) { S.entregaVer = null; pintarEntregaLb(); } });
+on('ent-lb-nav', d => {
+  const L = S.entregas || []; if (S.entregaVer === null || !L.length) return;
+  S.entregaVer = (S.entregaVer + (+d.d) + L.length) % L.length;
+  pintarEntregaLb();
+});
+document.addEventListener('keydown', e => {
+  if (S.entregaVer === null) return;
+  if (e.key === 'Escape') { S.entregaVer = null; pintarEntregaLb(); }
+  else if (e.key === 'ArrowRight' && S.entregas.length > 1) { S.entregaVer = (S.entregaVer + 1) % S.entregas.length; pintarEntregaLb(); }
+  else if (e.key === 'ArrowLeft' && S.entregas.length > 1) { S.entregaVer = (S.entregaVer - 1 + S.entregas.length) % S.entregas.length; pintarEntregaLb(); }
+});
+
 function pintarPopup() {
   const d = S.tienda.diseno, k = 'pop:' + S.slug, f = firmaPopup(d), r = $('#pop-root');
   if (!r || !f) return;
@@ -737,9 +896,9 @@ function catBanHtml(plan, cb) {
 const ORDEN = [['dest', 'Destacados'], ['menor', 'Menor precio'], ['mayor', 'Mayor precio'], ['az', 'A – Z']];
 function pantallaCat() {
   const c = lookDe(S.tienda.diseno).compacto, n = totales().n;
-  return `${avisosCompra()}${banner()}${vitrinasHtml('arriba')}<div id="sr-sent" aria-hidden="true"></div><div id="search-row"${c ? ' class="sr-c"' : ''}><div class="srch-wrap"><span class="srch-ico">🔍</span><input class="fi" id="srch" data-input="st-q" placeholder="Buscar producto…" value="${esc(S.q)}" aria-label="Buscar producto"></div>${c ? `<button type="button" class="sr-cart" data-act="st-ir" data-v="cart" aria-label="Mi pedido">🛒<span id="sr-n">${n || ''}</span></button>` : ''}</div>
+  return `${avisosCompra()}${banner()}${entregasSlotHtml()}${vitrinasHtml('arriba')}<div id="sr-sent" aria-hidden="true"></div><div id="search-row"${c ? ' class="sr-c"' : ''}><div class="srch-wrap"><span class="srch-ico">🔍</span><input class="fi" id="srch" data-input="st-q" placeholder="Buscar producto…" value="${esc(S.q)}" aria-label="Buscar producto"></div>${c ? `<button type="button" class="sr-cart" data-act="st-ir" data-v="cart" aria-label="Mi pedido">🛒<span id="sr-n">${n || ''}</span></button>` : ''}</div>
     ${c ? `<div class="catalog-meta" id="cmeta"><span id="cm-n"></span><label class="cm-ord">Ordenar <select class="fi" data-change="st-orden" aria-label="Ordenar productos">${ORDEN.map(([k, t]) => `<option value="${k}" ${S.orden === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>` : ''}
-    <div id="rubros"></div><div id="cats"></div><div id="vmodo"></div><div id="pgrid"></div><div id="mas"></div>${vitrinasHtml('abajo')}${testimoniosHtml(S.tienda.diseno)}${faqHtml(S.tienda.diseno)}<div id="pdet-root"></div><div id="pop-root"></div><div class="cart-fixed"><div id="flybar" hidden></div><div id="cartbar" hidden></div></div><div class="cart-esp"></div>`;
+    <div id="rubros"></div><div id="cats"></div><div id="vmodo"></div><div id="pgrid"></div><div id="mas"></div>${vitrinasHtml('abajo')}${testimoniosHtml(S.tienda.diseno)}${faqHtml(S.tienda.diseno)}<div id="pdet-root"></div><div id="pop-root"></div><div id="entregas-lb-root"></div><div class="cart-fixed"><div id="flybar" hidden></div><div id="cartbar" hidden></div></div><div class="cart-esp"></div>`;
 }
 on('st-orden', (d, el) => { S.orden = ORDEN.some(o => o[0] === el.value) ? el.value : 'dest'; S.limite = 60; pintarGrid(); });
 // encabezado compacto: la fila del buscador se esconde al bajar y vuelve apenas se sube
