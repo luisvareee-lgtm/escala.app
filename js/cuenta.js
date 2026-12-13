@@ -25,18 +25,24 @@ function relojHtml(at) {
   return `<div class="cd" id="cierre-t" data-cd-at="${at}" aria-hidden="true">${UNI.map(([k, uno, varios]) =>
     `<span class="cd-u cd-${k}${k === 'd' && !p.d ? ' cd-off' : ''}"><span class="cd-n">${d2(p[k])}</span><span class="cd-l">${p[k] === 1 ? uno : varios}</span></span>`).join('')}</div>`;
 }
+const cdSvg = d => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const CD_ICO = {
+  reloj: cdSvg('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),
+  pausa: cdSvg('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'),
+  tanda: cdSvg('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>')
+};
 // estado: 'abierto' (con reloj) | 'pausa' (no toma pedidos) | 'tanda' (sigue tomando para la próxima)
 export function tiraCierreHtml({ at, estado, texto }) {
   if (estado === 'abierto') {
     const urge = at - Date.now() < 3600e3, cuando = esc(cuandoTxt(at));
     programar();
     return `<div class="st-cierre${urge ? ' urge' : ''}" id="st-cierre" role="timer" aria-live="off" aria-label="Esta ronda de pedidos cierra ${cuando}">
-      <div class="cd-tx"><span class="cd-ico" aria-hidden="true">⏳</span><span class="cd-t"><span class="cd-t1">Esta ronda de pedidos cierra <b>${cuando}</b></span><span class="cd-t2">¡Últimos minutos! La ronda cierra <b>${cuando}</b></span></span></div>${relojHtml(at)}</div>`;
+      <div class="cd-tx"><span class="cd-ico" aria-hidden="true">${CD_ICO.reloj}</span><span class="cd-t"><span class="cd-t1">Esta ronda de pedidos cierra <b>${cuando}</b></span><span class="cd-t2">Últimos minutos: la ronda cierra <b>${cuando}</b></span></span></div>${relojHtml(at)}</div>`;
   }
   const t = String(texto || '').trim();
   return estado === 'pausa'
-    ? `<div class="st-cierre cerrado" id="st-cierre" role="status"><div class="cd-tx"><span class="cd-ico" aria-hidden="true">🔒</span><span class="cd-t"><b>Los pedidos de esta ronda ya cerraron.</b> <span class="cd-sub">${t ? esc(t) : 'Volvé a entrar en unos días.'}</span></span></div></div>`
-    : `<div class="st-cierre tanda" id="st-cierre" role="status"><div class="cd-tx"><span class="cd-ico" aria-hidden="true">📦</span><span class="cd-t"><b>La ronda cerró: lo que pidas ahora entra en la próxima tanda.</b>${t ? ` <span class="cd-sub">${esc(t)}</span>` : ''}</span></div></div>`;
+    ? `<div class="st-cierre cerrado" id="st-cierre" role="status"><div class="cd-tx"><span class="cd-ico" aria-hidden="true">${CD_ICO.pausa}</span><span class="cd-t"><b>Los pedidos de esta ronda ya cerraron.</b> <span class="cd-sub">${t ? esc(t) : 'Volvé a entrar en unos días.'}</span></span></div></div>`
+    : `<div class="st-cierre tanda" id="st-cierre" role="status"><div class="cd-tx"><span class="cd-ico" aria-hidden="true">${CD_ICO.tanda}</span><span class="cd-t"><b>La ronda cerró: lo que pidas ahora entra en la próxima tanda.</b>${t ? ` <span class="cd-sub">${esc(t)}</span>` : ''}</span></div></div>`;
 }
 
 /* ---------- el reloj ---------- */
