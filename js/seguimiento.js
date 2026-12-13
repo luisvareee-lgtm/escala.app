@@ -56,10 +56,10 @@ const hace = d => d === 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`;
 const desde = iso => hace(Math.max(0, Math.floor((Date.now() - new Date(iso)) / DIA)));
 
 export function vistaSeguimiento() {
-  if (!can('seguimiento')) return `<div class="locked"><b>👥 Seguimiento de clientes</b><p style="margin:6px 0">Mirá quién dejó de comprarte, hace cuánto y cada cuánto suele pedir. Le escribís por WhatsApp con un toque y queda anotado.</p><span class="tag warn">🔒 Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>`;
+  if (!can('seguimiento')) return `<div class="locked"><b>Seguimiento de clientes</b><p style="margin:6px 0">Mirá quién dejó de comprarte, hace cuánto y cada cuánto suele pedir. Le escribís por WhatsApp con un toque y queda anotado.</p><span class="tag warn">Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>`;
   if (S.contactos === null) cargarContactos();
   const C = calcClientes(P.pedidos);
-  if (!C.length) return `<div class="cc"><h3>👥 Seguimiento de clientes</h3><p class="muted">Cuando entren pedidos, acá vas a ver quién te compra seguido y quién dejó de comprar.</p></div>`;
+  if (!C.length) return `<div class="cc"><h3>Seguimiento de clientes</h3><p class="muted">Cuando entren pedidos, acá vas a ver quién te compra seguido y quién dejó de comprar.</p></div>`;
   const ct = S.contactos || {};
   const rec = C.filter(c => c.pedidos >= 2).length, activos = C.filter(c => c.dias < 30).length, atr = C.filter(c => c.atrasado);
   const base = S.umbral === 'atr' ? atr : paraRecuperar(C, S.umbral);
@@ -70,27 +70,27 @@ export function vistaSeguimiento() {
   const sem = c => { const u = S.umbral === 'atr' ? 30 : S.umbral; return c.dias < u ? 'v' : c.dias < u * 2 ? 'a' : 'r'; };
   const fila = c => {
     const k = ct[c.wsp];
-    return `<div class="cob-row seg-row"><div class="cob-inf"><b>${esc(c.nombre)}</b> <span class="sem sem-${sem(c)}" title="Último pedido"><i aria-hidden="true"></i>${hace(c.dias)}</span>${c.atrasado ? ' <span class="tag warn">⚠️ Atrasado</span>' : ''}
+    return `<div class="cob-row seg-row"><div class="cob-inf"><b>${esc(c.nombre)}</b> <span class="sem sem-${sem(c)}" title="Último pedido"><i aria-hidden="true"></i>${hace(c.dias)}</span>${c.atrasado ? ' <span class="tag warn">Atrasado</span>' : ''}
       <div class="muted" style="font-size:.78rem">${c.pedidos} ${c.pedidos === 1 ? 'pedido' : 'pedidos'} · ${fmt(c.total)} en total · ${fmt(c.ticket)} por pedido${c.cada ? ` · suele comprar cada ${c.cada} ${c.cada === 1 ? 'día' : 'días'}` : ''}
       · <button class="linkb" data-act="p-pedido" data-id="${c.ultimoId}">Ver último pedido</button>${k ? ` · <span class="seg-ok">✓ le escribiste ${desde(k.contactado_at)}</span>` : ''}</div></div>
-      <div class="cob-acc"><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-act="sg-wsp" data-w="${esc(c.wsp)}" href="${esc(waLink(c.wsp, mensajeCliente(c)))}">💬 ${k ? 'Escribir otra vez' : 'Escribirle'}</a></div></div>`;
+      <div class="cob-acc"><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-act="sg-wsp" data-w="${esc(c.wsp)}" href="${esc(waLink(c.wsp, mensajeCliente(c)))}">${k ? 'Escribir otra vez' : 'Escribirle'}</a></div></div>`;
   };
   const tpl = plantilla();
-  return `<div class="kpis seg-kpis"><div class="kpi"><small>Clientes</small><b>${C.length}</b><i>${rec} ${rec === 1 ? 'volvió' : 'volvieron'} a comprar</i></div>
+  return `<div class="kpis seg-kpis an-in" style="--st:0"><div class="kpi"><small>Clientes</small><b>${C.length}</b><i>${rec} ${rec === 1 ? 'volvió' : 'volvieron'} a comprar</i></div>
     <div class="kpi"><small>Activos</small><b>${activos}</b><i>compraron en los últimos 30 días</i></div>
     <div class="kpi seg-k-rec"><small>Para recuperar</small><b>${base.length}</b><i>${S.umbral === 'atr' ? 'compran menos seguido que antes' : `sin comprar hace ${S.umbral} días o más`}</i></div>
     <div class="kpi"><small>En juego</small><b>${fmt(enJuego)}</b><i>si cada uno hace un pedido como los suyos</i></div></div>
-  <div class="cc"><h3>👥 Seguimiento de clientes</h3>
+  <div class="cc an-in" style="--st:1"><h3>Seguimiento de clientes</h3>
     <p class="hint" style="margin-bottom:8px">Armado con tus pedidos (un cliente = un WhatsApp). El botón abre WhatsApp con el mensaje listo y anota que le escribiste.</p>
-    <div class="ped-filtros seg-filtros" role="group" aria-label="Sin comprar hace"><span class="seg-lbl">Sin comprar hace más de</span>${UMBRALES.map(u => `<button class="chipf ${S.umbral === u ? 'on' : ''}" data-act="sg-umbral" data-u="${u}" aria-pressed="${S.umbral === u}">${u} días <b>${paraRecuperar(C, u).length}</b></button>`).join('')}${atr.length ? `<button class="chipf ${S.umbral === 'atr' ? 'on' : ''}" data-act="sg-umbral" data-u="atr" aria-pressed="${S.umbral === 'atr'}">⚠️ Atrasados <b>${atr.length}</b></button>` : ''}</div>
+    <div class="ped-filtros seg-filtros" role="group" aria-label="Sin comprar hace"><span class="seg-lbl">Sin comprar hace más de</span>${UMBRALES.map(u => `<button class="chipf ${S.umbral === u ? 'on' : ''}" data-act="sg-umbral" data-u="${u}" aria-pressed="${S.umbral === u}">${u} días <b>${paraRecuperar(C, u).length}</b></button>`).join('')}${atr.length ? `<button class="chipf ${S.umbral === 'atr' ? 'on' : ''}" data-act="sg-umbral" data-u="atr" aria-pressed="${S.umbral === 'atr'}">Atrasados <b>${atr.length}</b></button>` : ''}</div>
     <div class="seg-barra"><input class="fi" id="sg-q" placeholder="Buscar cliente o WhatsApp…" data-input="sg-q" value="${esc(S.q)}" aria-label="Buscar cliente">
-      <div class="seg" role="group" aria-label="Ordenar"><button class="${S.orden === 'valor' ? 'on' : ''}" data-act="sg-orden" data-o="valor" aria-pressed="${S.orden === 'valor'}">💰 Más compraron</button><button class="${S.orden === 'dias' ? 'on' : ''}" data-act="sg-orden" data-o="dias" aria-pressed="${S.orden === 'dias'}">⏳ Más días sin comprar</button></div></div>
-    ${L.slice(0, S.lim).map(fila).join('') || `<p class="ok-box" style="margin-top:8px">${q ? 'Ningún cliente coincide con la búsqueda.' : S.umbral === 'atr' ? 'Nadie está atrasado. 🎉' : `Todos tus clientes compraron en los últimos ${S.umbral} días. 🎉`}</p>`}
+      <div class="seg" role="group" aria-label="Ordenar"><button class="${S.orden === 'valor' ? 'on' : ''}" data-act="sg-orden" data-o="valor" aria-pressed="${S.orden === 'valor'}">Más compraron</button><button class="${S.orden === 'dias' ? 'on' : ''}" data-act="sg-orden" data-o="dias" aria-pressed="${S.orden === 'dias'}">Más días sin comprar</button></div></div>
+    ${L.slice(0, S.lim).map(fila).join('') || `<p class="ok-box" style="margin-top:8px">${q ? 'Ningún cliente coincide con la búsqueda.' : S.umbral === 'atr' ? 'Nadie está atrasado.' : `Todos tus clientes compraron en los últimos ${S.umbral} días.`}</p>`}
     ${L.length > S.lim ? `<button class="btn btn-s btn-sm" data-act="sg-mas">Ver más (${L.length - S.lim})</button>` : ''}
-    <details class="seg-msg"><summary>✏️ Cambiar el mensaje de WhatsApp</summary>
+    <details class="seg-msg"><summary>Editar mensaje de WhatsApp</summary>
       <textarea class="fi" id="sg-msg" rows="4" maxlength="600" data-change="sg-msg" aria-label="Mensaje">${esc(tpl)}</textarea>
       <p class="hint">Se reemplazan solos: <b>{nombre}</b> (el primer nombre), <b>{tienda}</b>, <b>{link}</b> (tu catálogo) y <b>{dias}</b> (días sin comprar). ${tpl !== MSG_BASE ? '<button class="linkb" data-act="sg-msg-base">Volver al mensaje original</button>' : ''}</p></details>
-    <div style="margin-top:10px"><button class="btn btn-s btn-sm" data-act="sg-csv">⬇️ Descargar clientes (${C.length})</button></div></div>`;
+    <div style="margin-top:10px"><button class="btn btn-s btn-sm" data-act="sg-csv">Descargar clientes (${C.length})</button></div></div>`;
 }
 
 on('sg-umbral', d => { S.umbral = d.u === 'atr' ? 'atr' : Number(d.u); S.lim = 40; P.repintar(); });
