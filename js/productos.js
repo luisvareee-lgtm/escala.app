@@ -98,20 +98,20 @@ export function vistaProductos(fly) {
 }
 function numerosHtml(p) {
   const n = numDe(p.id), w = PQ.vistas;
-  return `<span class="pq-num" title="En el período elegido"><span title="Unidades vendidas">✅ ${n.vend} vend.</span>${w ? `<span title="Visitas a la ficha">👁 ${n.vis}</span><span title="Veces que lo agregaron al carrito">🛒 ${n.car}</span>` : ''}</span>`;
+  return `<span class="pq-num" title="En el período elegido"><span title="Unidades vendidas">${n.vend} vend.</span>${w ? `<span title="Visitas a la ficha">${n.vis} vis.</span><span title="Veces que lo agregaron al carrito">${n.car} carr.</span>` : ''}</span>`;
 }
 function barraSel() {
   const n = PQ.sel.size; if (!n) return '';
   return `<div class="pq-acc" role="region" aria-label="Acciones para los seleccionados"><b>${n} ${n === 1 ? 'seleccionado' : 'seleccionados'}</b><div class="pq-acc-b">
-    <button class="btn btn-p btn-sm" data-act="pq-editar">✏️ Editar</button><button class="btn btn-s btn-sm" data-act="pq-vis" data-v="1">👁 Mostrar</button><button class="btn btn-s btn-sm" data-act="pq-vis" data-v="0">🙈 Ocultar</button>
-    <button class="btn btn-s btn-sm" data-act="pq-editar" data-s="categoria">🗂 Categoría</button>${v216() ? '<button class="btn btn-s btn-sm" data-act="pq-editar" data-s="oferta">🏷️ Oferta</button>' : ''}<button class="btn btn-s btn-sm" data-act="pq-flyer">📸 Flyer</button>${v216() && n >= 2 && n <= 10 ? '<button class="btn btn-s btn-sm" data-act="pq-combo">🧩 Armar combo</button>' : ''}
-    <button class="btn btn-s btn-sm pq-del" data-act="pq-borrar">🗑 Eliminar</button><button class="btn btn-s btn-sm" data-act="pq-ninguno" aria-label="Quitar selección">✕</button></div></div>`;
+    <button class="btn btn-p btn-sm" data-act="pq-editar">Editar</button><button class="btn btn-s btn-sm" data-act="pq-vis" data-v="1">Mostrar</button><button class="btn btn-s btn-sm" data-act="pq-vis" data-v="0">Ocultar</button>
+    <button class="btn btn-s btn-sm" data-act="pq-editar" data-s="categoria">Categoría</button>${v216() ? '<button class="btn btn-s btn-sm" data-act="pq-editar" data-s="oferta">Oferta</button>' : ''}<button class="btn btn-s btn-sm" data-act="pq-flyer">Flyer</button>${v216() && n >= 2 && n <= 10 ? '<button class="btn btn-s btn-sm" data-act="pq-combo">Armar combo</button>' : ''}
+    <button class="btn btn-s btn-sm pq-del" data-act="pq-borrar">Eliminar</button><button class="btn btn-s btn-sm" data-act="pq-ninguno" aria-label="Quitar selección">✕</button></div></div>`;
 }
 
 /* ---------- modal de edición masiva ---------- */
 const v216 = () => (P.prods || []).some(p => 'oferta_pct' in p);
 const proxDomingo = () => { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)); return d.toLocaleDateString('sv'); };
-const SECC = [['oferta', '🏷️ Oferta con fechas'], ['promo', '🎁 Promo por cantidad'], ['precio', '💲 Precio'], ['stock', '📦 Stock'], ['nombre', '✏️ Nombre'], ['variantes', '👕 Variantes / talles'], ['categoria', '🗂 Categoría'], ['marca', '🏷️ Marca'], ['activo', '👁 Visible en la tienda'], ['a_pedido', '🚚 Por encargo'], ['precio_unico', '🔢 Precio único']];
+const SECC = [['oferta', 'Oferta con fechas'], ['promo', 'Promo por cantidad'], ['precio', 'Precio'], ['stock', 'Stock'], ['nombre', 'Nombre'], ['variantes', 'Variantes / talles'], ['categoria', 'Categoría'], ['marca', 'Marca'], ['activo', 'Visible en la tienda'], ['a_pedido', 'Por encargo'], ['precio_unico', 'Precio único']];
 // v2.33.2: precio en la edición masiva: un solo número, que cambia de significado (y de rótulo) según lo que elijas
 const PR_MODOS = [['pct', 'Subir o bajar lo que pagás (costo) un %'], ['usd', 'Poner el mismo costo en US$ a todos'], ['margen', 'Cambiar tu ganancia (%) solo en estos'], ['general', 'Volver a tu ganancia general de Ajustes']];
 const PR = {
@@ -123,7 +123,7 @@ const PR = {
 const radio = (n, L, v) => L.map(([k, t]) => `<label class="mz-r"><input type="radio" name="${n}" value="${k}" ${k === v ? 'checked' : ''} data-change="mz-prev"> ${t}</label>`).join('');
 export function modalMasivo(m) {
   const n = PQ.sel.size, t = P.t, cats = [...new Set((P.prods || []).map(p => p.categoria))].sort(), marcas = [...new Set((P.prods || []).map(p => p.marca).filter(Boolean))].sort();
-  const secs = SECC.map(([k, tt]) => k === 'variantes' ? [k, '🔀 ' + campoVar().campo] : [k, tt]).filter(([k]) => (k !== 'a_pedido' || t.modo_stock === 'mixto') && (k !== 'precio_unico' || t.modalidad !== 'minorista') && (k !== 'oferta' || v216()) && (k !== 'promo' || hayPromo()));
+  const secs = SECC.map(([k, tt]) => k === 'variantes' ? [k, campoVar().campo] : [k, tt]).filter(([k]) => (k !== 'a_pedido' || t.modo_stock === 'mixto') && (k !== 'precio_unico' || t.modalidad !== 'minorista') && (k !== 'oferta' || v216()) && (k !== 'promo' || hayPromo()));
   const cuerpo = {
     oferta: `${radio('of_modo', [['poner', 'Poner en oferta'], ['quitar', 'Quitar la oferta']], 'poner')}
       <div class="row2"><div class="fg"><label class="flabel" for="mz-ofp">Descuento %</label><input class="fi" id="mz-ofp" name="of_pct" type="number" min="1" max="90" step="any" placeholder="Ej: 15" data-input="mz-prev"></div>
@@ -150,7 +150,7 @@ export function modalMasivo(m) {
   const abiertas = new Set(m.s ? [m.s] : []);
   return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal mz" role="dialog" aria-modal="true" aria-labelledby="mz-t"><div class="view-title" id="mz-t">Editar ${n} ${n === 1 ? 'producto' : 'productos'}</div><div id="mz-m"></div>
     <p class="hint" style="margin:-4px 0 10px">Tildá lo que querés cambiar. Lo demás queda como está.</p>
-    <form data-submit="mz-aplicar">${secs.map(([k, tt]) => `<div class="mz-sec${abiertas.has(k) ? ' on' : ''}" id="mz-s-${k}"><label class="mz-h"><input type="checkbox" name="on_${k}" data-change="mz-on" data-s="${k}" ${abiertas.has(k) ? 'checked' : ''}> <b>${k === 'variantes' ? (campoVar().talles ? '👕 ' : '🎨 ') + esc(campoVar().campo) : tt}</b></label><div class="mz-b" ${abiertas.has(k) ? '' : 'hidden'}>${cuerpo[k]}</div></div>`).join('')}
+    <form data-submit="mz-aplicar">${secs.map(([k, tt]) => `<div class="mz-sec${abiertas.has(k) ? ' on' : ''}" id="mz-s-${k}"><label class="mz-h"><input type="checkbox" name="on_${k}" data-change="mz-on" data-s="${k}" ${abiertas.has(k) ? 'checked' : ''}> <b>${k === 'variantes' ? esc(campoVar().campo) : tt}</b></label><div class="mz-b" ${abiertas.has(k) ? '' : 'hidden'}>${cuerpo[k]}</div></div>`).join('')}
     <button class="btn btn-p" type="submit" id="mz-go">Aplicar a ${n} ${n === 1 ? 'producto' : 'productos'}</button><button type="button" class="btn btn-s" style="margin-top:8px" data-act="p-cerrar">Cancelar</button></form></div></div>`;
 }
 export function modalBorrar() {
@@ -158,7 +158,7 @@ export function modalBorrar() {
   return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="mb-t"><div class="view-title" id="mb-t">¿Eliminar ${n} ${n === 1 ? 'producto' : 'productos'}?</div><div id="mz-m"></div>
     <ul class="mb-l">${L.slice(0, 6).map(p => `<li>${esc(p.nombre)}</li>`).join('')}${n > 6 ? `<li class="muted">y ${n - 6} más</li>` : ''}</ul>
     <p class="hint">No se puede deshacer. Los pedidos que ya recibiste los conservan con su nombre. Si solo querés que no se vean en la tienda, ocultalos.</p>
-    <button class="btn btn-p mb-del" data-act="pq-borrar-ok">🗑 Eliminar ${n} ${n === 1 ? 'producto' : 'productos'}</button><button class="btn btn-s" style="margin-top:8px" data-act="pq-vis" data-v="0">🙈 Mejor ocultarlos</button><button class="btn btn-s" style="margin-top:8px" data-act="p-cerrar">Cancelar</button></div></div>`;
+    <button class="btn btn-p mb-del" data-act="pq-borrar-ok">Eliminar ${n} ${n === 1 ? 'producto' : 'productos'}</button><button class="btn btn-s" style="margin-top:8px" data-act="pq-vis" data-v="0">Ocultarlos en lugar de borrar</button><button class="btn btn-s" style="margin-top:8px" data-act="p-cerrar">Cancelar</button></div></div>`;
 }
 
 /* ---------- acciones ---------- */
@@ -264,7 +264,7 @@ on('mz-aplicar', async (d, f) => {
   try {
     let n = Object.keys(c).length ? await api.editarMasivo(L, c) : 0;
     if (pr) { const k = await api.promoMasivo(L, pr.promo); n = Math.max(n, k); try { P.promos = await api.misPromos(); } catch (e) { } }
-    await recargar(); P.modal = null; P.repintar(); toast(`✅ ${n} ${n === 1 ? 'producto actualizado' : 'productos actualizados'}`);
+    await recargar(); P.modal = null; P.repintar(); toast(`${n} ${n === 1 ? 'producto actualizado' : 'productos actualizados'}`);
   }
   catch (e) { if (m) { m.innerHTML = `<div class="err-box">${esc(amable(e))}</div>`; m.scrollIntoView({ block: 'nearest' }); } b.disabled = false; b.textContent = 'Reintentar'; }
 });
