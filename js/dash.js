@@ -65,30 +65,30 @@ const plural = (n, a, b) => Number(n) === 1 ? a : b;
 const desdeTxt = s => s.medido_desde ? `Medimos desde el ${s.medido_desde.slice(8, 10)}/${s.medido_desde.slice(5, 7)}. ` : '';
 function pulsoHtml(s) {
   const top = s.top || [];
-  return `<div class="cc est-pulso" id="est-pulso"><h3>📈 Tu tienda esta semana</h3>
+  return `<div class="cc est-pulso" id="est-pulso"><h3>Actividad de la semana</h3>
     <p class="est-frase">${s.visitas ? `Entraron <b>${nn(s.visitas)}</b> ${plural(s.visitas, 'persona', 'personas')} a tu tienda y miraron <b>${nn(s.vistas_producto)}</b> ${plural(s.vistas_producto, 'producto', 'productos')}.` : 'Todavía no hay visitas esta semana. Compartí tu enlace en tus estados, grupos e Instagram.'}</p>
     <div class="est-mini"><span><b>${nn(s.visitas)}</b> visitas</span><span><b>${nn(s.vistas_producto)}</b> productos mirados</span><span><b>${nn(s.pedidos)}</b> ${plural(s.pedidos, 'pedido', 'pedidos')}</span></div>
-    ${top.length ? `<h4 class="est-h4">👀 Lo más visto</h4><ol class="est-top">${top.map(x => `<li><span>${esc(x.nombre)}</span><b>${nn(x.vistas)}</b></li>`).join('')}</ol>` : ''}
+    ${top.length ? `<h4 class="est-h4">Productos más vistos</h4><ol class="est-top">${top.map(x => `<li><span>${esc(x.nombre)}</span><b>${nn(x.vistas)}</b></li>`).join('')}</ol>` : ''}
     <p class="hint">${desdeTxt(s)}No cuentan tus propias visitas.</p></div>`;
 }
 // Anticipo (uno de los 3 momentos en que el plan Gratis ve Pro): con sus datos reales, sin esconder la pestaña.
 const anticipoHtml = s => { const c = Number(s.carritos_sin_cerrar) || 0;
-  return `<div class="cc locked est-lock" id="est-lock"><b>🔒 Descubrí cuántas vinieron de Instagram, WhatsApp o Google${c ? ` y recuperá ${c} ${plural(c, 'carrito abandonado', 'carritos abandonados')}` : ' y recuperá los carritos abandonados'}</b>
+  return `<div class="cc locked est-lock" id="est-lock"><b>Descubrí cuántas visitas llegaron de Instagram, WhatsApp o Google${c ? ` y recuperá ${c} ${plural(c, 'carrito abandonado', 'carritos abandonados')}` : ' y recuperá los carritos abandonados'}</b>
     <p style="margin:6px 0">Disponible en el plan Pro: el origen de cada visita, el embudo hasta el pedido, Meta Pixel y Google Analytics 4.</p>
-    <button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver el plan Pro</button></div>`; };
-const PASOS = [['visitas', '👥 Entraron'], ['vieron', '👀 Miraron productos'], ['carrito', '🛒 Agregaron al carrito'], ['pedido', '✅ Mandaron el pedido']];
+    <button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver plan Pro</button></div>`; };
+const PASOS = [['visitas', 'Entraron'], ['vieron', 'Miraron productos'], ['carrito', 'Agregaron al carrito'], ['pedido', 'Mandaron el pedido']];
 function statsProHtml(s, urlTienda) {
   const e = s.embudo || {}, base = Number(e.visitas) || 0;
   const emb = PASOS.map(([k, t]) => { const v = Number(e[k]) || 0, pct = base ? Math.round(v / base * 100) : 0;
-    return `<div class="hbar emb-paso" data-tip="${t.slice(2).trim()} · ${nn(v)}${base ? ' · ' + pct + '% de las visitas' : ''}"><span class="n">${t}</span><span class="tr"><i style="width:${Math.max(2, pct)}%"></i></span><span class="v">${nn(v)}${base && k !== 'visitas' ? ` <small>${pct}%</small>` : ''}</span></div>`; }).join('');
+    return `<div class="hbar emb-paso" data-tip="${t} · ${nn(v)}${base ? ' · ' + pct + '% de las visitas' : ''}"><span class="n">${t}</span><span class="tr"><i style="width:${Math.max(2, pct)}%"></i></span><span class="v">${nn(v)}${base && k !== 'visitas' ? ` <small>${pct}%</small>` : ''}</span></div>`; }).join('');
   const org = (s.origen || []).map(o => ({ label: ORIGEN_NOMBRE[o.origen] || o.origen, v: Number(o.visitas) || 0, tip: `${ORIGEN_NOMBRE[o.origen] || o.origen} · ${nn(o.visitas)} visitas · ${nn(o.pedidos)} ${plural(o.pedidos, 'pedido', 'pedidos')}` }));
   const con = (o, n) => `<button class="linkb" data-act="p-copiar" data-v="${esc(urlTienda + (urlTienda.includes('?') ? '&' : '?') + 'o=' + o)}">${n}</button>`;
-  return `<div class="grid2 est-pro"><div class="cc" id="est-origen"><h3>📍 De dónde llegan (${s.dias} d)</h3>
+  return `<div class="grid2 est-pro"><div class="cc" id="est-origen"><h3>Origen de visitas (${s.dias} d)</h3>
       <p class="est-frase"><b>${nn(s.visitas)}</b> visitas · <b>${nn(s.vistas_producto)}</b> productos mirados</p>
       ${org.length ? barras(org, nn) : '<p class="muted">Todavía no hay visitas en este período. Compartí tu enlace para empezar.</p>'}
       <p class="hint">Para saberlo exacto, copiá tu enlace para ${con('ig', 'Instagram')} · ${con('wa', 'WhatsApp')} · ${con('fb', 'Facebook')}. ${desdeTxt(s)}No cuentan tus propias visitas.</p></div>
-    <div class="cc" id="est-embudo"><h3>🔻 De la visita al pedido</h3>${base ? emb : '<p class="muted">Cuando entren visitas vas a ver cuántas miran productos, cuántas llegan al carrito y cuántas te mandan el pedido.</p>'}
-      ${(s.top || []).length ? `<h4 class="est-h4">👀 Lo más visto</h4><ol class="est-top">${s.top.map(x => `<li><span>${esc(x.nombre)}</span><b>${nn(x.vistas)}</b></li>`).join('')}</ol>` : ''}</div></div>`;
+    <div class="cc" id="est-embudo"><h3>Embudo de conversión</h3>${base ? emb : '<p class="muted">Cuando entren visitas vas a ver cuántas miran productos, cuántas llegan al carrito y cuántas te mandan el pedido.</p>'}
+      ${(s.top || []).length ? `<h4 class="est-h4">Productos más vistos</h4><ol class="est-top">${s.top.map(x => `<li><span>${esc(x.nombre)}</span><b>${nn(x.vistas)}</b></li>`).join('')}</ol>` : ''}</div></div>`;
 }
 const delta = (a, b) => b > 0 ? (a >= b ? '▲ ' : '▼ ') + Math.abs(Math.round((a - b) / b * 100)) + '% vs. período anterior' : 'sin período anterior';
 
@@ -109,32 +109,32 @@ export function criollo(pro, ahora = new Date()) {
   const iniMes = new Date(y, m, 1), iniAnt = new Date(y, m - 1, 1), finAnt = new Date(y, m - 1, Math.min(d, new Date(y, m, 0).getDate()), 23, 59, 59, 999);
   const mes = val.filter(o => new Date(o.created_at) >= iniMes), ant = val.filter(o => { const x = new Date(o.created_at); return x >= iniAnt && x <= finAnt; });
   const vMes = sumT(mes), vAnt = sumT(ant), F = [];
-  if (vMes > 0) F.push(['💰', `Este mes llevás vendido <b>${fmt(vMes)}</b>${vAnt > 0 ? `, ${pctTxt(vMes, vAnt)} que en los mismos días del mes pasado` : ''}.`]);
-  else F.push(['💤', `Este mes todavía no entraron pedidos.${vAnt > 0 ? ` El mes pasado, a esta altura, llevabas ${fmt(vAnt)}.` : ''} Compartí tu enlace para arrancar.`]);
+  if (vMes > 0) F.push(['', `Este mes llevás vendido <b>${fmt(vMes)}</b>${vAnt > 0 ? `, ${pctTxt(vMes, vAnt)} que en los mismos días del mes pasado` : ''}.`]);
+  else F.push(['', `Este mes todavía no entraron pedidos.${vAnt > 0 ? ` El mes pasado, a esta altura, llevabas ${fmt(vAnt)}.` : ''} Compartí tu enlace para arrancar.`]);
   // el mejor día de la semana: últimas 8 semanas, con 5 pedidos o más
   const L8 = val.filter(o => ahora - new Date(o.created_at) <= 56 * 864e5);
   if (L8.length >= 5) {
     const por = [0, 0, 0, 0, 0, 0, 0]; L8.forEach(o => { por[new Date(o.created_at).getDay()] += Number(o.total_ars); });
     const tot = por.reduce((a, b) => a + b, 0), best = por.indexOf(Math.max(...por));
-    if (tot > 0) F.push(['📅', `Tu mejor día es el <b>${DIAS[best]}</b>: ahí entra el ${Math.round(por[best] / tot * 100)}% de lo que vendés.`]);
+    if (tot > 0) F.push(['', `Tu mejor día es el <b>${DIAS[best]}</b>: ahí entra el ${Math.round(por[best] / tot * 100)}% de lo que vendés.`]);
   }
   // por mayor y por menor (este mes; si todavía no vendió, los últimos 30 días)
   if ((P.t && P.t.modalidad) !== 'minorista') {
     const base = mes.length ? mes : val.filter(o => ahora - new Date(o.created_at) <= 30 * 864e5), tot = sumT(base), may = sumT(base.filter(o => o.modalidad_precio === 'mayorista'));
-    if (tot > 0 && may > 0) F.push(['📦', may >= tot ? `Todo lo que vendiste ${mes.length ? 'este mes' : 'en los últimos 30 días'} fue por mayor.` : `El <b>${Math.round(may / tot * 100)}%</b> de lo que vendés ${mes.length ? 'este mes ' : ''}es por mayor y el ${100 - Math.round(may / tot * 100)}%, por menor.`]);
+    if (tot > 0 && may > 0) F.push(['', may >= tot ? `Todo lo que vendiste ${mes.length ? 'este mes' : 'en los últimos 30 días'} fue por mayor.` : `El <b>${Math.round(may / tot * 100)}%</b> de lo que vendés ${mes.length ? 'este mes ' : ''}es por mayor y el ${100 - Math.round(may / tot * 100)}%, por menor.`]);
   }
   // la ganancia (con el costo de cada producto el día que se vendió)
   if (pro) {
     const g = gananciaDe(mes), gA = gananciaDe(ant);
-    if (g != null) F.push(['📈', `De lo que vendiste este mes te quedan unos <b>${fmt(g)}</b> de ganancia, antes de gastos${gA > 0 ? ` (${pctTxt(g, gA).replace(/<\/?b>/g, '')} que en los mismos días del mes pasado)` : ''}.`]);
+    if (g != null) F.push(['', `De lo que vendiste este mes te quedan unos <b>${fmt(g)}</b> de ganancia, antes de gastos${gA > 0 ? ` (${pctTxt(g, gA).replace(/<\/?b>/g, '')} que en los mismos días del mes pasado)` : ''}.`]);
   }
   const pend = (P.pedidos || []).filter(o => o.estado === 'pendiente' && (o.etapa || '') !== 'cancelado'), falta = pend.reduce((s, o) => s + saldo(o), 0);
-  if (falta > 0) F.push(['⏳', `Te falta cobrar <b>${fmt(falta)}</b> de ${pend.length} ${pend.length === 1 ? 'pedido' : 'pedidos'}${pend.some(o => Number(o.sena_ars) > 0) ? ', ya descontadas las señas' : ''}.`]);
+  if (falta > 0) F.push(['', `Te falta cobrar <b>${fmt(falta)}</b> de ${pend.length} ${pend.length === 1 ? 'pedido' : 'pedidos'}${pend.some(o => Number(o.sena_ars) > 0) ? ', ya descontadas las señas' : ''}.`]);
   return F;
 }
 function criolloHtml(pro) {
   const F = criollo(pro);
-  return F.length ? `<div class="cc criollo" id="criollo"><h3>🗣️ Tu negocio, en criollo</h3><ul class="criollo-l">${F.map(([i, t]) => `<li><span class="criollo-i" aria-hidden="true">${i}</span><span>${t}</span></li>`).join('')}</ul></div>` : '';
+  return F.length ? `<div class="cc criollo" id="criollo"><h3>Resumen del negocio</h3><ul class="criollo-l">${F.map(([, t]) => `<li><span class="criollo-i" aria-hidden="true">·</span><span>${t}</span></li>`).join('')}</ul></div>` : '';
 }
 
 export function vistaResumen(urlTienda) {
@@ -158,8 +158,8 @@ export function vistaResumen(urlTienda) {
   let eq = '';
   if (Number(t.gastos_fijos) > 0) {
     const mp = M.margenPct != null ? M.margenPct / 100 : null, mes = M.ventas / D.rango * 30;
-    eq = mp > 0 ? (() => { const need = Number(t.gastos_fijos) / mp, pct = Math.min(100, Math.round(mes / need * 100)); return `<div class="cc"><h3>⚖️ Punto de equilibrio</h3><p class="muted" style="font-size:.82rem">Con gastos fijos de ${fmt(t.gastos_fijos)}/mes y un margen de ${M.margenPct}%, necesitás vender <b>${fmt(need)}</b> por mes. Ritmo actual: <b>${fmt(mes)}</b>.</p><div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div><div class="hint">${pct}% del equilibrio</div></div>`; })() : `<div class="cc"><h3>⚖️ Punto de equilibrio</h3><p class="muted">Todavía no hay ventas con costo cargado para calcularlo.</p></div>`;
-  } else eq = `<div class="cc"><h3>⚖️ Punto de equilibrio</h3><p class="muted" style="font-size:.82rem">Cargá tus gastos fijos mensuales en <b>Ajustes</b> y te decimos cuánto necesitás vender.</p></div>`;
+    eq = mp > 0 ? (() => { const need = Number(t.gastos_fijos) / mp, pct = Math.min(100, Math.round(mes / need * 100)); return `<div class="cc"><h3>Punto de equilibrio</h3><p class="muted" style="font-size:.82rem">Con gastos fijos de ${fmt(t.gastos_fijos)}/mes y un margen de ${M.margenPct}%, necesitás vender <b>${fmt(need)}</b> por mes. Ritmo actual: <b>${fmt(mes)}</b>.</p><div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div><div class="hint">${pct}% del equilibrio</div></div>`; })() : `<div class="cc"><h3>Punto de equilibrio</h3><p class="muted">Todavía no hay ventas con costo cargado para calcularlo.</p></div>`;
+  } else eq = `<div class="cc"><h3>Punto de equilibrio</h3><p class="muted" style="font-size:.82rem">Cargá tus gastos fijos mensuales en <b>Ajustes</b> y te decimos cuánto necesitás vender.</p></div>`;
   const crit = P.prods.filter(p => p.activo && p.stock != null && p.stock <= 3).sort((a, b) => a.stock - b.stock).slice(0, 6);
   const cartV = P.carritos.reduce((s, c) => s + Number(c.total_ars), 0);
   return enlace + ctl + kp + criolloHtml(true) + (st ? statsProHtml(st, urlTienda) : '') + `<div class="cc"><h3>Evolución</h3>${sinDatos ? '<p class="muted">Todavía no hay pedidos en este período. Compartí tu enlace para empezar.</p>' : linea(pts, { fmt: f, label: 'Evolución de ' + D.metrica })}</div>
@@ -168,12 +168,12 @@ export function vistaResumen(urlTienda) {
   <div class="cc"><h3>Minorista vs. mayorista</h3>${dona(M.mod, fmt, null, false)}</div>
   <div class="cc"><h3>Mejores clientes</h3>${barras(M.topC.map(c => ({ label: c.n, v: c.v, tip: c.n + ' · ' + c.p + ' pedidos' })), fmt)}</div></div>
   ${eq}
-  <div class="grid2"><div class="cc"><h3>⚠️ Stock crítico</h3>${crit.length ? crit.map(p => `<div class="srow"><span>${esc(p.nombre)}</span><span class="v">${p.stock}</span></div>`).join('') : '<p class="muted">Sin alertas (o sin control de stock activado).</p>'}</div>
-  <div class="cc"><h3>🛒 Carritos sin cerrar</h3><p>${P.carritos.length} carritos · ${fmt(cartV)} potenciales</p><button class="btn btn-s btn-sm" data-act="p-tab" data-k="carritos" style="margin-top:8px">Recuperar ventas</button></div></div>` + ultimos();
+  <div class="grid2"><div class="cc"><h3>Stock crítico</h3>${crit.length ? crit.map(p => `<div class="srow"><span>${esc(p.nombre)}</span><span class="v">${p.stock}</span></div>`).join('') : '<p class="muted">Sin alertas (o sin control de stock activado).</p>'}</div>
+  <div class="cc"><h3>Carritos sin cerrar</h3><p>${P.carritos.length} carritos · ${fmt(cartV)} potenciales</p><button class="btn btn-s btn-sm" data-act="p-tab" data-k="carritos" style="margin-top:8px">Recuperar ventas</button></div></div>` + ultimos();
 }
 function ultimos() {
-  const E = { pendiente: '🟡', cobrado: '🟢', cancelado: '⚪' };
-  return `<div class="cc"><h3>Últimos pedidos</h3>${P.pedidos.slice(0, 5).map(o => `<div class="srow" style="cursor:pointer" data-act="p-pedido" data-id="${o.id}"><span>#${o.numero} · ${esc(o.cliente_nombre)}<br><small class="muted">${E[o.estado]} ${o.estado} · ${new Date(o.created_at).toLocaleDateString('es-AR')}</small></span><span class="v">${fmt(o.total_ars)}</span></div>`).join('') || '<p class="muted">Sin pedidos todavía.</p>'}</div>`;
+  const C = { pendiente: 'warn', cobrado: 'ok', cancelado: 'bad' };
+  return `<div class="cc"><h3>Últimos pedidos</h3>${P.pedidos.slice(0, 5).map(o => `<div class="srow" style="cursor:pointer" data-act="p-pedido" data-id="${o.id}"><span>#${o.numero} · ${esc(o.cliente_nombre)}<br><small class="muted"><span class="tag ${C[o.estado] || ''}">${esc(o.estado)}</span> · ${new Date(o.created_at).toLocaleDateString('es-AR')}</small></span><span class="v">${fmt(o.total_ars)}</span></div>`).join('') || '<p class="muted">Sin pedidos todavía.</p>'}</div>`;
 }
 on('d-rango', d => { D.rango = +d.n; P.repintar(); });
 on('d-met', d => { D.metrica = d.k; P.repintar(); });
