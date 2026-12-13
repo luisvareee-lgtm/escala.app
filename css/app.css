@@ -2429,8 +2429,7 @@ input.fi.rev-pct{width:96px;flex:none}
 #app[data-m] .vt-card:hover{box-shadow:0 4px 14px rgba(16,16,14,.06);border-color:var(--bd2)}
 #app[data-m].fx .pcard::after,
 #app[data-m].fx .vt-img::after{display:none!important}
-#app[data-m] .bar i::after,
-#app[data-m] .gb-rail i::after{display:none!important;animation:none!important}
+/* (v2.57 habilita el destello líquido controlado en las barras de progreso) */
 
 /* 2. Fotos de producto: estudio limpio 1:1 sin fondo blur lateral ni viñeta oscura */
 #app[data-m] .pimg.con-img,
@@ -2522,10 +2521,7 @@ input.fi.rev-pct{width:96px;flex:none}
 #app[data-m] #cartbar.gami .gb-cp.ok b{background:var(--ac);border-color:var(--ac)}
 #app[data-m] #cartbar.gami .gb-mc.ok{color:var(--ac);display:inline-flex;align-items:center;gap:4px}
 #app[data-m] #cartbar.gami .gb-pill{background:var(--ac);color:var(--on-ac);box-shadow:0 4px 12px rgba(16,16,14,.18);font-weight:700}
-#app[data-m].fx #cartbar.gami.gb-shake{animation:none;border-top-color:var(--ac)}
-#app[data-m].fx #cartbar.gami.gb-shake .gb-rail i{background:var(--ac);animation:none}
-#app[data-m].fx #cartbar.gami .gb-cp.pop b{background:var(--ac);border-color:var(--ac)}
-#app[data-m].fx #cartbar.gami .gb-cp.pop b::after{border-color:var(--ac)}
+/* (animaciones de barra de progreso y objetivos movidas a v2.57 al final del archivo) */
 #app[data-m] .hdr-pill,
 #app[data-m] #cart-fab,
 #app[data-m] .sr-cart{border-radius:var(--rs)}
@@ -3084,4 +3080,189 @@ body:has(#app.panel-shell) .vp-nav button{border-radius:var(--rs);font-size:12px
   #app.panel-shell #pnav button .i{display:inline-grid;place-items:center}
   #app.panel-shell #pnav button.on{color:var(--t1);background:var(--acs);font-weight:500}
   body:has(#app.panel-shell) .modal{border-radius:12px 12px 0 0}
+}
+/* ===================== v2.57 · barra de progreso táctil (spring fill, luz líquida, recoil y burst en hitos) ===================== */
+/* Alcance estricto: tienda pública (#app[data-m]). Respeta color de marca var(--ac) y prefers-reduced-motion. */
+
+#app[data-m] #cartbar.gami .gb-rail,
+#app[data-m] .prog .bar{overflow:hidden;position:relative}
+#app[data-m] .esc-track{overflow:visible;position:relative}
+
+/* Relleno con gradiente líquido sutil atado a var(--ac) y transición elástica desde --from hasta --to */
+#app[data-m] #cartbar.gami .gb-rail i,
+#app[data-m] .esc-track i,
+#app[data-m] .prog .bar i{
+  position:relative;overflow:hidden;
+  background:linear-gradient(90deg,var(--ac) 0%,color-mix(in srgb,var(--ac) 78%,#ffffff) 100%);
+  box-shadow:0 0 10px color-mix(in srgb,var(--ac) 38%,transparent);
+  will-change:width;
+}
+#app[data-m] #cartbar.gami .gb-rail i{position:absolute}
+#app[data-m].fx #cartbar.gami .gb-rail i,
+#app[data-m].fx .esc-track i,
+#app[data-m].fx .prog .bar i{
+  animation:prog-grow .58s cubic-bezier(.22,1.22,.36,1) both;
+}
+
+/* Punta luminosa en el frente de avance */
+#app[data-m].fx #cartbar.gami .gb-rail i::before,
+#app[data-m].fx .esc-track i::before{
+  content:"";position:absolute;top:0;right:0;bottom:0;width:14px;border-radius:99px;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.78));
+  pointer-events:none;
+}
+
+/* Destello líquido (liquid sheen) que barre la barra al avanzar o lograr un objetivo */
+#app[data-m].fx #cartbar.gami .gb-rail i::after,
+#app[data-m].fx .esc-track i::after,
+#app[data-m].fx .prog .bar i::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(105deg,transparent 15%,rgba(255,255,255,.62) 50%,transparent 85%);
+  transform:translateX(-130%);opacity:0;
+}
+#app[data-m].fx #cartbar.gami.gb-step .gb-rail i::after,
+#app[data-m].fx .esc-bar.esc-step .esc-track i::after,
+#app[data-m].fx .prog.prog-step .bar i::after{
+  animation:prog-sheen .72s cubic-bezier(.25,.8,.25,1) forwards;
+}
+#app[data-m].fx #cartbar.gami.gb-shake .gb-rail i::after,
+#app[data-m].fx .esc-bar.esc-hit .esc-track i::after,
+#app[data-m].fx .prog.prog-hit .bar i::after{
+  animation:prog-sheen .85s cubic-bezier(.2,.85,.25,1) 2;
+}
+
+/* Micro-vibración física amortiguada + halo de acento al lograr cada objetivo */
+#app[data-m].fx #cartbar.gami.gb-shake{
+  animation:gb-vibe .56s cubic-bezier(.22,.61,.36,1);
+  border-top-color:var(--ac);
+  box-shadow:0 10px 28px color-mix(in srgb,var(--ac) 26%,rgba(16,16,14,.18)),0 0 0 1px color-mix(in srgb,var(--ac) 42%,transparent);
+}
+#app[data-m].fx #cartbar.gami.gb-shake.gb-max{
+  animation:gb-vibe-max .68s cubic-bezier(.22,.61,.36,1);
+  box-shadow:0 12px 32px color-mix(in srgb,var(--ac) 36%,rgba(16,16,14,.2)),0 0 0 2px color-mix(in srgb,var(--ac) 55%,transparent);
+}
+#app[data-m].fx #cartbar.gami.gb-step{
+  animation:gb-nudge .32s cubic-bezier(.22,1.2,.36,1);
+}
+#app[data-m].fx .esc-bar.esc-hit,
+#app[data-m].fx .prog.prog-hit{
+  animation:gb-vibe .54s cubic-bezier(.22,.61,.36,1);
+  border-color:color-mix(in srgb,var(--ac) 48%,var(--bd));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--ac) 18%,transparent);
+}
+#app[data-m].fx .esc-bar.esc-hit.esc-max{
+  animation:gb-vibe-max .66s cubic-bezier(.22,.61,.36,1);
+}
+
+/* Nodo recién desbloqueado: rebote elástico + onda expansiva + 6 chispas geométricas */
+#app[data-m] #cartbar.gami .gb-cp b{overflow:visible;z-index:2;transition:transform .28s cubic-bezier(.22,1.4,.36,1),background-color .25s ease,border-color .25s ease}
+#app[data-m].fx #cartbar.gami .gb-cp.pop b{
+  animation:gb-node-pop .62s cubic-bezier(.22,1.5,.36,1);
+  background:var(--ac);border-color:var(--ac);
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--ac) 24%,transparent);
+}
+#app[data-m].fx #cartbar.gami .gb-cp.pop b::after{
+  content:"";position:absolute;inset:-3px;border-radius:99px;
+  border:2px solid var(--ac);
+  animation:gb-ring .82s cubic-bezier(.16,1,.3,1) forwards;
+}
+#app[data-m] #cartbar.gami .gb-cp b .gb-sp{
+  position:absolute;top:50%;left:50%;width:5px;height:2.5px;margin:-1.25px 0 0 -2.5px;
+  border-radius:99px;background:var(--ac);pointer-events:none;opacity:0;
+}
+#app[data-m].fx #cartbar.gami .gb-cp.pop b .gb-sp{
+  animation:gb-spark .68s cubic-bezier(.16,1,.3,1) forwards;
+}
+#app[data-m].fx .esc-track span.pop::before{
+  animation:gb-node-pop .58s cubic-bezier(.22,1.5,.36,1);
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--ac) 26%,transparent);
+}
+#app[data-m].fx #cartbar.gami .gb-mc.ok.pop{
+  animation:gb-node-pop .52s cubic-bezier(.22,1.4,.36,1);
+}
+
+/* Pastilla flotante del objetivo logrado (estilo toast moderno con spring) */
+#app[data-m] #cartbar.gami .gb-pill{
+  display:inline-flex;align-items:center;gap:5px;
+  background:var(--ac);color:var(--on-ac);
+  border-radius:999px;padding:5px 12px;
+  font-size:.73rem;font-weight:700;letter-spacing:-.01em;white-space:nowrap;
+  box-shadow:0 8px 20px color-mix(in srgb,var(--ac) 34%,rgba(16,16,14,.24));
+}
+#app[data-m].fx #cartbar.gami .gb-pill{
+  animation:gb-pill-spring 2.4s cubic-bezier(.22,1.25,.36,1) forwards;
+}
+
+@keyframes prog-grow{
+  from{width:var(--from,0%)}
+  to{width:var(--to,0%)}
+}
+@keyframes prog-sheen{
+  0%{transform:translateX(-130%);opacity:0}
+  20%{opacity:1}
+  80%{opacity:1}
+  100%{transform:translateX(150%);opacity:0}
+}
+@keyframes gb-nudge{
+  0%{transform:scale(1)}
+  45%{transform:scale(1.012)}
+  100%{transform:scale(1)}
+}
+@keyframes gb-vibe{
+  0%{transform:translate3d(0,0,0) scale(1)}
+  15%{transform:translate3d(-3.5px,0,0) scale(1.014)}
+  32%{transform:translate3d(3.5px,0,0) scale(1.012)}
+  48%{transform:translate3d(-2.2px,0,0) scale(1.006)}
+  64%{transform:translate3d(1.8px,0,0) scale(1.003)}
+  80%{transform:translate3d(-0.8px,0,0) scale(1)}
+  100%{transform:translate3d(0,0,0) scale(1)}
+}
+@keyframes gb-vibe-max{
+  0%{transform:translate3d(0,0,0) scale(1)}
+  12%{transform:translate3d(-4.5px,-1px,0) scale(1.022)}
+  26%{transform:translate3d(4.5px,0,0) scale(1.02)}
+  40%{transform:translate3d(-3.2px,0,0) scale(1.014)}
+  54%{transform:translate3d(2.8px,0,0) scale(1.01)}
+  68%{transform:translate3d(-1.5px,0,0) scale(1.004)}
+  82%{transform:translate3d(0.9px,0,0) scale(1.002)}
+  100%{transform:translate3d(0,0,0) scale(1)}
+}
+@keyframes gb-node-pop{
+  0%{transform:scale(.85)}
+  42%{transform:scale(1.38)}
+  72%{transform:scale(.94)}
+  100%{transform:scale(1)}
+}
+@keyframes gb-ring{
+  0%{transform:scale(.9);opacity:.9}
+  100%{transform:scale(2.9);opacity:0}
+}
+@keyframes gb-spark{
+  0%{opacity:1;transform:rotate(var(--a)) translateX(4px) scaleX(1.3)}
+  70%{opacity:.85}
+  100%{opacity:0;transform:rotate(var(--a)) translateX(22px) scaleX(.35)}
+}
+@keyframes gb-pill-spring{
+  0%{opacity:0;transform:translate(-50%,10px) scale(.86)}
+  14%{opacity:1;transform:translate(-50%,-2px) scale(1.04)}
+  22%{opacity:1;transform:translate(-50%,0) scale(1)}
+  82%{opacity:1;transform:translate(-50%,0) scale(1)}
+  100%{opacity:0;transform:translate(-50%,-8px) scale(.95)}
+}
+
+@media (prefers-reduced-motion:reduce){
+  #app[data-m].fx #cartbar.gami.gb-shake,
+  #app[data-m].fx #cartbar.gami.gb-step,
+  #app[data-m].fx #cartbar.gami .gb-rail i,
+  #app[data-m].fx #cartbar.gami .gb-rail i::after,
+  #app[data-m].fx #cartbar.gami .gb-cp.pop b,
+  #app[data-m].fx #cartbar.gami .gb-cp.pop b::after,
+  #app[data-m].fx #cartbar.gami .gb-cp.pop b .gb-sp,
+  #app[data-m].fx #cartbar.gami .gb-pill,
+  #app[data-m].fx .esc-bar.esc-hit,
+  #app[data-m].fx .esc-track i,
+  #app[data-m].fx .esc-track i::after,
+  #app[data-m].fx .prog.prog-hit,
+  #app[data-m].fx .prog .bar i,
+  #app[data-m].fx .prog .bar i::after{animation:none!important;transition:none!important}
 }
