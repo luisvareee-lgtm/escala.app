@@ -23,9 +23,9 @@ const usd = n => 'US$ ' + Math.round(Number(n) || 0).toLocaleString('es-AR');
 const pct = n => n == null || !isFinite(n) ? '—' : (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n)) + '%';
 
 export function vistaInteligente() {
-  if (!can('cobranzas')) return bloqueo('💸 Cobranzas, seguimiento y reposición', 'Quién te debe y recordatorios, clientes que dejaron de comprar, qué reponer y ventas en dólares.', 'cobranzas');
+  if (!can('cobranzas')) return bloqueo('Cobranzas, seguimiento y reposición', 'Quién te debe y recordatorios, clientes que dejaron de comprar, qué reponer y ventas en dólares.', 'cobranzas');
   // por encargo no tiene depósito: no se muestra Reposición
-  const tabs = [['cobranzas', '💸 Cobranzas'], ['clientes', '👥 Seguimiento'], ['compras', '🛒 Pedido al proveedor'], ...((P.t.modo_stock || 'stock') === 'encargo' ? [] : [['reposicion', '📦 Reposición']]), ['dolares', '💵 En dólares'], ['auditor', '🕵️ Auditor']];
+  const tabs = [['cobranzas', 'Cobranzas'], ['clientes', 'Seguimiento'], ['compras', 'Pedido al proveedor'], ...((P.t.modo_stock || 'stock') === 'encargo' ? [] : [['reposicion', 'Reposición']]), ['dolares', 'En dólares'], ['auditor', 'Auditor']];
   // v2.35 · el equipo: Ventas ve cobranzas y seguimiento; Administración, además, las ventas en dólares y (v2.36) el Auditor
   if (P.miembro) { const ok = P.miembro.rol === 'admin' ? ['cobranzas', 'clientes', 'dolares', 'auditor'] : ['cobranzas', 'clientes']; for (let i = tabs.length - 1; i >= 0; i--) if (!ok.includes(tabs[i][0])) tabs.splice(i, 1); }
   if (!tabs.some(t => t[0] === I.vista)) I.vista = 'cobranzas';
@@ -60,7 +60,7 @@ function msgCobro(c) {
 }
 function cobranzas() {
   const D = deudas();
-  if (!D.L.length) return `<div class="cc"><h3>💸 Cobranzas</h3><p class="ok-box">No tenés pedidos pendientes de cobro. 🎉</p></div>`;
+  if (!D.L.length) return `<div class="cc"><h3>Cobranzas</h3><p class="ok-box">No tenés pedidos pendientes de cobro.</p></div>`;
   const hoy = new Date().toDateString();
   return `<div class="kpis cob-kpis"><div class="kpi"><small>Te deben</small><b>${fmt(D.total)}</b><i>${D.L.length} ${D.L.length === 1 ? 'pedido' : 'pedidos'} · ${D.clientes.length} ${D.clientes.length === 1 ? 'cliente' : 'clientes'}</i></div>
     ${D.tramos.map(t => `<div class="kpi cob-${t.cl || 'ok'}"><small>${t.n}</small><b>${fmt(t.total)}</b><i>${t.cant} ${t.cant === 1 ? 'pedido' : 'pedidos'}</i></div>`).join('')}</div>
@@ -106,16 +106,16 @@ function textoPedido(g) {
   return `Hola! Te paso el pedido de ${P.t.nombre}:\n` + g.filas.map(f => `• ${f.sug} × ${f.p.nombre}${f.p.sku ? ' (' + f.p.sku + ')' : ''}`).join('\n') + '\n¿Me confirmás stock y precio? Gracias.';
 }
 function reposicion() {
-  if (!can('stock')) return `<div class="locked"><b>📦 Reposición inteligente</b><p style="margin:6px 0">Te dice cuántos días de stock te quedan de cada producto y qué comprarle a cada proveedor.</p><span class="tag warn">🔒 Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>`;
+  if (!can('stock')) return `<div class="locked"><b>Reposición inteligente</b><p style="margin:6px 0">Te dice cuántos días de stock te quedan de cada producto y qué comprarle a cada proveedor.</p><span class="tag warn">Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>`;
   const c = CFG(), R = calcReposicion(c), urg = R.filas.filter(f => ['agotado', 'ya', 'pronto'].includes(f.est));
   const sel = (k, v, ops) => `<select class="fi" data-change="ia-cfg" data-k="${k}" aria-label="${k}">${ops.map(o => `<option value="${o}" ${+v === o ? 'selected' : ''}>${o} días</option>`).join('')}</select>`;
-  return `<div class="cc"><h3>⚙️ Cómo calculamos</h3><div class="rep-cfg"><label>Mirar las ventas de los últimos ${sel('periodo', c.periodo, [30, 60, 90])}</label><label>Tu proveedor tarda ${sel('demora', c.demora, [1, 2, 3, 5, 7, 10, 15, 21, 30])}</label><label>Comprar para cubrir ${sel('cubrir', c.cubrir, [7, 15, 30, 45, 60, 90])}</label></div>
+  return `<div class="cc"><h3>Parámetros de cálculo</h3><div class="rep-cfg"><label>Mirar las ventas de los últimos ${sel('periodo', c.periodo, [30, 60, 90])}</label><label>Tu proveedor tarda ${sel('demora', c.demora, [1, 2, 3, 5, 7, 10, 15, 21, 30])}</label><label>Comprar para cubrir ${sel('cubrir', c.cubrir, [7, 15, 30, 45, 60, 90])}</label></div>
     <p class="hint">Días que te quedan = stock disponible (sin lo reservado en pedidos por cobrar) ÷ lo que vendés por día. Sugerido = lo que vas a vender mientras llega y en los días a cubrir, menos lo que tenés.${R.sinControl ? ` ${R.sinControl} productos no tienen stock cargado y no entran en el cálculo.` : ''}</p></div>
   <div class="kpis"><div class="kpi cob-bad"><small>Pedir ya o agotados</small><b>${R.filas.filter(f => f.est === 'ya' || f.est === 'agotado').length}</b><i>se acaban antes de que llegue la compra</i></div><div class="kpi cob-warn"><small>Pedir pronto</small><b>${R.filas.filter(f => f.est === 'pronto').length}</b><i>alcanzan para menos de ${c.demora + 7} días</i></div>
     <div class="kpi"><small>Compra sugerida</small><b>${fmt(R.grupos.reduce((s, g) => s + g.total, 0))}</b><i>${R.grupos.length} ${R.grupos.length === 1 ? 'proveedor' : 'proveedores'}</i></div><div class="kpi"><small>Sin ventas en ${c.periodo} días</small><b>${R.parado.length}</b><i>${fmt(R.parado.reduce((s, f) => s + f.disp * Number(f.p.costo_usd) * Number(P.t.cotizacion_usd), 0))} parados al costo</i></div></div>
-  ${R.grupos.length ? `<div class="cc"><h3>🛒 Qué comprar, por proveedor</h3>${R.grupos.map((g, i) => `<details class="rep-g" ${i === 0 ? 'open' : ''}><summary><b>${esc(g.prov)}</b> · ${g.filas.length} ${g.filas.length === 1 ? 'producto' : 'productos'} · <b>${fmt(g.total)}</b></summary>
+  ${R.grupos.length ? `<div class="cc"><h3>Qué comprar por proveedor</h3>${R.grupos.map((g, i) => `<details class="rep-g" ${i === 0 ? 'open' : ''}><summary><b>${esc(g.prov)}</b> · ${g.filas.length} ${g.filas.length === 1 ? 'producto' : 'productos'} · <b>${fmt(g.total)}</b></summary>
       ${g.filas.map(f => `<div class="srow"><span>${f.sug} × ${esc(f.p.nombre)}<br><small class="muted">quedan ${f.disp} · vendés ${f.diario.toFixed(1).replace('.', ',')}/día · US$ ${f.cu.toFixed(2).replace('.', ',')} c/u</small></span><span class="v">${fmt(f.costo)}</span></div>`).join('')}
-      <button class="btn btn-s btn-sm" style="margin-top:8px" data-act="ia-copiar-ped" data-i="${i}">📋 Copiar pedido para mandarle</button></details>`).join('')}
+      <button class="btn btn-s btn-sm" style="margin-top:8px" data-act="ia-copiar-ped" data-i="${i}">Copiar pedido</button></details>`).join('')}
       <p class="hint" style="margin-top:8px">El proveedor sale del comparador de proveedores (Precios); si no hay, se usa tu costo actual.</p></div>` : ''}
   <div class="cc"><h3>Días de stock por producto</h3>${R.filas.length ? `<div class="tblw"><table class="tbl rep-t"><thead><tr><th>Producto</th><th class="r">Disponible</th><th class="r">Vende/día</th><th class="r">Le quedan</th><th class="r">Sugerido</th><th>Estado</th></tr></thead><tbody>
     ${(I.abierto ? R.filas : R.filas.slice(0, 40)).map(f => `<tr><td><button class="linkb" data-act="p-editar" data-id="${f.p.id}">${esc(f.p.nombre)}</button></td><td class="r">${f.disp}</td><td class="r">${f.diario ? f.diario.toFixed(1).replace('.', ',') : '—'}</td><td class="r">${f.quedan == null ? '—' : f.quedan >= 365 ? '+1 año' : Math.floor(f.quedan) + ' d'}</td><td class="r">${f.sug || '—'}</td><td><span class="tag ${EST[f.est][0]}">${EST[f.est][1]}</span></td></tr>`).join('')}</tbody></table></div>
@@ -143,10 +143,10 @@ export function calcDolares(meses = 12) {
   return M;
 }
 function dolares() {
-  if (!can('usd')) return `<div class="locked"><b>💵 Ventas en dólares</b><p style="margin:6px 0">Con inflación, vender más pesos no siempre es crecer. Medí tus ventas y tu ganancia en dólares, con la cotización de cada pedido.</p><span class="tag warn">🔒 Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>`;
+  if (!can('usd')) return `<div class="locked"><b>Ventas en dólares</b><p style="margin:6px 0">Con inflación, vender más pesos no siempre es crecer. Medí tus ventas y tu ganancia en dólares, con la cotización de cada pedido.</p><span class="tag warn">Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>`;
   const M = calcDolares(12), act = M[M.length - 1], ant = M[M.length - 2], ant2 = M[M.length - 3];
   const hayDatos = M.some(m => m.n);
-  if (!hayDatos) return `<div class="cc"><h3>💵 Ventas en dólares</h3><p class="muted">Todavía no hay pedidos para comparar.</p></div>`;
+  if (!hayDatos) return `<div class="cc"><h3>Ventas en dólares</h3><p class="muted">Todavía no hay pedidos para comparar.</p></div>`;
   const vArs = ant2 && ant2.ars ? (ant.ars / ant2.ars - 1) * 100 : null, vUsd = ant2 && ant2.usd ? (ant.usd / ant2.usd - 1) * 100 : null;
   const lectura = vArs == null || vUsd == null ? '' : vArs > 0 && vUsd < 0 ? `En pesos vendiste ${pct(vArs)}, pero en dólares ${pct(vUsd)}: ese aumento es inflación o dólar, no más ventas.` : vUsd > 0 ? `Creciste de verdad: ${pct(vUsd)} en dólares (en pesos ${pct(vArs)}).` : `Bajaste en dólares (${pct(vUsd)}) y en pesos (${pct(vArs)}).`;
   const desdeMes = Date.now() - new Date(act.a).getTime(), diasMes = Math.max(1, Math.round(desdeMes / DIA)), totalDias = Math.round((act.b - act.a) / DIA);
@@ -166,17 +166,17 @@ on('ia-vista', d => { I.vista = d.k; P.repintar(); });
 export function avisosInteligentes() {
   // v2.48 · para todos los planes: los pedidos que esperan tu respuesta y, sin Cobranzas, lo que falta cobrar
   const sr = P.pedidos.filter(sinResponder).length, base = [];
-  if (sr) base.push(`<button class="ia-aviso warn" data-act="ped-ir" data-k="nuevo"><span class="ia-tx">💬 <b>${sr}</b> ${sr === 1 ? 'pedido nuevo sin responder' : 'pedidos nuevos sin responder'}</span><span class="ia-go">Responder →</span></button>`);
+  if (sr) base.push(`<button class="ia-aviso warn" data-act="ped-ir" data-k="nuevo"><span class="ia-tx"><b>${sr}</b> ${sr === 1 ? 'pedido nuevo sin responder' : 'pedidos nuevos sin responder'}</span><span class="ia-go">Responder →</span></button>`);
   if (!can('cobranzas')) {
     const L = P.pedidos.filter(o => o.estado === 'pendiente' && (o.etapa || 'nuevo') !== 'cancelado'), tot = L.reduce((s, o) => s + saldo(o), 0);
-    if (tot > 0) base.push(`<button class="ia-aviso" data-act="ped-ir" data-k="por_cobrar"><span class="ia-tx">💸 Te falta cobrar <b>${fmt(tot)}</b> de ${L.length} ${L.length === 1 ? 'pedido' : 'pedidos'}</span><span class="ia-go">Ver →</span></button>`);
+    if (tot > 0) base.push(`<button class="ia-aviso" data-act="ped-ir" data-k="por_cobrar"><span class="ia-tx">Te falta cobrar <b>${fmt(tot)}</b> de ${L.length} ${L.length === 1 ? 'pedido' : 'pedidos'}</span><span class="ia-go">Ver →</span></button>`);
     return base.length ? `<div class="ia-avisos">${base.join('')}</div>` : '';
   }
   const D = deudas(), viejo = D.tramos[3].total + D.tramos[2].total, out = [];
-  if (D.total > 0) out.push(`<button class="ia-aviso ${viejo ? 'bad' : ''}" data-act="ia-ir" data-k="cobranzas"><span class="ia-tx">💸 Te deben <b>${fmt(D.total)}</b>${viejo ? ` · ${fmt(viejo)} hace más de 15 días` : ''}</span><span class="ia-go">Cobrar →</span></button>`);
-  if ((P.t.modo_stock || 'stock') !== 'stock') { const C = calcCompra(), u = C.grupos.reduce((a, g) => a + g.unidades, 0); if (u) out.push(`<button class="ia-aviso warn" data-act="ia-ir" data-k="compras"><span class="ia-tx">🛒 Tenés <b>${u} ${u === 1 ? 'unidad' : 'unidades'}</b> para encargar de ${C.ped.length} ${C.ped.length === 1 ? 'pedido' : 'pedidos'}</span><span class="ia-go">Armar pedido →</span></button>`); }
-  if (can('stock') && (P.t.modo_stock || 'stock') !== 'encargo') { const R = calcReposicion(CFG()), n = R.filas.filter(f => f.est === 'ya' || f.est === 'agotado').length; if (n) out.push(`<button class="ia-aviso warn" data-act="ia-ir" data-k="reposicion"><span class="ia-tx">📦 <b>${n}</b> ${n === 1 ? 'producto se acaba' : 'productos se acaban'} antes de que llegue la compra</span><span class="ia-go">Reponer →</span></button>`); }
-  if (can('seguimiento')) { const n = paraRecuperar(calcClientes(P.pedidos), 30).length; if (n) out.push(`<button class="ia-aviso" data-act="ia-ir" data-k="clientes"><span class="ia-tx">👥 <b>${n}</b> ${n === 1 ? 'cliente no te compra' : 'clientes no te compran'} hace más de 30 días</span><span class="ia-go">Escribirles →</span></button>`); }
+  if (D.total > 0) out.push(`<button class="ia-aviso ${viejo ? 'bad' : ''}" data-act="ia-ir" data-k="cobranzas"><span class="ia-tx">Te deben <b>${fmt(D.total)}</b>${viejo ? ` · ${fmt(viejo)} hace más de 15 días` : ''}</span><span class="ia-go">Cobrar →</span></button>`);
+  if ((P.t.modo_stock || 'stock') !== 'stock') { const C = calcCompra(), u = C.grupos.reduce((a, g) => a + g.unidades, 0); if (u) out.push(`<button class="ia-aviso warn" data-act="ia-ir" data-k="compras"><span class="ia-tx">Tenés <b>${u} ${u === 1 ? 'unidad' : 'unidades'}</b> para encargar de ${C.ped.length} ${C.ped.length === 1 ? 'pedido' : 'pedidos'}</span><span class="ia-go">Armar pedido →</span></button>`); }
+  if (can('stock') && (P.t.modo_stock || 'stock') !== 'encargo') { const R = calcReposicion(CFG()), n = R.filas.filter(f => f.est === 'ya' || f.est === 'agotado').length; if (n) out.push(`<button class="ia-aviso warn" data-act="ia-ir" data-k="reposicion"><span class="ia-tx"><b>${n}</b> ${n === 1 ? 'producto se acaba' : 'productos se acaban'} antes de que llegue la compra</span><span class="ia-go">Reponer →</span></button>`); }
+  if (can('seguimiento')) { const n = paraRecuperar(calcClientes(P.pedidos), 30).length; if (n) out.push(`<button class="ia-aviso" data-act="ia-ir" data-k="clientes"><span class="ia-tx"><b>${n}</b> ${n === 1 ? 'cliente no te compra' : 'clientes no te compran'} hace más de 30 días</span><span class="ia-go">Escribirles →</span></button>`); }
   out.unshift(...base);
   return (out.length ? `<div class="ia-avisos">${out.join('')}</div>` : '') + avisoAuditor();
 }
