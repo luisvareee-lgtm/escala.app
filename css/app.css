@@ -2400,3 +2400,136 @@ input.fi.rev-pct{width:96px;flex:none}
 /* v2.54 · carrito: el precio por unidad sin descuento, tachado, al lado del que paga */
 .citem-antes,.tot-antes{color:var(--t3);font-weight:400;text-decoration-thickness:1px;font-variant-numeric:tabular-nums}
 .tot-antes{font-size:.85em;margin-right:4px}
+
+/* ===================== v2.55 · tienda pública: diseño editorial B2B (anti-AI slop) ===================== */
+/* Alcance estricto: solo la tienda pública (#app[data-m]), sin alterar el panel de administración ni la portada comercial. */
+
+.ui-ico{display:inline-block;flex:none;vertical-align:-2px;stroke:currentColor}
+#app[data-m] .hdr-pill,
+#app[data-m] #cart-fab,
+#app[data-m] .sr-cart,
+#app[data-m] .chip,
+#app[data-m] .vm-sw button,
+#app[data-m] .pdet-fly,
+#app[data-m] .rev-box-t,
+#app[data-m] .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+#app[data-m] .btn{display:flex}
+#app[data-m] .btn-sm{display:inline-flex}
+#app[data-m] .chip{justify-content:flex-start}
+#app[data-m] .rev-box-t{justify-content:flex-start}
+#app[data-m] .srch-ico{display:inline-flex;align-items:center;color:var(--t3);opacity:.85}
+
+/* 1. Superficies limpias, bordes nítidos de 1px y radios contenidos (sin sombras infladas ni brillo AI) */
+#app[data-m]{--r:10px;--rs:8px}
+#app[data-m] .pcard,
+#app[data-m] .vt-card,
+#app[data-m] .card,
+#app[data-m] .citem{border:1px solid var(--bd);border-radius:var(--r);box-shadow:none}
+#app[data-m] .pcard:hover,
+#app[data-m] .vt-card:hover{box-shadow:0 4px 14px rgba(16,16,14,.06);border-color:var(--bd2)}
+#app[data-m].fx .pcard::after,
+#app[data-m].fx .vt-img::after{display:none!important}
+#app[data-m] .bar i::after,
+#app[data-m] .gb-rail i::after{display:none!important;animation:none!important}
+
+/* 2. Fotos de producto: estudio limpio 1:1 sin fondo blur lateral ni viñeta oscura */
+#app[data-m] .pimg.con-img,
+#app[data-m] .vt-img.con-img{aspect-ratio:1/1;background:#FFFFFF;border-bottom:1px solid var(--bd);padding:12px}
+#app[data-m] .pimg.con-img::before,
+#app[data-m] .pimg.con-img::after,
+#app[data-m] .pdet-img.con-img::before,
+#app[data-m] .vt-img.con-img::before{display:none!important}
+#app[data-m] .pimg.con-img img,
+#app[data-m] .vt-img.con-img img{position:relative;inset:auto;width:100%;height:100%;object-fit:contain;filter:none;z-index:1}
+#app[data-m] .pdet-img.con-img{aspect-ratio:1/1;max-height:44vh;width:100%;background:#FFFFFF;border:1px solid var(--bd);border-radius:var(--r);padding:16px;margin-bottom:14px}
+#app[data-m] .pdet-img.con-img img{position:relative;inset:auto;width:100%;height:100%;object-fit:contain;filter:none;z-index:1}
+#app[data-m] .badge{border-radius:6px;font-weight:700;box-shadow:none;letter-spacing:.01em}
+
+/* 3. Disciplina tipográfica: Plus Jakarta Sans en SKUs (Fraunces solo en titulares editoriales) y tabular-nums en cifras */
+#app[data-m] .pdet-title,
+#app[data-m][data-estilo] .pdet-title,
+#app[data-m] .pname,
+#app[data-m][data-m="min"] .pname,
+#app[data-m] .vt-n,
+#app[data-m] .citem-nm,
+#app[data-m] .tr-n>b{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-weight:600;letter-spacing:-.015em;line-height:1.25;color:var(--t1)}
+#app[data-m] .pdet-title{font-size:1.18rem;font-weight:700;margin-bottom:3px;text-wrap:balance}
+#app[data-m] .pdet-meta{font-size:.8rem;color:var(--t3);margin-bottom:4px}
+#app[data-m] .retail-price,
+#app[data-m] .pmay,
+#app[data-m] .desde-may,
+#app[data-m] .desde-hoy,
+#app[data-m] .pc-p,
+#app[data-m] .vt-p,
+#app[data-m] .esc-bar,
+#app[data-m] .qnum,
+#app[data-m] .gb-tot,
+#app[data-m] .tr-p,
+#app[data-m] .citem-pr,
+#app[data-m] .srow .v,
+#app[data-m] .mx-tot{font-variant-numeric:tabular-nums}
+
+/* 4. Jerarquía de precios y estado "En tu pedido" como pastilla sobria atada a --ac */
+#app[data-m] .pdet-precio{margin:12px 0 8px}
+#app[data-m] .pdet-precio .retail-price{font-size:1.75rem;font-weight:800;letter-spacing:-.025em;color:var(--t1)}
+#app[data-m] .pmay{gap:2px 8px}
+#app[data-m] .pmay-q{font-size:.76rem;font-weight:600;color:var(--ac)}
+#app[data-m] .desde-may{font-size:.8rem;color:var(--t2);margin-top:3px}
+#app[data-m] .desde-hoy{display:inline-flex;align-items:center;gap:5px;margin-top:8px;padding:4px 10px;border-radius:6px;font-size:.76rem;font-weight:600;color:var(--ac);background:color-mix(in srgb,var(--ac) 8%,var(--bg2));border:1px solid color-mix(in srgb,var(--ac) 26%,var(--bd))}
+#app[data-m] .desde-hoy b{font-weight:700;color:var(--ac)}
+#app[data-m] .price-clean{background:var(--bg3);border:1px solid var(--bd);border-radius:var(--rs);padding:8px 10px}
+#app[data-m] .pc-l,#app[data-m] .pc-q{color:var(--ac)}
+#app[data-m] .pc-hoy{display:inline-flex;align-items:center;gap:4px;margin-top:4px;color:var(--ac);font-weight:700}
+
+/* 5. Caja de progreso de escalas: elimina el violeta (#8e4ec6) y la ata 100% a var(--ac) sobre superficie neutra */
+#app[data-m] .esc-bar,
+#app[data-m] .esc-bar.lvl1,
+#app[data-m] .esc-bar.lvl2,
+#app[data-m] .esc-bar.lvl3{--ec:var(--ac);background:var(--bg3);border:1px solid var(--bd);border-radius:var(--r);padding:12px 14px 24px;margin:10px 0;font-size:.78rem;color:var(--t2);line-height:1.4}
+#app[data-m] .esc-bar.lvl3{background:color-mix(in srgb,var(--ac) 6%,var(--bg2));border-color:color-mix(in srgb,var(--ac) 28%,var(--bd))}
+#app[data-m] .esc-bar .esc-msg{display:block}
+#app[data-m] .esc-bar .esc-msg .ui-ico{color:var(--ac);margin-right:4px}
+#app[data-m] .esc-track{height:4px;background:color-mix(in srgb,var(--t1) 12%,transparent);border-radius:99px;margin:12px 8px 0 2px}
+#app[data-m] .esc-track i{background:var(--ac)}
+#app[data-m] .esc-track span{top:10px;font-size:.66rem;font-weight:700;color:var(--t3)}
+#app[data-m] .esc-track span::before{top:-12px;width:10px;height:10px;margin-left:-5px;background:var(--bg2);border:2px solid var(--bd2)}
+#app[data-m] .esc-track span.ok{color:var(--ac)}
+#app[data-m] .esc-track span.ok::before{background:var(--ac);border-color:var(--ac)}
+
+/* 6. Controles en ficha (stepper - N y CTA alineados a 44px) y acción secundaria Flyer */
+#app[data-m] .pdet-act{display:flex;align-items:center;gap:8px;margin-top:12px}
+#app[data-m] .pdet-step{display:inline-flex;align-items:center;height:44px;border:1px solid var(--bd2);border-radius:var(--rs);background:var(--bg2);overflow:hidden;flex:none}
+#app[data-m] .pdet-step .qbtn{width:40px;height:42px;border:0;border-radius:0;background:transparent;font-size:1.1rem;color:var(--t1)}
+#app[data-m] .pdet-step .qbtn:hover{background:var(--bg3);color:var(--ac)}
+#app[data-m] .pdet-step .qnum{min-width:34px;padding:0 6px;font-size:.92rem;font-weight:700;text-align:center}
+#app[data-m] .pdet-act .btn-p{flex:1;height:44px;padding:0 16px;border-radius:var(--rs);font-size:.9rem;font-weight:700}
+#app[data-m] .pdet-fly{display:inline-flex;align-items:center;gap:6px;margin-top:12px;font-size:.82rem;font-weight:600;color:var(--t2);text-decoration:none}
+#app[data-m] .pdet-fly:hover{color:var(--ac);text-decoration:underline;text-underline-offset:3px}
+#app[data-m] .pdet-modal .btn-s{height:42px;padding:0 16px;border-radius:var(--rs);border-width:1px}
+#app[data-m] .pqty .qbtn{width:36px;height:36px;border-radius:var(--rs);border-width:1px;background:var(--bg2)}
+#app[data-m] .pqty .qadd{height:36px;border-radius:var(--rs);font-weight:600}
+#app[data-m] .cdel{display:inline-flex;align-items:center;justify-content:center;color:var(--t3)}
+#app[data-m] .cdel:hover{color:var(--red)}
+
+/* 7. Barra flotante del pedido (#cartbar.gami): sobria y atada a var(--ac), sin amarillo neón ni gradientes genéricos */
+#app[data-m] #cartbar.gami{border:1px solid var(--bd);border-top:2px solid var(--ac);border-radius:12px;box-shadow:0 8px 24px rgba(16,16,14,.14);padding:10px 14px}
+#app[data-m] #cartbar.gami .gb-msg b,
+#app[data-m] #cartbar.gami .gb-msg .ui-ico{color:var(--ac)}
+#app[data-m] #cartbar.gami .gb-track{height:32px;margin:0 18px 0 12px}
+#app[data-m] #cartbar.gami .gb-rail{top:5px;height:4px;background:color-mix(in srgb,var(--t1) 12%,transparent)}
+#app[data-m] #cartbar.gami .gb-rail i{background:var(--ac)}
+#app[data-m] #cartbar.gami .gb-cp b{width:14px;height:14px;border-width:2px}
+#app[data-m] #cartbar.gami .gb-cp.ok b{background:var(--ac);border-color:var(--ac)}
+#app[data-m] #cartbar.gami .gb-mc.ok{color:var(--ac);display:inline-flex;align-items:center;gap:4px}
+#app[data-m] #cartbar.gami .gb-pill{background:var(--ac);color:var(--on-ac);box-shadow:0 4px 12px rgba(16,16,14,.18);font-weight:700}
+#app[data-m].fx #cartbar.gami.gb-shake{animation:none;border-top-color:var(--ac)}
+#app[data-m].fx #cartbar.gami.gb-shake .gb-rail i{background:var(--ac);animation:none}
+#app[data-m].fx #cartbar.gami .gb-cp.pop b{background:var(--ac);border-color:var(--ac)}
+#app[data-m].fx #cartbar.gami .gb-cp.pop b::after{border-color:var(--ac)}
+#app[data-m] .hdr-pill,
+#app[data-m] #cart-fab,
+#app[data-m] .sr-cart{border-radius:var(--rs)}
+#app[data-m] .chip{border-radius:6px;padding:5px 10px;font-weight:600}
+#app[data-m] .pill{border-radius:8px;border-width:1px}
+#app[data-m] .vm-sw{border-radius:8px;border-width:1px}
+#app[data-m] .vm-sw button{border-radius:6px}
