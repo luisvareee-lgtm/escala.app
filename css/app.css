@@ -2533,3 +2533,555 @@ input.fi.rev-pct{width:96px;flex:none}
 #app[data-m] .pill{border-radius:8px;border-width:1px}
 #app[data-m] .vm-sw{border-radius:8px;border-width:1px}
 #app[data-m] .vm-sw button{border-radius:6px}
+
+/* ===================== v2.56 · panel de administración: sidebar retráctil y diseño editorial minimalista ===================== */
+/* Inspirado en interfaces analíticas sobrias (carbono neutro, tipografía 400/500, sin degradados ni tarjetas infladas).
+   Alcance estricto: #app.panel-shell y body:has(#app.panel-shell). Cero impacto en la tienda pública ni en la portada comercial. */
+
+/* 1. Paleta neutra pura (Carbono oscuro por defecto; opción claro neutro desde el topbar) */
+#app.panel-shell,
+body:has(#app.panel-shell[data-panel-theme="dark"]){
+  --bg:#09090B;
+  --bg2:#111114;
+  --bg3:#18181C;
+  --bd:rgba(255,255,255,.08);
+  --bd2:rgba(255,255,255,.15);
+  --t1:#F4F4F5;
+  --t2:#A1A1AA;
+  --t3:#71717A;
+  --ac:#F4F4F5;
+  --ac2:#E4E4E7;
+  --acs:rgba(255,255,255,.07);
+  --on-ac:#09090B;
+  --green:#34D399;
+  --red:#F87171;
+  --amber:#FBBF24;
+  --c1:#60A5FA;
+  --c2:#2DD4BF;
+  --c3:#FBBF24;
+  --c4:#F87171;
+  --c5:#A78BFA;
+  --c6:#71717A;
+  --hdr:rgba(9,9,11,.88);
+  --shadow:none;
+  --r:8px;
+  --rs:6px;
+  --sb-bg:#0D0D10;
+  --sb-w:236px;
+  color-scheme:dark;
+}
+#app.panel-shell[data-panel-theme="light"],
+body:has(#app.panel-shell[data-panel-theme="light"]){
+  --bg:#FAFAFA;
+  --bg2:#FFFFFF;
+  --bg3:#F4F4F5;
+  --bd:#E4E4E7;
+  --bd2:#D4D4D8;
+  --t1:#09090B;
+  --t2:#52525B;
+  --t3:#71717A;
+  --ac:#18181B;
+  --ac2:#27272A;
+  --acs:rgba(24,24,27,.06);
+  --on-ac:#FFFFFF;
+  --green:#0F8A4B;
+  --red:#C8223F;
+  --amber:#B45309;
+  --c1:#2563EB;
+  --c2:#0D9488;
+  --c3:#D97706;
+  --c4:#DC2626;
+  --c5:#7C3AED;
+  --c6:#71717A;
+  --hdr:rgba(250,250,250,.9);
+  --shadow:none;
+  --r:8px;
+  --rs:6px;
+  --sb-bg:#F4F4F5;
+  --sb-w:236px;
+  color-scheme:light;
+}
+body:has(#app.panel-shell){background:var(--bg);color:var(--t1);font-family:'Inter',system-ui,-apple-system,sans-serif;font-size:14px;font-weight:400;line-height:1.55}
+
+/* 2. Estructura de 2 columnas a ancho completo + sidebar retráctil */
+#app.panel-shell{
+  display:flex;
+  flex-direction:row;
+  max-width:none;
+  width:100%;
+  min-height:100vh;
+  margin:0;
+  background:var(--bg);
+  color:var(--t1);
+  font-size:14px;
+  font-weight:400;
+  line-height:1.55;
+}
+#app.panel-shell.sb-col{--sb-w:58px}
+@media (min-width:760px){body.vp-dock #app.panel-shell{--sb-w:58px}}
+
+.ps-ico{display:inline-block;flex:none;stroke:currentColor}
+.ps-side{
+  position:fixed;
+  top:0;
+  left:0;
+  bottom:0;
+  width:var(--sb-w);
+  z-index:260;
+  display:flex;
+  flex-direction:column;
+  background:var(--sb-bg);
+  border-right:1px solid var(--bd);
+  transition:width .2s cubic-bezier(.2,.8,.2,1),transform .22s cubic-bezier(.2,.8,.2,1);
+  overflow:hidden;
+}
+.ps-brand{
+  height:48px;
+  padding:0 10px 0 12px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  border-bottom:1px solid var(--bd);
+  flex:none;
+}
+.ps-ws{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
+.ps-logo{width:24px;height:24px;border-radius:6px;object-fit:cover;flex:none;border:1px solid var(--bd)}
+.ps-mono{
+  width:24px;height:24px;border-radius:6px;flex:none;
+  display:grid;place-items:center;
+  background:var(--ac);color:var(--on-ac);
+  font-family:'Plus Jakarta Sans',sans-serif;font-size:12px;font-weight:500;
+}
+.ps-ws-nm{
+  font-family:'Plus Jakarta Sans',sans-serif;
+  font-size:13px;font-weight:500;letter-spacing:-.01em;
+  color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.ps-col-btn,.ps-mob-x,.ps-icon-btn{
+  width:30px;height:30px;padding:0;flex:none;
+  border-radius:6px;border:1px solid transparent;
+  background:transparent;color:var(--t3);
+  display:inline-grid;place-items:center;cursor:pointer;
+  transition:background .15s,color .15s,border-color .15s;
+}
+.ps-col-btn:hover,.ps-mob-x:hover,.ps-icon-btn:hover{background:var(--acs);color:var(--t1);border-color:var(--bd)}
+.ps-mob-x,.ps-mob-btn,.ps-bd{display:none}
+
+/* Buscador rápido de secciones en el sidebar */
+.ps-srch-w{
+  position:relative;
+  margin:10px 10px 4px;
+  display:flex;align-items:center;
+  flex:none;
+}
+.ps-srch-w .ps-ico{position:absolute;left:9px;color:var(--t3);pointer-events:none}
+.ps-srch{
+  width:100%;height:32px;
+  padding:0 10px 0 30px;
+  border-radius:6px;border:1px solid var(--bd);
+  background:var(--bg2);color:var(--t1);
+  font-family:inherit;font-size:13px;font-weight:400;
+  outline:none;transition:border-color .15s;
+}
+.ps-srch::placeholder{color:var(--t3)}
+.ps-srch:focus{border-color:var(--bd2)}
+
+/* Lista de navegación agrupada */
+.ps-nav{
+  flex:1;overflow-y:auto;overflow-x:hidden;
+  padding:8px 8px 12px;
+  display:flex;flex-direction:column;gap:14px;
+  scrollbar-width:thin;
+}
+.ps-nav::-webkit-scrollbar{width:4px}
+.ps-nav::-webkit-scrollbar-thumb{background:var(--bd2);border-radius:4px}
+.ps-grp{display:flex;flex-direction:column;gap:2px}
+.ps-glbl{
+  padding:2px 9px 4px;
+  font-size:11.5px;font-weight:400;letter-spacing:.01em;
+  color:var(--t3);white-space:nowrap;overflow:hidden;
+}
+.ps-it{
+  position:relative;width:100%;height:33px;
+  padding:0 9px;border:0;border-radius:6px;
+  background:transparent;color:var(--t2);
+  font-family:inherit;font-size:13px;font-weight:400;
+  display:flex;align-items:center;gap:9px;
+  cursor:pointer;text-align:left;white-space:nowrap;
+  transition:background .12s,color .12s;
+}
+.ps-it:hover{background:var(--acs);color:var(--t1)}
+.ps-it.on{
+  background:var(--ac);
+  color:var(--on-ac);
+  font-weight:500;
+}
+.ps-it.on .ps-ico{color:var(--on-ac)}
+.ps-it-tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ps-cnt{
+  font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;
+  padding:1px 6px;border-radius:5px;
+  background:var(--bg3);color:var(--t2);
+}
+.ps-it.on .ps-cnt{background:rgba(0,0,0,.14);color:var(--on-ac)}
+.ps-it-more{color:var(--t3)}
+.ps-empty{padding:8px 10px;font-size:12px;color:var(--t3)}
+
+/* Pie del sidebar */
+.ps-foot{
+  flex:none;
+  padding:8px;
+  border-top:1px solid var(--bd);
+  display:flex;flex-direction:column;gap:2px;
+}
+.ps-plan-ro{
+  height:32px;padding:0 9px;
+  display:flex;align-items:center;gap:9px;
+  font-size:12.5px;color:var(--t2);
+}
+.ps-it-out:hover{color:var(--red)}
+
+/* Estado colapsado (desktop manual o auto-colapsado con body.vp-dock) */
+@media (min-width:760px){
+  #app.panel-shell.sb-col .ps-brand,
+  body.vp-dock #app.panel-shell .ps-brand{padding:0;justify-content:center}
+  #app.panel-shell.sb-col .ps-ws,
+  body.vp-dock #app.panel-shell .ps-ws{display:none}
+  #app.panel-shell.sb-col .ps-srch-w,
+  body.vp-dock #app.panel-shell .ps-srch-w,
+  #app.panel-shell.sb-col .ps-glbl,
+  body.vp-dock #app.panel-shell .ps-glbl,
+  #app.panel-shell.sb-col .ps-it-tx,
+  body.vp-dock #app.panel-shell .ps-it-tx,
+  #app.panel-shell.sb-col .ps-cnt,
+  body.vp-dock #app.panel-shell .ps-cnt{display:none}
+  #app.panel-shell.sb-col .ps-it,
+  body.vp-dock #app.panel-shell .ps-it{justify-content:center;padding:0;width:40px;margin:0 auto}
+  #app.panel-shell.sb-col .ps-grp,
+  body.vp-dock #app.panel-shell .ps-grp{gap:4px}
+}
+
+/* Columna principal + topbar con breadcrumb */
+.ps-wrap{
+  flex:1;min-width:0;
+  margin-left:var(--sb-w);
+  display:flex;flex-direction:column;
+  min-height:100vh;
+  transition:margin-left .2s cubic-bezier(.2,.8,.2,1);
+}
+.ps-top{
+  position:sticky;top:0;z-index:120;
+  height:48px;
+  padding:0 24px;
+  background:var(--hdr);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--bd);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.ps-top-l,.ps-top-r{display:flex;align-items:center;gap:8px;min-width:0}
+.ps-crumb{
+  display:flex;align-items:center;gap:7px;
+  font-size:13px;font-weight:400;color:var(--t3);
+  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.ps-crumb b{font-weight:500;color:var(--t1)}
+.ps-sep{opacity:.5}
+.ps-store-btn{
+  height:30px;padding:0 10px;
+  border-radius:6px;border:1px solid var(--bd);
+  background:var(--bg2);color:var(--t2);
+  font-family:inherit;font-size:12.5px;font-weight:400;
+  display:inline-flex;align-items:center;gap:6px;cursor:pointer;
+  transition:border-color .15s,color .15s,background .15s;
+}
+.ps-store-btn:hover{border-color:var(--bd2);color:var(--t1);background:var(--bg3)}
+
+/* Contenido principal y cabecera editorial */
+.ps-main{flex:1;min-width:0}
+#app.panel-shell .page.wide.ps-page{
+  max-width:1120px;
+  margin:0 auto;
+  padding:28px 32px 72px;
+}
+.ps-head{margin-bottom:24px}
+.ps-head h1{
+  font-family:'Plus Jakarta Sans','Inter',sans-serif;
+  font-size:20px;font-weight:500;font-style:normal;
+  line-height:1.2;letter-spacing:-.02em;
+  color:var(--t1);text-wrap:balance;margin:0;
+}
+.ps-head p{
+  font-size:13px;font-weight:400;line-height:1.5;
+  color:var(--t3);margin:4px 0 0;
+}
+.ps-bar-acc{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+
+/* 3. Disciplina tipográfica estricta (400 cuerpo, 400/500 títulos, 13px botones/tarjetas/tablas, cero cursiva en headings) */
+#app.panel-shell h1,#app.panel-shell h2,#app.panel-shell h3,#app.panel-shell h4,
+#app.panel-shell .view-title,#app.panel-shell .stit,#app.panel-shell .cj-tit,
+body:has(#app.panel-shell) .modal .view-title{
+  font-family:'Plus Jakarta Sans','Inter',sans-serif;
+  font-weight:500;font-style:normal;
+  text-wrap:balance;color:var(--t1);
+}
+#app.panel-shell h2,#app.panel-shell .view-title,body:has(#app.panel-shell) .modal .view-title{
+  font-size:17px;line-height:1.25;letter-spacing:-.015em;
+}
+#app.panel-shell h3,#app.panel-shell .cc h3,#app.panel-shell .stit,#app.panel-shell .rec-h{
+  font-size:14.5px;line-height:1.3;letter-spacing:-.01em;margin-bottom:10px;
+}
+#app.panel-shell h4{font-size:13px;line-height:1.35}
+#app.panel-shell b,#app.panel-shell strong,body:has(#app.panel-shell) .modal b{font-weight:500}
+#app.panel-shell .muted,#app.panel-shell .hint{font-size:12.5px;font-weight:400;color:var(--t3);line-height:1.5}
+#app.panel-shell .flabel,body:has(#app.panel-shell) .modal .flabel{
+  font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--t2);margin-bottom:5px;
+}
+
+/* 4. Superficies sobrias, grilla de KPIs unificada (estilo Lumen) y menos cajas innecesarias */
+#app.panel-shell .kpis,
+#app.panel-shell .mgrid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(160px,1fr));
+  gap:1px;
+  background:var(--bd);
+  border:1px solid var(--bd);
+  border-radius:var(--r);
+  overflow:hidden;
+  margin-bottom:20px;
+}
+#app.panel-shell .kpi,
+#app.panel-shell .mcard{
+  background:var(--bg2);
+  border:0;
+  border-top:0!important;
+  border-radius:0;
+  padding:14px 16px;
+  font-family:inherit;
+}
+#app.panel-shell .kpi small,#app.panel-shell .mlbl{
+  font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--t3);margin-bottom:4px;
+}
+#app.panel-shell .kpi b,#app.panel-shell .mval{
+  font-family:'Plus Jakarta Sans','Inter',sans-serif;
+  font-size:21px;font-weight:500;line-height:1.15;letter-spacing:-.02em;
+  color:var(--t1);font-variant-numeric:tabular-nums;margin-top:4px;
+}
+#app.panel-shell .kpi i,#app.panel-shell .msub{font-size:12px;font-weight:400;color:var(--t3);margin-top:4px}
+
+#app.panel-shell .cc,
+#app.panel-shell .card,
+#app.panel-shell .ocard,
+#app.panel-shell .cfgsec,
+#app.panel-shell .plancard,
+#app.panel-shell .adm-t,
+#app.panel-shell .adm-s{
+  background:var(--bg2);
+  border:1px solid var(--bd);
+  border-radius:var(--r);
+  padding:16px 18px;
+  margin-bottom:16px;
+  box-shadow:none;
+  font-size:13px;
+}
+#app.panel-shell .cc .cc,
+#app.panel-shell .cc .dz-fs,
+#app.panel-shell .cc .esc-card,
+#app.panel-shell .cc .aj-pxm,
+#app.panel-shell .cc .aj-may,
+#app.panel-shell .cc .env-row,
+#app.panel-shell .cc .us-op,
+#app.panel-shell .cc .dz-vt-ed,
+#app.panel-shell .cc .dz-rb-ed,
+#app.panel-shell .cc .lx-card{
+  background:var(--bg);
+  border:1px solid var(--bd);
+  border-radius:var(--rs);
+  box-shadow:none;
+}
+#app.panel-shell .dz-fs{padding:14px;margin-bottom:14px}
+#app.panel-shell .dz-fs legend{font-size:13px;font-weight:500;color:var(--t1)}
+#app.panel-shell .guia,
+#app.panel-shell .arr,
+#app.panel-shell .av-card,
+#app.panel-shell .lp-costo,
+#app.panel-shell .lp-setup{
+  background:var(--bg2);
+  border:1px solid var(--bd);
+  border-radius:var(--r);
+  box-shadow:none;
+}
+#app.panel-shell .plan-aviso,
+#app.panel-shell .vista-tip,
+#app.panel-shell .ia-aviso,
+#app.panel-shell .cupo-g,
+#app.panel-shell .lv{
+  background:var(--bg2);
+  border:1px solid var(--bd);
+  border-left:2px solid var(--t2);
+  border-radius:var(--rs);
+  font-size:13px;
+}
+#app.panel-shell .plan-aviso.warn,#app.panel-shell .cupo-g.warn,#app.panel-shell .ia-aviso.warn{border-left-color:var(--amber)}
+#app.panel-shell .plan-aviso.bad,#app.panel-shell .ia-aviso.bad{border-left-color:var(--red)}
+#app.panel-shell .vista-tip,#app.panel-shell .cupo-g{border-left-color:var(--green)}
+
+/* 5. Botones, inputs, pills, segmented controls y tablas (13px, altura 34px, borde 1px) */
+#app.panel-shell .btn,
+body:has(#app.panel-shell) .modal .btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:36px;padding:0 14px;
+  border-radius:var(--rs);
+  font-size:13px;font-weight:500;letter-spacing:-.005em;
+  box-shadow:none;
+}
+#app.panel-shell .btn:not(.btn-sm),
+body:has(#app.panel-shell) .modal .btn:not(.btn-sm){display:flex;width:100%}
+#app.panel-shell .btn-sm,
+body:has(#app.panel-shell) .modal .btn-sm{height:32px;padding:0 11px;font-size:12.5px}
+#app.panel-shell .btn-p,
+body:has(#app.panel-shell) .modal .btn-p{background:var(--ac);color:var(--on-ac);border:1px solid var(--ac)}
+#app.panel-shell .btn-p:hover,
+body:has(#app.panel-shell) .modal .btn-p:hover{background:var(--ac2);border-color:var(--ac2)}
+#app.panel-shell .btn-s,
+body:has(#app.panel-shell) .modal .btn-s{background:var(--bg2);border:1px solid var(--bd2);color:var(--t1)}
+#app.panel-shell .btn-s:hover,
+body:has(#app.panel-shell) .modal .btn-s:hover{background:var(--bg3);border-color:var(--t3);color:var(--t1)}
+
+#app.panel-shell input.fi,#app.panel-shell select.fi,#app.panel-shell textarea.fi,
+body:has(#app.panel-shell) .modal input.fi,
+body:has(#app.panel-shell) .modal select.fi,
+body:has(#app.panel-shell) .modal textarea.fi{
+  border:1px solid var(--bd);
+  border-radius:var(--rs);
+  background:var(--bg3);
+  color:var(--t1);
+  font-size:13px;font-weight:400;
+  padding:7px 10px;
+}
+#app.panel-shell input.fi:not([type=color]),#app.panel-shell select.fi,
+body:has(#app.panel-shell) .modal input.fi:not([type=color]),
+body:has(#app.panel-shell) .modal select.fi{min-height:34px}
+#app.panel-shell input.fi:focus,#app.panel-shell select.fi:focus,#app.panel-shell textarea.fi:focus,
+body:has(#app.panel-shell) .modal input.fi:focus,
+body:has(#app.panel-shell) .modal select.fi:focus,
+body:has(#app.panel-shell) .modal textarea.fi:focus{border-color:var(--t2)}
+
+/* Segmented controls y chips planos estilo Lumen */
+#app.panel-shell .seg,
+body:has(#app.panel-shell) .modal .seg{
+  background:var(--bg3);border:1px solid var(--bd);border-radius:var(--rs);padding:2px;gap:2px;
+}
+#app.panel-shell .seg button,
+#app.panel-shell .seg label,
+body:has(#app.panel-shell) .modal .seg button{
+  font-size:12.5px;font-weight:400;padding:5px 11px;border-radius:4px;color:var(--t2);
+}
+#app.panel-shell .seg button.on,
+#app.panel-shell .seg label:has(input:checked),
+body:has(#app.panel-shell) .modal .seg button.on{
+  background:var(--ac);color:var(--on-ac);font-weight:500;
+}
+#app.panel-shell .chipf,
+#app.panel-shell .pill,
+#app.panel-shell .tt-chip,
+body:has(#app.panel-shell) .modal .chipf,
+body:has(#app.panel-shell) .modal .pill{
+  border:1px solid var(--bd);
+  border-radius:var(--rs);
+  background:var(--bg2);
+  color:var(--t2);
+  font-size:12.5px;font-weight:400;
+  padding:5px 10px;
+}
+#app.panel-shell .chipf:hover,#app.panel-shell .pill:hover,#app.panel-shell .tt-chip:hover{
+  border-color:var(--bd2);color:var(--t1);
+}
+#app.panel-shell .chipf.on,#app.panel-shell .pill.on,#app.panel-shell .tt-chip.on,
+body:has(#app.panel-shell) .modal .chipf.on,
+body:has(#app.panel-shell) .modal .pill.on{
+  background:var(--ac);border-color:var(--ac);color:var(--on-ac);font-weight:500;
+}
+#app.panel-shell .tt-menu{
+  border-bottom:1px solid var(--bd);padding:0 0 10px;margin-bottom:16px;gap:6px;
+}
+
+/* Listas, filas de producto, tablas y kanban */
+#app.panel-shell .prow{padding:10px 4px;border-bottom:1px solid var(--bd);font-size:13px}
+#app.panel-shell .prow:hover{background:var(--acs)}
+#app.panel-shell .prow .th{border-radius:6px;background:var(--bg3);border:1px solid var(--bd)}
+#app.panel-shell .prow .nm{font-size:13px;font-weight:500;color:var(--t1)}
+#app.panel-shell .prow .ds{font-size:12px;color:var(--t3)}
+#app.panel-shell .prow .pr{font-size:13px;font-weight:500;color:var(--t1);font-variant-numeric:tabular-nums}
+#app.panel-shell .tbl,#app.panel-shell .cj-tabla{font-size:13px;font-variant-numeric:tabular-nums}
+#app.panel-shell .tbl th,#app.panel-shell .cj-tabla thead th{font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--t3);padding:8px 6px}
+#app.panel-shell .tbl td,#app.panel-shell .cj-tabla td{padding:9px 6px}
+#app.panel-shell .kb-col{background:var(--bg2);border:1px solid var(--bd);border-radius:var(--r)}
+#app.panel-shell .kb-col h4{font-size:12.5px;font-weight:500}
+#app.panel-shell .kb-card{background:var(--bg);border:1px solid var(--bd);border-radius:var(--rs);font-size:12.5px}
+#app.panel-shell .tag{border-radius:5px;font-size:11.5px;font-weight:500;padding:2px 7px}
+#app.panel-shell .pq-acc{background:var(--bg2);border:1px solid var(--bd2);border-radius:var(--r);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+
+/* Modales del panel (hermanos de #app.panel-shell) */
+body:has(#app.panel-shell) .modal-bg{background:rgba(0,0,0,.64);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+body:has(#app.panel-shell) .modal{
+  background:var(--bg2);color:var(--t1);
+  border:1px solid var(--bd);border-radius:10px;
+  box-shadow:0 20px 60px rgba(0,0,0,.45);
+  font-size:13px;
+}
+body:has(#app.panel-shell) .menu-list button{
+  background:var(--bg);border:1px solid var(--bd);border-radius:var(--rs);
+  padding:11px 12px;font-size:13px;font-weight:500;color:var(--t1);
+}
+body:has(#app.panel-shell) .menu-list button:hover{border-color:var(--bd2);background:var(--bg3)}
+body:has(#app.panel-shell) .menu-list button .i{display:inline-grid;place-items:center;color:var(--t2)}
+body:has(#app.panel-shell) .menu-list button small{font-size:12px;font-weight:400;color:var(--t3)}
+
+/* Ocultar el botón flotante de ayuda en escritorio (ya vive fijo en el pie del sidebar) */
+#app.panel-shell #ayuda-fab{display:none}
+
+/* Vista previa dock en Tienda: armonizada con el panel */
+body:has(#app.panel-shell) .vp{background:var(--sb-bg);border-left:1px solid var(--bd)}
+body:has(#app.panel-shell) .vp-marco{border:1px solid var(--bd);border-radius:var(--r)}
+body:has(#app.panel-shell) .vp-nav button{border-radius:var(--rs);font-size:12px;font-weight:400}
+
+/* 6. Responsive móvil (< 760px): sidebar se transforma en drawer deslizable y #pnav usa SVG limpios */
+@media (max-width:759px){
+  #app.panel-shell{--sb-w:0px}
+  .ps-wrap{margin-left:0}
+  .ps-side{
+    width:264px;
+    transform:translateX(-100%);
+    box-shadow:none;
+  }
+  #app.panel-shell.sb-mob-open .ps-side{transform:translateX(0);box-shadow:0 12px 40px rgba(0,0,0,.5)}
+  #app.panel-shell.sb-mob-open .ps-bd{
+    display:block;position:fixed;inset:0;z-index:250;background:rgba(0,0,0,.55);
+  }
+  /* En el drawer móvil siempre se muestra expandido con etiquetas */
+  #app.panel-shell.sb-col .ps-brand{padding:0 10px 0 12px;justify-content:space-between}
+  #app.panel-shell.sb-col .ps-ws{display:flex}
+  #app.panel-shell.sb-col .ps-srch-w,
+  #app.panel-shell.sb-col .ps-glbl,
+  #app.panel-shell.sb-col .ps-it-tx,
+  #app.panel-shell.sb-col .ps-cnt{display:flex}
+  #app.panel-shell.sb-col .ps-glbl{display:block}
+  #app.panel-shell.sb-col .ps-it{justify-content:flex-start;padding:0 9px;width:100%;margin:0}
+  .ps-col-btn{display:none}
+  .ps-mob-x,.ps-mob-btn{display:inline-grid}
+  .ps-top{padding:0 12px}
+  #app.panel-shell .page.wide.ps-page{padding:18px 14px 96px}
+  .ps-head{margin-bottom:18px}
+  .ps-head h1{font-size:18px}
+  #app.panel-shell #pnav{
+    background:var(--sb-bg);
+    border-top:1px solid var(--bd);
+  }
+  #app.panel-shell #pnav button{
+    font-size:11px;font-weight:400;border-radius:var(--rs);min-height:48px;color:var(--t3);
+  }
+  #app.panel-shell #pnav button .i{display:inline-grid;place-items:center}
+  #app.panel-shell #pnav button.on{color:var(--t1);background:var(--acs);font-weight:500}
+  body:has(#app.panel-shell) .modal{border-radius:12px 12px 0 0}
+}
