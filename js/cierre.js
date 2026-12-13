@@ -29,8 +29,8 @@ export function cierreCard() {
       <div class="lv-acc"><button class="btn btn-p btn-sm" type="submit" id="ci-go">${on_ && !cerro ? 'Guardar cambios' : cerro ? 'Abrir nueva ronda' : 'Activar cuenta regresiva'}</button>${cerro ? '<button class="btn btn-s btn-sm" type="button" data-act="ci-mas7">Misma hora, en 7 días</button>' : ''}${on_ ? '<button class="btn btn-s btn-sm" type="button" data-act="ci-quitar">Quitar el cierre</button>' : ''}</div>
     </form>`;
   // con stock es una herramienta ocasional: va plegada para no distraer
-  return modo === 'stock' && !on_ ? `<details class="cc" id="ci-card"><summary><b>⏳ Cierre de pedidos con cuenta regresiva</b> ${estado}</summary><div style="margin-top:10px">${cuerpo}</div></details>`
-    : `<div class="cc" id="ci-card"><h3>⏳ Cierre de pedidos con cuenta regresiva ${estado}</h3>${cuerpo}</div>`;
+  return modo === 'stock' && !on_ ? `<details class="cc" id="ci-card"><summary><b>Cierre de pedidos con cuenta regresiva</b> ${estado}</summary><div style="margin-top:10px">${cuerpo}</div></details>`
+    : `<div class="cc" id="ci-card"><h3>Cierre de pedidos con cuenta regresiva ${estado}</h3>${cuerpo}</div>`;
 }
 const err = t => { const m = document.getElementById('ci-m'); if (m) m.innerHTML = `<div class="err-box">${esc(t)}</div>`; };
 async function guardar(c, msg) { try { P.t = await api.guardarTienda(P.t.id, c) || P.t; toast(msg); P.repintar(); } catch (e) { err(e.message); } }
