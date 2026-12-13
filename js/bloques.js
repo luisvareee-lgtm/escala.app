@@ -2,6 +2,13 @@
 import { esc, fmt } from './util.js';
 
 const okUrl = u => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u);
+const blSvg = (d, sz = 18) => `<svg class="ui-ico" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const BL_ICO = {
+  grid: blSvg('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>', 20),
+  tag: blSvg('<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>', 20),
+  info: blSvg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>', 20),
+  book: blSvg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>', 15)
+};
 export const secOn = (d, k) => !d || !d.secciones || d.secciones[k] !== false;
 
 // ---- barra de anuncios: fija o "que corre" (marquesina) ----
@@ -45,7 +52,7 @@ export function iniciarCarrusel(root) {
 export const efectosOn = d => !d || d.efectos !== false;
 export const menosMovimiento = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
 const MODOS_VT = ['auto', 'elegidos', 'categoria', 'nuevos', 'vendidos', 'ofertas'];
-const TITULO_VT = { auto: '⭐ Destacados', elegidos: '⭐ Destacados', categoria: '⭐ Destacados', nuevos: '🆕 Nuevos ingresos', vendidos: '🔥 Los más vendidos', ofertas: '🏷️ Ofertas de la semana' };
+const TITULO_VT = { auto: 'Destacados', elegidos: 'Destacados', categoria: 'Destacados', nuevos: 'Nuevos ingresos', vendidos: 'Los más vendidos', ofertas: 'Ofertas de la semana' };
 const unaVitrina = v => ({ titulo: String(v.titulo || '').trim() || TITULO_VT[MODOS_VT.includes(v.modo) ? v.modo : 'auto'], modo: MODOS_VT.includes(v.modo) ? v.modo : 'auto',
   ids: Array.isArray(v.ids) ? v.ids.filter(x => typeof x === 'string') : [], categoria: String(v.categoria || ''), pos: v.pos === 'abajo' ? 'abajo' : 'arriba' });
 // hasta 4 carruseles (formato nuevo "vitrinas"; el viejo "vitrina" sigue andando)
@@ -79,13 +86,13 @@ export function fotoCategoria(cat, prods, fotos) {
 export function catTilesHtml(cfg, cats, prods, actual, conTodas = true) {
   const n = c => prods.filter(p => p.categoria === c).length;
   const tile = (c, img, cant, todas) => `<button type="button" class="ct-tile${c === actual ? ' on' : ''}" data-act="st-cat" data-c="${esc(c)}"${c === actual ? ' aria-pressed="true"' : ' aria-pressed="false"'}>
-    <span class="ct-img${img ? ' con-img' : ''}">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span aria-hidden="true">${todas ? '🛍️' : '🏷️'}</span>`}</span><span class="ct-n">${esc(todas ? 'Todo' : c)}</span><span class="ct-c">${cant} ${cant === 1 ? 'producto' : 'productos'}</span></button>`;
+    <span class="ct-img${img ? ' con-img' : ''}">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span aria-hidden="true">${todas ? BL_ICO.grid : BL_ICO.tag}</span>`}</span><span class="ct-n">${esc(todas ? 'Todo' : c)}</span><span class="ct-c">${cant} ${cant === 1 ? 'producto' : 'productos'}</span></button>`;
   return `<div class="ct-h"><h3>${esc(cfg.titulo)}</h3></div><div class="ct-track">${conTodas ? tile('Todas', '', prods.length, true) : ''}${cats.map(c => tile(c, fotoCategoria(c, prods, cfg.fotos), n(c), false)).join('')}</div>`;
 }
 
 // ---- banners de rubro: agrupan categorías en la portada del catálogo ("Seleccioná la categoría") ----
 // tema de color de cada banner (pensados con la psicología del color); "marca" usa el color de la tienda
-export const TEMAS_RB = [['bronce', '🥇 Bronce imperial y dorado ámbar', 'lujo y exclusividad: perfumes, relojes, joyas'], ['magenta', '🔮 Humo magenta y azul hielo', 'moda, noche y tecnología'], ['rosa', '🌸 Rosa seducción y orquídea', 'belleza, cosmética y regalos'], ['esmeralda', '🌿 Esmeralda y verde menta', 'natural, salud y ahorro'], ['marca', '🎨 El color de mi tienda', 'el mismo color de tus botones']];
+export const TEMAS_RB = [['bronce', 'Bronce imperial y dorado ámbar', 'lujo y exclusividad: perfumes, relojes, joyas'], ['magenta', 'Humo magenta y azul hielo', 'moda, noche y tecnología'], ['rosa', 'Rosa seducción y orquídea', 'belleza, cosmética y regalos'], ['esmeralda', 'Esmeralda y verde menta', 'natural, salud y ahorro'], ['marca', 'El color de mi tienda', 'el mismo color de tus botones']];
 const temaRb = t => (TEMAS_RB.some(x => x[0] === t) ? t : 'bronce');
 const txt = (v, n) => String(v || '').trim().slice(0, n);
 // rubros que se muestran (solo con categorías que tienen productos, si se pasan los productos)
@@ -119,10 +126,10 @@ export function rubrosHtml(cfg, prods, total) {
     const pills = r.cats.slice(0, 3).map(c => `<span>${esc(c)}</span>`).join('') + (r.cats.length > 3 ? `<span>+${r.cats.length - 3}</span>` : '');
     return `<article class="rb-ban rb-${r.tema}" role="button" tabindex="0" data-act="st-rubro" data-r="${esc(r.id)}" aria-label="${esc(r.titulo)}: ver ${n} ${n === 1 ? 'producto' : 'productos'}">
       <div class="rb-left">${r.kicker ? `<span class="rb-kick">${esc(r.kicker)}</span>` : ''}<h4>${esc(r.titulo)}</h4>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}<div class="rb-pills">${pills}</div><span class="rb-mas">Ver más →</span></div>
-      <div class="rb-right${fotos.length > 1 ? ' rb-mos' + fotos.length : ''}">${fotos.length ? fotos.map(f => `<img src="${esc(f)}" alt="" loading="lazy">`).join('') : '<span class="rb-vacio" aria-hidden="true">🛍️</span>'}</div>
+      <div class="rb-right${fotos.length > 1 ? ' rb-mos' + fotos.length : ''}">${fotos.length ? fotos.map(f => `<img src="${esc(f)}" alt="" loading="lazy">`).join('') : `<span class="rb-vacio" aria-hidden="true">${BL_ICO.grid}</span>`}</div>
       ${r.badge ? `<span class="rb-badge">${esc(r.badge)}</span>` : ''}</article>`;
   };
-  return `<section class="rb-portada" id="rb-portada"><div class="rb-h"><small>Catálogo</small><h3>${esc(cfg.titulo)}</h3></div><div class="rb-list">${cfg.lista.map(ban).join('')}</div>${total ? `<button type="button" class="rb-todo" data-act="st-rubro" data-r="*">🛍️ Ver todo el catálogo · ${total} ${total === 1 ? 'producto' : 'productos'} →</button>` : ''}</section>`;
+  return `<section class="rb-portada" id="rb-portada"><div class="rb-h"><small>Catálogo</small><h3>${esc(cfg.titulo)}</h3></div><div class="rb-list">${cfg.lista.map(ban).join('')}</div>${total ? `<button type="button" class="rb-todo" data-act="st-rubro" data-r="*">Ver todo el catálogo · ${total} ${total === 1 ? 'producto' : 'productos'} →</button>` : ''}</section>`;
 }
 // adentro de un rubro: volver y una píldora por subcategoría (con cuántos productos tiene)
 export function rubroCabHtml(r, prods, actual) {
@@ -130,7 +137,7 @@ export function rubroCabHtml(r, prods, actual) {
   const tot = r ? prods.filter(p => r.cats.includes(p.categoria)).length : prods.length;
   return `<div class="rb-in${r ? ' rb-' + r.tema : ''}"><button type="button" class="rb-volver" data-act="st-rubro" data-r="">← Volver a categorías</button>
     <div class="rb-in-t"><h3>${esc(r ? r.titulo : 'Todo el catálogo')}</h3><small>${tot} ${tot === 1 ? 'producto' : 'productos'}</small></div>
-    ${r && r.cats.length > 1 ? `<div class="rb-subs" role="group" aria-label="Subcategorías de ${esc(r.titulo)}"><button type="button" class="pill ${actual === 'Todas' ? 'on' : ''}" data-act="st-cat" data-c="Todas">✨ Todo el rubro · ${tot}</button>${r.cats.map(c => `<button type="button" class="pill ${actual === c ? 'on' : ''}" data-act="st-cat" data-c="${esc(c)}">${esc(c)} · ${n(c)}</button>`).join('')}</div>` : ''}</div>`;
+    ${r && r.cats.length > 1 ? `<div class="rb-subs" role="group" aria-label="Subcategorías de ${esc(r.titulo)}"><button type="button" class="pill ${actual === 'Todas' ? 'on' : ''}" data-act="st-cat" data-c="Todas">Todo el rubro · ${tot}</button>${r.cats.map(c => `<button type="button" class="pill ${actual === c ? 'on' : ''}" data-act="st-cat" data-c="${esc(c)}">${esc(c)} · ${n(c)}</button>`).join('')}</div>` : ''}</div>`;
 }
 
 // ---- estilo de la tienda (Diseño → Estilo): lo que no está guardado queda como viene ----
@@ -191,11 +198,11 @@ export function pasosAuto(t) {
 export const pasosDe = (d, t) => (d && Array.isArray(d.comprar) && d.comprar.length ? d.comprar : pasosAuto(t));
 export function comprarCardHtml(d) {
   if (!secOn(d, 'comprar')) return '';
-  return `<div class="st-howto"><span class="st-howto-i" aria-hidden="true">💡</span><div><b>¿Primera vez en la tienda?</b><p>Mirá cómo comprar, cómo funcionan los precios y cómo te llega el pedido.</p></div><button class="btn btn-p btn-sm" data-act="st-comprar">📖 Cómo comprar</button></div>`;
+  return `<div class="st-howto"><span class="st-howto-i" aria-hidden="true">${BL_ICO.info}</span><div><b>¿Primera vez en la tienda?</b><p>Mirá cómo comprar, cómo funcionan los precios y cómo te llega el pedido.</p></div><button class="btn btn-p btn-sm" data-act="st-comprar">${BL_ICO.book}<span>Cómo comprar</span></button></div>`;
 }
 export function comprarModalHtml(d, t) {
   const pasos = pasosDe(d, t), F = (d && d.faq || []).filter(x => x && x.p && x.r);
-  return `<div class="modal-bg" data-act="st-comprar-bg"><div class="modal st-comprar" role="dialog" aria-modal="true" aria-label="Cómo comprar"><div class="view-title">📖 Cómo comprar</div>
+  return `<div class="modal-bg" data-act="st-comprar-bg"><div class="modal st-comprar" role="dialog" aria-modal="true" aria-label="Cómo comprar"><div class="view-title">Cómo comprar</div>
     <ol class="st-pasos">${pasos.map(p => `<li><b>${esc(p.titulo)}</b>${p.texto ? `<p>${esc(p.texto)}</p>` : ''}</li>`).join('')}</ol>
     ${F.length ? `<h3 style="margin:14px 0 6px;font-size:1rem">Preguntas frecuentes</h3>${faqLista(F)}` : ''}
     <button class="btn btn-p" style="margin-top:12px" data-act="st-comprar-cerrar">Entendido, ver productos</button></div></div>`;
