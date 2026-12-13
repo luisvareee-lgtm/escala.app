@@ -85,7 +85,7 @@ function stock() {
 const fmtS = n => n < 0 ? '−' + fmt(-n) : fmt(n);
 const fila = (t, v, cls = '', tip = '') => `<div class="srow ${cls}"${tip ? ` title="${esc(tip)}"` : ''}><span>${t}</span><span class="v">${v}</span></div>`;
 export function vistaResultado() {
-  if (!can('resultado')) return bloqueo('📊 Resultado del negocio', 'Tu ganancia real: ventas, costo de la mercadería y gastos del mes.', 'resultado');
+  if (!can('resultado')) return bloqueo('Resultado del negocio', 'Tu ganancia real: ventas, costo de la mercadería y gastos del mes.', 'resultado');
   const M = calcularResultado(), S = stock(), hoy = new Date().toISOString().slice(0, 10);
   const GL = M.G.filter(g => !R.cat || g.categoria === R.cat);
   return `<div class="seg" role="group" aria-label="Período" style="margin-bottom:12px;flex-wrap:wrap">${PER.map(([k, n]) => `<button class="${R.per === k ? 'on' : ''}" data-act="r-per" data-k="${k}">${n}</button>`).join('')}</div>
@@ -93,7 +93,7 @@ export function vistaResultado() {
     <div class="kpi"><small>Ganancia neta</small><b class="${M.neta < 0 ? 'neg' : 'pos'}">${fmtS(M.neta)}</b><i>${M.margen == null ? 'sin ventas' : M.margen + '% de lo vendido'}</i></div>
     <div class="kpi"><small>Cobrado</small><b>${fmt(M.cobrado)}</b><i>${fmt(M.porCobrar)} por cobrar</i></div>
     <div class="kpi"><small>Salidas (gastos, fijos y compras)</small><b>${fmt(M.gastos + M.compras + M.fijos)}</b><i>${M.G.filter(g => g.tipo !== 'ingreso').length} ${M.G.filter(g => g.tipo !== 'ingreso').length === 1 ? 'movimiento' : 'movimientos'}</i></div></div>
-  <div class="grid2"><div class="cc"><h3>📒 Estado de resultado</h3>
+  <div class="grid2"><div class="cc"><h3>Estado de resultado</h3>
     ${fila('Ventas de productos', fmt(M.ventas))}
     ${fila('− Costo de lo vendido', fmt(M.costo), '', 'Costo de cada producto al momento de la venta')}
     ${fila('<b>= Ganancia bruta</b>', '<b>' + fmtS(M.bruta) + '</b>')}
@@ -102,7 +102,7 @@ export function vistaResultado() {
     ${M.fijos ? fila('− Gastos fijos (de Ajustes)', fmt(M.fijos), '', 'El gasto fijo mensual que cargaste en Ajustes, por cada mes del período') : ''}
     ${fila('<b>= Ganancia neta</b>', `<b class="${M.neta < 0 ? 'neg' : 'pos'}">${fmtS(M.neta)}</b>`, 'tot')}
     <p class="hint" style="margin-top:6px">Los envíos cobrados (${fmt(M.envios)}) no cuentan como ganancia: se los pagás al transporte. Las compras de mercadería (${fmt(M.compras)}) tampoco se restan acá, porque el costo de lo vendido ya incluye la mercadería${M.sinCosto ? `. ${M.sinCosto} líneas sin costo conocido (producto borrado)` : ''}.</p></div>
-  <div class="cc"><h3>💵 Caja del período</h3>
+  <div class="cc"><h3>Caja del período</h3>
     ${fila('Entró (pedidos cobrados)', fmt(M.cobrado))}
     ${M.ingresos ? fila('Otros ingresos (cargados en Caja)', fmt(M.ingresos)) : ''}
     ${fila('Salió en compras', fmt(M.compras))}
@@ -110,8 +110,8 @@ export function vistaResultado() {
     ${M.comisiones ? fila('Comisiones', fmt(M.comisiones)) : ''}
     ${fila('<b>Diferencia</b>', `<b class="${M.cobrado + M.ingresos - M.compras - M.gastos - M.fijos - M.comisiones < 0 ? 'neg' : 'pos'}">${fmtS(M.cobrado + M.ingresos - M.compras - M.gastos - M.fijos - M.comisiones)}</b>`, 'tot')}
     <p class="hint" style="margin-top:6px">Es la plata que entró menos la que salió. Si compraste mercadería para stock, la caja baja aunque el negocio gane.</p>
-    <button class="btn btn-s btn-sm" style="margin-top:8px" data-act="p-tab" data-k="caja">💵 Ver la caja día por día (efectivo y transferencia)</button></div></div>
-  <div class="cc"><h3>➕ Cargar gasto o compra</h3><div id="gm"></div>
+    <button class="btn btn-s btn-sm" style="margin-top:8px" data-act="p-tab" data-k="caja">Ver caja día por día</button></div></div>
+  <div class="cc"><h3>Cargar gasto o compra</h3><div id="gm"></div>
     <form data-submit="r-gasto" class="gasto-f">
       <div class="seg" role="group" aria-label="Tipo"><label><input type="radio" name="tipo" value="gasto" checked> Gasto</label><label><input type="radio" name="tipo" value="compra"> Compra de mercadería</label></div>
       <div class="row2"><div class="fg"><label class="flabel" for="g-con">Concepto</label><input class="fi" id="g-con" name="concepto" maxlength="120" required placeholder="Ej: Publicidad en Instagram"></div>
@@ -119,17 +119,17 @@ export function vistaResultado() {
       <div class="row2"><div class="fg"><label class="flabel" for="g-cat">Categoría</label><select class="fi" id="g-cat" name="categoria">${CATS_GASTO.map(c => `<option>${c}</option>`).join('')}</select></div>
       <div class="fg"><label class="flabel" for="g-fec">Fecha</label><input class="fi" id="g-fec" name="fecha" type="date" value="${hoy}" max="${hoy}" required></div></div>
       <div class="row2"><div class="fg"><label class="flabel" for="g-prov">Proveedor (opcional)</label><input class="fi" id="g-prov" name="proveedor" maxlength="80"></div>
-      <div class="fg"><span class="flabel">¿Cómo lo pagaste?</span><div class="seg" role="radiogroup" aria-label="Medio"><label><input type="radio" name="medio" value="efectivo" checked> 💵 Efectivo</label><label><input type="radio" name="medio" value="transferencia"> 🏦 Transferencia</label></div></div></div>
+      <div class="fg"><span class="flabel">¿Cómo lo pagaste?</span><div class="seg" role="radiogroup" aria-label="Medio"><label><input type="radio" name="medio" value="efectivo" checked> Efectivo</label><label><input type="radio" name="medio" value="transferencia"> Transferencia</label></div></div></div>
       <button class="btn btn-p btn-sm" type="submit">Guardar</button></form></div>
   <div class="grid2"><div class="cc"><h3>Gastos por categoría</h3>${barras(M.cats.map(c => ({ ...c, tip: c.label + ' · ' + fmt(c.v) })), fmt)}</div>
   <div class="cc"><h3>Movimientos ${R.cat ? '· ' + esc(R.cat) + ' <button class="tag" data-act="r-cat" data-c="">✕</button>' : ''}</h3>
-    ${GL.slice(0, R.lim).map(g => `<div class="srow"><span>${g.tipo === 'compra' ? '📦' : g.tipo === 'ingreso' ? '➕' : '🧾'} ${esc(g.concepto)}<br><small class="muted">${fechaG(g).toLocaleDateString('es-AR')} · <button class="linkb" data-act="r-cat" data-c="${esc(g.categoria)}">${esc(g.categoria)}</button>${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</small></span><span style="display:flex;gap:6px;align-items:center"><span class="v${g.tipo === 'ingreso' ? ' pos' : ''}">${g.tipo === 'ingreso' ? '+' : ''}${fmt(g.monto)}</span><button class="btn btn-s btn-sm" data-act="r-del" data-id="${g.id}" aria-label="Borrar ${esc(g.concepto)}">✕</button></span></div>`).join('') || '<p class="muted">Sin gastos ni compras en este período.</p>'}
+    ${GL.slice(0, R.lim).map(g => `<div class="srow"><span>${esc(g.concepto)}<br><small class="muted">${g.tipo === 'compra' ? 'Compra' : g.tipo === 'ingreso' ? 'Ingreso' : 'Gasto'} · ${fechaG(g).toLocaleDateString('es-AR')} · <button class="linkb" data-act="r-cat" data-c="${esc(g.categoria)}">${esc(g.categoria)}</button>${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</small></span><span style="display:flex;gap:6px;align-items:center"><span class="v${g.tipo === 'ingreso' ? ' pos' : ''}">${g.tipo === 'ingreso' ? '+' : ''}${fmt(g.monto)}</span><button class="btn btn-s btn-sm" data-act="r-del" data-id="${g.id}" aria-label="Borrar ${esc(g.concepto)}">✕</button></span></div>`).join('') || '<p class="muted">Sin gastos ni compras en este período.</p>'}
     ${GL.length > R.lim ? `<button class="btn btn-s btn-sm" data-act="r-mas">Ver más (${GL.length - R.lim})</button>` : ''}</div></div>
-  <div class="grid2"><div class="cc"><h3>🏆 Más rentables</h3>${barras(M.top.map(x => ({ label: x.label, v: Math.max(0, x.v), tip: x.label + ' · ' + x.u + ' u. · ganancia ' + fmt(x.v) + ' de ' + fmt(x.venta) })), fmt)}</div>
-  <div class="cc"><h3>📍 Ventas por zona</h3>${barras(M.zonas, fmt)}</div></div>
-  <div class="cc"><h3>🏷️ Valor del stock</h3>${S.n ? `<div class="kpis kpis3"><div class="kpi"><small>Al costo</small><b>${fmt(S.c)}</b><i>${S.u} unidades · ${S.n} productos</i></div><div class="kpi"><small>A precio minorista</small><b>${fmt(S.min)}</b><i>si vendés todo al público</i></div>${P.t.modalidad !== 'minorista' ? `<div class="kpi"><small>A precio mayorista x12</small><b>${fmt(S.may)}</b><i>vendiendo por cantidad</i></div>` : ''}</div>` : '<p class="muted">Cargá el stock en tus productos para ver cuánto vale tu mercadería.</p>'}</div>
-  <div class="grid2"><div class="cc"><h3>⚠️ Por agotarse (${S.umbral} o menos)</h3>${S.agot.slice(0, 8).map(p => `<div class="srow" data-act="p-editar" data-id="${p.id}" role="button" tabindex="0" style="cursor:pointer"><span>${esc(p.nombre)}</span><span class="v ${p.stock <= 0 ? 'neg' : ''}">${p.stock <= 0 ? 'agotado' : p.stock}</span></div>`).join('') || '<p class="muted">Sin alertas (o sin control de stock).</p>'}</div>
-  <div class="cc"><h3>💤 Sin ventas en 60 días</h3>${S.sinRot.length ? `<p class="hint" style="margin-bottom:6px">${S.sinRot.length} productos${S.inmov ? ' · ' + fmt(S.inmov) + ' inmovilizados al costo' : ''}. Probá una oferta o un combo.</p>` + S.sinRot.slice(0, 8).map(p => `<div class="srow" data-act="p-editar" data-id="${p.id}" role="button" tabindex="0" style="cursor:pointer"><span>${esc(p.nombre)}</span><span class="v">${p.stock != null ? p.stock + ' u.' : ''}</span></div>`).join('') : '<p class="muted">Todo lo que tiene más de 60 días se vendió al menos una vez.</p>'}</div></div>`;
+  <div class="grid2"><div class="cc"><h3>Más rentables</h3>${barras(M.top.map(x => ({ label: x.label, v: Math.max(0, x.v), tip: x.label + ' · ' + x.u + ' u. · ganancia ' + fmt(x.v) + ' de ' + fmt(x.venta) })), fmt)}</div>
+  <div class="cc"><h3>Ventas por zona</h3>${barras(M.zonas, fmt)}</div></div>
+  <div class="cc"><h3>Valor del stock</h3>${S.n ? `<div class="kpis kpis3"><div class="kpi"><small>Al costo</small><b>${fmt(S.c)}</b><i>${S.u} unidades · ${S.n} productos</i></div><div class="kpi"><small>A precio minorista</small><b>${fmt(S.min)}</b><i>si vendés todo al público</i></div>${P.t.modalidad !== 'minorista' ? `<div class="kpi"><small>A precio mayorista x12</small><b>${fmt(S.may)}</b><i>vendiendo por cantidad</i></div>` : ''}</div>` : '<p class="muted">Cargá el stock en tus productos para ver cuánto vale tu mercadería.</p>'}</div>
+  <div class="grid2"><div class="cc"><h3>Por agotarse (${S.umbral} o menos)</h3>${S.agot.slice(0, 8).map(p => `<div class="srow" data-act="p-editar" data-id="${p.id}" role="button" tabindex="0" style="cursor:pointer"><span>${esc(p.nombre)}</span><span class="v ${p.stock <= 0 ? 'neg' : ''}">${p.stock <= 0 ? 'agotado' : p.stock}</span></div>`).join('') || '<p class="muted">Sin alertas (o sin control de stock).</p>'}</div>
+  <div class="cc"><h3>Sin ventas en 60 días</h3>${S.sinRot.length ? `<p class="hint" style="margin-bottom:6px">${S.sinRot.length} productos${S.inmov ? ' · ' + fmt(S.inmov) + ' inmovilizados al costo' : ''}. Probá una oferta o un combo.</p>` + S.sinRot.slice(0, 8).map(p => `<div class="srow" data-act="p-editar" data-id="${p.id}" role="button" tabindex="0" style="cursor:pointer"><span>${esc(p.nombre)}</span><span class="v">${p.stock != null ? p.stock + ' u.' : ''}</span></div>`).join('') : '<p class="muted">Todo lo que tiene más de 60 días se vendió al menos una vez.</p>'}</div></div>`;
 }
 
 on('r-per', d => { R.per = d.k; R.lim = 20; P.repintar(); });
