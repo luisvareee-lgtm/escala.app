@@ -12,7 +12,7 @@ import { RUBROS } from './rubro.js';
 import { PRESETS_RUBRO, FX_TXT, presetDe, estiloDe, heroCfg, catbanCfg, destacadosOn, planBanners, fotoBanner } from './estilos.js';
 export { PRESETS_RUBRO } from './estilos.js';
 
-const TIPOS = [['retiro', '🏪 Retiro en el local'], ['envio', '🚚 Envío a domicilio'], ['moto', '🛵 Moto / cadete'], ['correo', '📮 Correo / transporte'], ['acordar', '💬 A coordinar']];
+const TIPOS = [['retiro', 'Retiro en el local'], ['envio', 'Envío a domicilio'], ['moto', 'Moto / cadete'], ['correo', 'Correo / transporte'], ['acordar', 'A coordinar']];
 const DATOS = [['dni', 'DNI / CUIT'], ['localidad', 'Localidad'], ['provincia', 'Provincia'], ['cp', 'Código postal'], ['nota', 'Aclaraciones del cliente']];
 const E = { lista: null, gratis: null, aviso: null, datos: null, rev: null, revM: null, pagos: null, alias: null, titular: null, pds: null, msg: '', err: '' };
 const D = { d: null, disp: 'cel', msg: '', err: '', subiendo: null, vtq: {}, subRb: null, color: null, tema: null };
@@ -21,7 +21,7 @@ const clon = x => JSON.parse(JSON.stringify(x));
 const lista = () => (E.lista = E.lista || clon(Array.isArray(P.t.envios) ? P.t.envios : []));
 const datos = () => (E.datos = E.datos || Object.assign({}, P.t.datos_checkout || { localidad: 'opcional' }));
 // medios de pago (solo si la base ya tiene la columna; si no, la sección no aparece y la tienda ofrece los tres)
-const PAGOS = [['transferencia', '🏦', 'Transferencia bancaria', 'El ticket muestra tu alias / CBU (lo cargás acá abajo).'], ['efectivo', '💵', 'Efectivo / contra entrega', 'Lo coordinan por WhatsApp.'], ['link', '💳', 'Link de pago / Mercado Pago', 'Si conectaste Mercado Pago, el cliente paga online al confirmar; si no, le mandás el link por WhatsApp.']];
+const PAGOS = [['transferencia', '', 'Transferencia bancaria', 'El ticket muestra tu alias / CBU (lo cargás acá abajo).'], ['efectivo', '', 'Efectivo / contra entrega', 'Lo coordinan por WhatsApp.'], ['link', '', 'Link de pago / Mercado Pago', 'Si conectaste Mercado Pago, el cliente paga online al confirmar; si no, le mandás el link por WhatsApp.']];
 const hayPagos = () => Array.isArray(P.t.pagos_activos);
 const pagos = () => (E.pagos = E.pagos || PAGOS.map(p => p[0]).filter(k => !hayPagos() || !P.t.pagos_activos.length || P.t.pagos_activos.includes(k)));
 const nuevaVitrina = v => { const x = Object.assign({ activo: true, titulo: '', modo: 'auto', ids: [], categoria: '', pos: 'arriba' }, v || {}); if (!Array.isArray(x.ids)) x.ids = []; return x; };
@@ -62,8 +62,8 @@ const usdVista = () => !('tienda_usd' in P.t) ? {} : can('usd') ? usdCampos() : 
 const usdSucio = () => E.usd != null && 'tienda_usd' in P.t && can('usd') && JSON.stringify(usdCampos()) !== JSON.stringify({ tienda_usd: P.t.tienda_usd || 'no', usd_cotizacion: P.t.usd_cotizacion != null ? Number(P.t.usd_cotizacion) : null, usd_cuenta: P.t.usd_cuenta || null, usdt_red: P.t.usdt_wallet ? P.t.usdt_red : null, usdt_wallet: P.t.usdt_wallet || null, usd_efectivo: !!P.t.usd_efectivo, ...('usd_pesos' in P.t ? { usd_pesos: !!P.t.usd_pesos } : {}), ...('usd_desde' in P.t ? { usd_desde: P.t.usd_desde ?? null } : {}) });
 function usdHtml() {
   if (!('tienda_usd' in P.t)) return '';
-  const tit = '<h3 style="margin-top:12px" id="usd">💵 Vender en dólares o USDT</h3>';
-  if (!can('usd')) return tit + bloqueo('💵 Vender en dólares o USDT', 'Mostrá tus precios en dólares con tu cotización y cobrá por transferencia a una cuenta en dólares, en USDT o en efectivo.', 'usd');
+  const tit = '<h3 style="margin-top:14px" id="usd">Vender en dólares o USDT</h3>';
+  if (!can('usd')) return tit + bloqueo('Vender en dólares o USDT', 'Mostrá tus precios en dólares con tu cotización y cobrá por transferencia a una cuenta en dólares, en USDT o en efectivo.', 'usd');
   const u = usdB(), cot = u.cot > 0 ? u.cot : Number(P.t.cotizacion_usd) || 0, c = usdCampos();
   const medios = (c.usd_cuenta ? 1 : 0) + (c.usdt_wallet ? 1 : 0) + (c.usd_efectivo ? 1 : 0) + (c.usd_pesos ? 1 : 0);
   const ej = 24900, conNiv = 'usd_desde' in P.t && P.t.modalidad !== 'minorista' && can('escalas'), MODOS = [['no', 'Solo pesos'], ['boton', 'Pesos y dólares'], ['solo', 'Solo dólares'], ...(conNiv || u.modo === 'niveles' ? [['niveles', 'Dólares por mayor']] : [])];
@@ -73,22 +73,22 @@ function usdHtml() {
   <p class="hint" style="margin:6px 0 10px">${u.modo === 'boton' ? 'Tu cliente ve los precios en pesos y con un botón ($ / US$) los pasa a dólares.' : u.modo === 'solo' ? 'Tu cliente ve y paga todo en dólares.' : u.modo === 'niveles' ? 'Hasta la cantidad que elijas, en pesos. Si el pedido llega a esa cantidad, todo el pedido va en dólares.' : 'La tienda vende en pesos, como siempre.'}</p>
   ${u.modo === 'niveles' ? `<div class="fg"><label class="flabel" for="us-desde">En dólares desde</label><select class="fi" id="us-desde" data-change="us-set" data-k="desde">${q.map(n => `<option value="${n}" ${desde === n ? 'selected' : ''}>x${n}${n === q[2] ? ' o más' : ''}</option>`).join('')}</select>${escalasPropias(P.t).length ? '<p class="hint">Tus otras escalas eligen el suyo en Ajustes.</p>' : ''}</div>` : ''}
   ${u.modo === 'no' ? '' : `
-  <div class="fg us-cot-f"><label class="flabel" for="us-cot">💱 Tu cotización del dólar (cuántos pesos vale US$ 1)</label><input class="fi" id="us-cot" type="number" min="1" step="0.01" inputmode="decimal" value="${u.cot > 0 ? u.cot : ''}" placeholder="${Number(P.t.cotizacion_usd) || ''}" data-input="us-set" data-k="cot">
+  <div class="fg us-cot-f"><label class="flabel" for="us-cot">Cotización del dólar (pesos por US$ 1)</label><input class="fi" id="us-cot" type="number" min="1" step="0.01" inputmode="decimal" value="${u.cot > 0 ? u.cot : ''}" placeholder="${Number(P.t.cotizacion_usd) || ''}" data-input="us-set" data-k="cot">
     <p class="hint">Vacía, se usa la de Ajustes (${fmt(P.t.cotizacion_usd)}). Si cobrás al dólar del día, actualizala cada mañana.${cot > 0 ? ` Ejemplo: un producto de ${fmt(ej)} se ve a <b>US$ ${(ej / cot).toFixed(2).replace('.', ',')}</b>.` : ''}</p></div>
-  <h3 style="margin-top:10px" id="us-cobros">💳 Cómo te pagan</h3>
+  <h3 style="margin-top:12px" id="us-cobros">Cómo te pagan</h3>
   <p class="hint" style="margin-bottom:6px">Tildá las que aceptás. Tu cliente elige una al confirmar el pedido y recibe los datos en el ticket.</p>
   <div class="us-ops">
-  ${usOp('ef', '💵', 'Dólares en efectivo', 'Lo coordinan por WhatsApp.', u.ef, '')}
-  ${usOp('cta', '🏦', 'Transferencia en dólares', 'A tu cuenta en dólares.', u.ctaOn, `<label class="flabel" for="us-cta">Datos de tu cuenta en dólares</label><textarea class="fi" id="us-cta" rows="2" maxlength="300" data-input="us-set" data-k="cuenta" placeholder="Banco, caja de ahorro en dólares, CBU o alias y titular">${esc(u.cuenta || '')}</textarea><p class="hint">Se le muestra al cliente después de confirmar el pedido.</p>`)}
-  ${usOp('usdt', '🪙', 'USDT', 'A tu billetera cripto.', u.usdtOn, `<div class="row2"><div class="fg"><label class="flabel" for="us-red">Red</label><select class="fi" id="us-red" data-change="us-set" data-k="red">${RED_USDT.map(([k, n]) => `<option value="${k}" ${u.red === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+  ${usOp('ef', '', 'Dólares en efectivo', 'Lo coordinan por WhatsApp.', u.ef, '')}
+  ${usOp('cta', '', 'Transferencia en dólares', 'A tu cuenta en dólares.', u.ctaOn, `<label class="flabel" for="us-cta">Datos de tu cuenta en dólares</label><textarea class="fi" id="us-cta" rows="2" maxlength="300" data-input="us-set" data-k="cuenta" placeholder="Banco, caja de ahorro en dólares, CBU o alias y titular">${esc(u.cuenta || '')}</textarea><p class="hint">Se le muestra al cliente después de confirmar el pedido.</p>`)}
+  ${usOp('usdt', '', 'USDT', 'A tu billetera cripto.', u.usdtOn, `<div class="row2"><div class="fg"><label class="flabel" for="us-red">Red</label><select class="fi" id="us-red" data-change="us-set" data-k="red">${RED_USDT.map(([k, n]) => `<option value="${k}" ${u.red === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fg"><label class="flabel" for="us-w">Tu billetera (dirección)</label><input class="fi" id="us-w" maxlength="120" autocomplete="off" spellcheck="false" value="${esc(u.wallet || '')}" data-input="us-set" data-k="wallet" placeholder="Ej: TX9a…"></div></div>
     <p class="hint">Revisá bien la dirección y la red: un envío a otra red o a otra dirección no se puede recuperar.</p>`)}
-  ${'usd_pesos' in P.t ? usOp('ars', '🏦', 'Transferencia en pesos a la cotización del día', `El cliente ve el total en dólares y cuánto es en pesos${cot > 0 ? ` (US$ 1 = ${fmt(cot)})` : ''}.`, u.ars, soloUsd() ? `<div class="row2"><div class="fg"><label class="flabel" for="us-alias">Alias / CBU</label><input class="fi" id="us-alias" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(aliasV())}" data-input="en-alias" placeholder="Ej: filstore.mp"></div>${'titular_cobro' in P.t ? `<div class="fg"><label class="flabel" for="us-tit">A nombre de</label><input class="fi" id="us-tit" maxlength="80" autocomplete="off" value="${esc(titularV())}" data-input="en-titular" placeholder="Ej: Fil Store"></div>` : ''}</div><p class="hint">Vacío: el ticket dice “pasámelo por acá” y se lo mandás vos.</p>` : `<p class="hint">Usa tu alias / CBU de arriba${String(aliasV()).trim() ? ` (${esc(aliasV())})` : ': cargalo para que salga en el ticket'}.</p>`) : ''}
+  ${'usd_pesos' in P.t ? usOp('ars', '', 'Transferencia en pesos a la cotización del día', `El cliente ve el total en dólares y cuánto es en pesos${cot > 0 ? ` (US$ 1 = ${fmt(cot)})` : ''}.`, u.ars, soloUsd() ? `<div class="row2"><div class="fg"><label class="flabel" for="us-alias">Alias / CBU</label><input class="fi" id="us-alias" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(aliasV())}" data-input="en-alias" placeholder="Ej: filstore.mp"></div>${'titular_cobro' in P.t ? `<div class="fg"><label class="flabel" for="us-tit">A nombre de</label><input class="fi" id="us-tit" maxlength="80" autocomplete="off" value="${esc(titularV())}" data-input="en-titular" placeholder="Ej: Fil Store"></div>` : ''}</div><p class="hint">Vacío: el ticket dice “pasámelo por acá” y se lo mandás vos.</p>` : `<p class="hint">Usa tu alias / CBU de arriba${String(aliasV()).trim() ? ` (${esc(aliasV())})` : ': cargalo para que salga en el ticket'}.</p>`) : ''}
   </div>
   ${medios ? '' : '<div class="err-box" style="margin-top:8px">Tildá al menos una forma de cobro en dólares (con sus datos). Mientras tanto, la tienda sigue en pesos.</div>'}`}`;
 }
 // v2.52 · una forma de cobro en dólares: la tilde y, si está tildada, sus datos
-const usOp = (k, ico, tit, sub, on, campos) => `<div class="us-op${on ? ' on' : ''}"><label class="chk"><input type="checkbox" data-change="us-op" data-k="${k}" ${on ? 'checked' : ''}><span><b>${ico} ${tit}</b><br><small class="muted">${sub}</small></span></label>${on && campos ? `<div class="us-op-f">${campos}</div>` : ''}</div>`;
+const usOp = (k, ico, tit, sub, on, campos) => `<div class="us-op${on ? ' on' : ''}"><label class="chk"><input type="checkbox" data-change="us-op" data-k="${k}" ${on ? 'checked' : ''}><span><b>${ico ? ico + ' ' : ''}${tit}</b><br><small class="muted">${sub}</small></span></label>${on && campos ? `<div class="us-op-f">${campos}</div>` : ''}</div>`;
 // en "Solo dólares" los medios en pesos no van: se muestra solo "Cómo te pagan" (en dólares) y el alias va adentro de la transferencia en pesos
 const soloUsd = () => 'tienda_usd' in P.t && can('usd') && usdB().modo === 'solo';
 on('us-modo', d => { usdB().modo = ['no', 'boton', 'solo', 'niveles'].includes(d.k) ? d.k : 'no'; P.repintar(); previaSync(); });
@@ -104,8 +104,8 @@ export const vistaDisenoSec = sec => vistaDiseno(sec);
 const aliasV = () => E.alias != null ? E.alias : (P.t.alias_cobro || '');
 function aliasHtml() {
   const tr = !hayPagos() || pagos().includes('transferencia'), mp = !hayPagos() || pagos().includes('link');
-  return (tr ? `<div class="fg"><label class="flabel" for="en-alias">🏦 Alias / CBU para transferencias</label><input class="fi" id="en-alias" name="alias_cobro" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(aliasV())}" data-input="en-alias" placeholder="Ej: bazar.luna.mp"><p class="hint">Aparece en el ticket cuando tu cliente elige transferencia. Vacío: el ticket dice “pasámelo por acá” y se lo mandás vos.</p></div>${'titular_cobro' in P.t ? `<div class="fg"><label class="flabel" for="en-titular">👤 A nombre de</label><input class="fi" id="en-titular" maxlength="80" autocomplete="off" value="${esc(titularV())}" data-input="en-titular" placeholder="Ej: Luna Bazar S.R.L."></div>` : ''}` : '')
-    + (mp ? `<p class="hint en-mp">💳 Para que paguen con Mercado Pago dentro del carrito, conectalo en <button type="button" class="linkb" data-act="en-ir-mp">Ajustes → 🔌 Integraciones</button>.</p>` : '');
+  return (tr ? `<div class="fg"><label class="flabel" for="en-alias">Alias / CBU para transferencias</label><input class="fi" id="en-alias" name="alias_cobro" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(aliasV())}" data-input="en-alias" placeholder="Ej: bazar.luna.mp"><p class="hint">Aparece en el ticket cuando tu cliente elige transferencia. Vacío: el ticket dice “pasámelo por acá” y se lo mandás vos.</p></div>${'titular_cobro' in P.t ? `<div class="fg"><label class="flabel" for="en-titular">A nombre de</label><input class="fi" id="en-titular" maxlength="80" autocomplete="off" value="${esc(titularV())}" data-input="en-titular" placeholder="Ej: Luna Bazar S.R.L."></div>` : ''}` : '')
+    + (mp ? `<p class="hint en-mp">Para que paguen con Mercado Pago dentro del carrito, conectalo en <button type="button" class="linkb" data-act="en-ir-mp">Ajustes → Integraciones</button>.</p>` : '');
 }
 on('en-alias', (d, el) => { E.alias = el.value; });
 // v2.47 · a nombre de quién está la cuenta (sale en el ticket y en el mensaje de "pedido recibido")
@@ -119,7 +119,7 @@ const minimoTxt = t => { const m = Number(t.compra_minima) || 0, u = Number(t.co
   return m > 0 && u > 0 ? `${fmt(m)} ${t.compra_minima_modo === 'ambos' ? 'y' : 'o'} ${un}` : m > 0 ? fmt(m) : u > 0 ? un : 'sin mínimo'; };
 function vistaEnvios() {
   const L = lista(), t = P.t, dc = datos();
-  return `<div class="tt-uno"><div class="cc" id="envios" data-asistente="envios" data-prev="envios"><h3>💳 Cobros y envíos</h3>${asisSwitch()}${box(E.msg, E.err)}
+  return `<div class="tt-uno"><div class="cc" id="envios" data-asistente="envios" data-prev="envios"><h3>Cobros y envíos</h3>${asisSwitch()}${box(E.msg, E.err)}
   <p class="hint" style="margin-bottom:8px">Tu cliente elige uno al confirmar el pedido. El costo lo suma el sistema (no lo puede cambiar el comprador). Si no cargás ninguno, se coordina por WhatsApp.</p>
   ${L.map((x, i) => `<div class="env-row${x.activo === false ? ' off' : ''}">
     <div class="row2"><div class="fg"><label class="flabel" for="en-n${i}">Nombre</label><input class="fi" id="en-n${i}" maxlength="60" value="${esc(x.nombre)}" data-input="en-set" data-i="${i}" data-k="nombre" placeholder="Ej: Vía Cargo a sucursal"></div>
@@ -129,19 +129,19 @@ function vistaEnvios() {
     ${x.tipo === 'moto' ? `<div class="fg en-zona"><label class="flabel" for="en-z${i}">Llega a</label><select class="fi" id="en-z${i}" data-change="en-set" data-i="${i}" data-k="zona"><option value="amba" ${x.zona === 'amba' ? 'selected' : ''}>Solo CABA y GBA (según el código postal)</option><option value="" ${x.zona === 'amba' ? '' : 'selected'}>Cualquier zona</option></select><p class="hint">Con “Solo CABA y GBA”, la opción le aparece al cliente solo si su código postal es de CABA o del Gran Buenos Aires (1000 a 1999).</p></div>` : ''}
     <div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><label class="flabel" style="margin:0"><input type="checkbox" data-change="en-act" data-i="${i}" ${x.activo === false ? '' : 'checked'}> Disponible</label><button class="btn btn-s btn-sm" data-act="en-del" data-i="${i}" aria-label="Quitar ${esc(x.nombre)}">Quitar</button></div></div>`).join('') || '<p class="muted" style="margin-bottom:8px">Sin métodos de envío cargados.</p>'}
   ${L.length < 12 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px"><button class="btn btn-s btn-sm" data-act="en-add" data-t="retiro">+ Retiro</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="moto">+ Moto</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="correo">+ Correo / transporte</button><button class="btn btn-s btn-sm" data-act="en-add" data-t="acordar">+ A coordinar</button></div>` : ''}
-  ${soloUsd() ? usdHtml() : `${hayPagos() ? `<h3 style="margin-top:6px">💳 Medios de pago</h3>
+  ${soloUsd() ? usdHtml() : `${hayPagos() ? `<h3 style="margin-top:12px">Medios de pago</h3>
   <p class="hint" style="margin-bottom:2px">Tildá los que aceptás. Tu cliente elige uno al confirmar; tiene que quedar al menos uno.</p>
-  <div class="pg-list">${PAGOS.map(([k, i, n, d]) => `<label class="chk"><input type="checkbox" data-change="en-pago" data-k="${k}" ${pagos().includes(k) ? 'checked' : ''}><span><b>${i} ${n}</b><br><small class="muted">${d}</small></span></label>`).join('')}</div>` : ''}
+  <div class="pg-list">${PAGOS.map(([k, i, n, d]) => `<label class="chk"><input type="checkbox" data-change="en-pago" data-k="${k}" ${pagos().includes(k) ? 'checked' : ''}><span><b>${i ? i + ' ' : ''}${n}</b><br><small class="muted">${d}</small></span></label>`).join('')}</div>` : ''}
   ${aliasHtml()}
   ${usdHtml()}`}
-  <h3 style="margin-top:6px">🧾 Datos que le pedís al cliente</h3>
+  <h3 style="margin-top:12px">Datos del cliente</h3>
   <p class="hint" style="margin-bottom:6px">Nombre y WhatsApp se piden siempre. La dirección (calle y altura, piso/depto, localidad, provincia, código postal y referencias) aparece sola cuando elige un envío.</p>
-  ${'pedir_direccion_siempre' in t ? `<label class="chk en-pds"><input type="checkbox" data-change="en-pds" ${pdsV() ? 'checked' : ''}><span><b>📍 Pedir siempre la dirección</b><br><small class="muted">Aunque elija retiro en el local (por ejemplo, para facturar o para tener la dirección de tus clientes).</small></span></label>` : ''}
+  ${'pedir_direccion_siempre' in t ? `<label class="chk en-pds"><input type="checkbox" data-change="en-pds" ${pdsV() ? 'checked' : ''}><span><b>Pedir siempre la dirección</b><br><small class="muted">Aunque elija retiro en el local (por ejemplo, para facturar o para tener la dirección de tus clientes).</small></span></label>` : ''}
   <div class="dc-grid">${DATOS.map(([k, n]) => `<label class="flabel" for="dc-${k}">${n}</label><select class="fi" id="dc-${k}" data-change="dc-set" data-k="${k}">${[['no', 'No pedir'], ['opcional', 'Opcional'], ['obligatorio', 'Obligatorio']].map(([v, l]) => `<option value="${v}" ${(dc[k] || 'no') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`).join('')}</div>
-  <h3 style="margin-top:12px">📏 Reglas de compra</h3>
+  <h3 style="margin-top:14px">Reglas de compra</h3>
   <div class="fg"><label class="flabel" for="en-gr">Envío gratis desde $ (0 = nunca)</label><input class="fi" id="en-gr" type="number" min="0" value="${E.gratis != null ? E.gratis : Number(t.envio_gratis_desde || 0)}" data-input="en-gr"></div>
   ${can('stock') ? `<div class="fg"><label class="flabel" for="en-av">Mostrar “¡Últimas N!” cuando quedan (0 = no mostrar)</label><input class="fi" id="en-av" type="number" min="0" max="1000" value="${E.aviso != null ? E.aviso : Number(t.aviso_stock || 0)}" data-input="en-av"></div>` : ''}
-  ${t.modalidad !== 'minorista' ? `<div class="fg"><label class="flabel"><input type="checkbox" data-change="en-rev" ${(E.rev != null ? E.rev : t.reventa_activa) ? 'checked' : ''}> 💰 Mostrar “Tu ganancia”: a cuánto puede revender cada producto y cuánto gana</label>
+  ${t.modalidad !== 'minorista' ? `<div class="fg"><label class="flabel"><input type="checkbox" data-change="en-rev" ${(E.rev != null ? E.rev : t.reventa_activa) ? 'checked' : ''}> Mostrar “Tu ganancia”: a cuánto puede revender cada producto y cuánto gana</label>
     <div class="row2" style="align-items:end"><div class="fg"><label class="flabel" for="en-revm">Recargo sugerido para la reventa %</label><input class="fi" id="en-revm" type="number" min="5" max="500" value="${E.revM != null ? E.revM : Math.round(Number(t.reventa_margen || 0.6) * 100)}" data-input="en-revm"></div><p class="hint">Sobre tu precio x1. Si un producto tiene su “precio sugerido” cargado, se usa ese.</p></div></div>` : ''}
   <p class="hint">Compra mínima${t.modalidad === 'hibrido' ? ' de la lista de revendedores' : ''}: <b>${minimoTxt(t)}</b> (se cambia en Ajustes → Datos y precios). La tienda la muestra arriba y en el carrito con lo que falta.</p>
   <button class="btn btn-p" data-act="en-guardar" style="margin-top:8px">Guardar envíos, pagos, datos y reglas</button></div></div>`;
@@ -172,17 +172,17 @@ function vtUno(v, i, cats) {
 function vtEditor(d) {
   const prods = P.prods || [], cats = [...new Set(prods.map(p => p.categoria))].sort(), cf = d.catfoto;
   const conFoto = c => prods.filter(p => p.categoria === c && p.imagen_url && p.activo !== false);
-  return `<fieldset class="dz-fs" id="dz-vts"><legend>🎠 Carruseles de productos (hasta 4)</legend>
+  return `<fieldset class="dz-fs" id="dz-vts"><legend>Carruseles de productos (hasta 4)</legend>
     <p class="hint" style="margin-bottom:8px">Filas de productos que se deslizan con el dedo o con las flechas y pasan solas si los efectos están activos. Tocando uno se abre su ficha, y se agrega al carrito sin salir.</p>
     ${d.vitrinas.map((v, i) => vtUno(v, i, cats)).join('')}
     ${d.vitrinas.length < 4 ? '<button type="button" class="btn btn-s btn-sm" data-act="dz-vt-add">+ Carrusel</button>' : ''}
-    ${d.vitrinas.length ? '' : `<label class="chk" style="margin-top:8px" data-prev="destacados"><input type="checkbox" data-change="dst-on" ${destacadosOn(d) ? 'checked' : ''}><span><b>⭐ Carrusel de destacados automático</b> 6 a 8 productos con foto, de distintas categorías, distintos en cada visita. Se apaga solo si armás tus propios carruseles.</span></label>`}</fieldset>
-  <fieldset class="dz-fs" id="dz-cf"><legend>🗂️ Comprá por categoría, con fotos <label class="dz-sw"><input type="checkbox" data-change="dz-cf-on" ${cf.activo ? 'checked' : ''}> mostrar</label></legend>
+    ${d.vitrinas.length ? '' : `<label class="chk" style="margin-top:8px" data-prev="destacados"><input type="checkbox" data-change="dst-on" ${destacadosOn(d) ? 'checked' : ''}><span><b>Carrusel de destacados automático</b> 6 a 8 productos con foto, de distintas categorías, distintos en cada visita. Se apaga solo si armás tus propios carruseles.</span></label>`}</fieldset>
+  <fieldset class="dz-fs" id="dz-cf"><legend>Comprá por categoría, con fotos <label class="dz-sw"><input type="checkbox" data-change="dz-cf-on" ${cf.activo ? 'checked' : ''}> mostrar</label></legend>
     <p class="hint">Tarjetas con una foto por categoría, en lugar de los botones de texto. La foto sale sola de un producto de esa categoría; con “Otra foto” elegís cuál.</p>
     ${cf.activo ? `<div class="fg"><label class="flabel" for="dz-cft">Título</label><input class="fi" id="dz-cft" maxlength="40" value="${esc(cf.titulo || '')}" data-input="dz-cf-t" placeholder="Comprá por categoría"></div>
     <div class="dz-cf-list">${cats.map(c => { const img = fotoCategoria(c, prods, cf.fotos), n = prods.filter(p => p.categoria === c).length;
-      return `<div class="dz-cf-it"><span class="dz-cf-im">${img ? `<img src="${esc(img)}" alt="">` : '🏷️'}</span><span class="dz-cf-n">${esc(c)}<small>${n} ${n === 1 ? 'producto' : 'productos'}${img ? '' : ' · sin fotos'}</small></span>${conFoto(c).length > 1 ? `<button type="button" class="btn btn-s btn-sm" data-act="dz-cf-otra" data-c="${esc(c)}">↻ Otra foto</button>` : ''}</div>`; }).join('') || '<p class="muted">Cargá productos para ver tus categorías.</p>'}</div>` : ''}</fieldset>
-  <fieldset class="dz-fs"><legend>✨ Efectos de movimiento <label class="dz-sw"><input type="checkbox" data-change="dz-fx" ${d.efectos !== false ? 'checked' : ''}> activos</label></legend>
+      return `<div class="dz-cf-it"><span class="dz-cf-im">${img ? `<img src="${esc(img)}" alt="">` : '—'}</span><span class="dz-cf-n">${esc(c)}<small>${n} ${n === 1 ? 'producto' : 'productos'}${img ? '' : ' · sin fotos'}</small></span>${conFoto(c).length > 1 ? `<button type="button" class="btn btn-s btn-sm" data-act="dz-cf-otra" data-c="${esc(c)}">Otra foto</button>` : ''}</div>`; }).join('') || '<p class="muted">Cargá productos para ver tus categorías.</p>'}</div>` : ''}</fieldset>
+  <fieldset class="dz-fs"><legend>Efectos de movimiento <label class="dz-sw"><input type="checkbox" data-change="dz-fx" ${d.efectos !== false ? 'checked' : ''}> activos</label></legend>
     <p class="hint">Animaciones suaves que le dan vida a la tienda: los productos aparecen al bajar, la foto se acerca al pasar el mouse, el carrito salta al agregar, las fotos de los banners se mueven despacio y los carruseles pasan solos. Si alguien tiene activado “reducir movimiento” en su celular, no se mueve nada.</p></fieldset>`;
 }
 
@@ -191,7 +191,7 @@ const catsDe = () => { const m = new Map(); (P.prods || []).filter(p => p.activo
 // a dónde lleva el botón de un banner de portada
 function destinos(d, ir) {
   const rb = d.rubros && d.rubros.activo ? d.rubros.lista.filter(r => r.titulo.trim()) : [];
-  const op = [['', 'Al tocar: baja a los productos']].concat(rb.map(r => ['r:' + r.id, '🗂️ Rubro: ' + r.titulo]), rb.length ? [['todo', '🛍️ Todo el catálogo']] : [], catsDe().map(([c]) => ['c:' + c, '🏷️ Categoría: ' + c]));
+  const op = [['', 'Al tocar: baja a los productos']].concat(rb.map(r => ['r:' + r.id, 'Rubro: ' + r.titulo]), rb.length ? [['todo', 'Todo el catálogo']] : [], catsDe().map(([c]) => ['c:' + c, 'Categoría: ' + c]));
   if (ir && !op.some(o => o[0] === ir)) op.push([ir, '(ya no existe: elegí otro)']);
   return op.map(([v, t]) => `<option value="${esc(v)}" ${(ir || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
 }
@@ -208,11 +208,11 @@ function rbUno(r, i, cats, todos) {
     <div class="flabel">Categorías que agrupa <small class="muted">(${r.cats.length} elegidas · quedan como subcategorías, tus productos no cambian)</small></div>
     <div class="dz-rb-cats" role="group" aria-label="Categorías del rubro ${i + 1}">${cats.map(([c, n]) => { const on = r.cats.includes(c), u = !on && usado(c); return `<label class="chipf${on ? ' on' : ''}${u ? ' usada' : ''}"><input type="checkbox" data-change="dz-rb-cat" data-i="${i}" data-c="${esc(c)}" ${on ? 'checked' : ''}>${esc(c)} <b>${n}</b>${u ? `<small> · en ${esc(u.titulo || 'otro rubro')}</small>` : ''}</label>`; }).join('') || '<span class="muted" style="font-size:.8rem">Cargá productos con categoría para armar tus rubros.</span>'}</div>
     ${grupoCat && r.cats.length > 1 ? `<label class="chk" style="margin-top:8px"><input type="checkbox" data-change="dz-rb" data-i="${i}" data-k="suma" ${r.suma ? 'checked' : ''}><span>Sus categorías <b>suman juntas</b> para el precio por cantidad (x3 · x6 · x12). Ej: 2 sérums + 1 contorno de ojos = 3 unidades.</span></label>` : ''}
-    <div class="dz-li dz-rb-img"><span class="dz-ban-th">${fotos.length ? fotos.slice(0, 3).map(f => `<img src="${esc(f)}" alt="">`).join('') : 'Sin fotos'}</span><label class="filebtn">🖼️ ${r.imagen ? 'Cambiar imagen' : 'Imagen propia'}<input type="file" accept="image/*" data-change="dz-rb-img" data-i="${i}"></label>${r.imagen ? `<button type="button" class="btn btn-s btn-sm" data-act="dz-rb-noimg" data-i="${i}">Usar fotos de sus productos</button>` : '<small class="muted">Sin imagen propia usamos 3 fotos de sus productos.</small>'}${D.subRb === i ? '<span class="spin"></span>' : ''}</div></div>`;
+    <div class="dz-li dz-rb-img"><span class="dz-ban-th">${fotos.length ? fotos.slice(0, 3).map(f => `<img src="${esc(f)}" alt="">`).join('') : 'Sin fotos'}</span><label class="filebtn">${r.imagen ? 'Cambiar imagen' : 'Subir imagen'}<input type="file" accept="image/*" data-change="dz-rb-img" data-i="${i}"></label>${r.imagen ? `<button type="button" class="btn btn-s btn-sm" data-act="dz-rb-noimg" data-i="${i}">Usar fotos de sus productos</button>` : '<small class="muted">Sin imagen propia usamos 3 fotos de sus productos.</small>'}${D.subRb === i ? '<span class="spin"></span>' : ''}</div></div>`;
 }
 function rbEditor(d) {
   const r = d.rubros, cats = catsDe(), libres = cats.filter(([c]) => !r.lista.some(x => x.cats.includes(c))).length;
-  return `<fieldset class="dz-fs" id="dz-rbs"><legend>🗂️ Banners de rubro <label class="dz-sw"><input type="checkbox" data-change="dz-rb-on" ${r.activo ? 'checked' : ''}> mostrar</label></legend>
+  return `<fieldset class="dz-fs" id="dz-rbs"><legend>Banners de rubro <label class="dz-sw"><input type="checkbox" data-change="dz-rb-on" ${r.activo ? 'checked' : ''}> mostrar</label></legend>
     <p class="hint" style="margin-bottom:8px">Ordená la portada: en lugar de todos los productos juntos, tu cliente ve hasta 6 banners grandes (por ejemplo “Skincare”, “Maquillaje”, “Fragancias”), cada uno con las categorías que agrupa. Al tocar uno ve solo esos productos, con una pastilla por subcategoría.</p>
     ${r.activo ? `<div class="fg"><label class="flabel" for="dz-rbtt">Título de la portada</label><input class="fi" id="dz-rbtt" maxlength="40" value="${esc(r.titulo)}" data-input="dz-rb-tt" placeholder="Seleccioná la categoría"></div>
     ${r.lista.map((x, i) => rbUno(x, i, cats, r.lista)).join('')}
@@ -221,18 +221,18 @@ function rbEditor(d) {
 }
 // ---- estilo de la tienda y colores (psicología del color) ----
 const PALETAS = [
-  ['#A16207', 'oscuro', 'bronce', '🥇 Lujo y exclusividad', 'El dorado sobre fondo oscuro transmite calidad y precio premium.', 'Perfumes, relojes, joyas, bebidas'],
-  ['#DB2777', 'claro', 'rosa', '🌸 Belleza y cuidado', 'El rosa se asocia con el cuidado personal, la cercanía y el deseo.', 'Cosmética, skincare, maquillaje'],
-  ['#047857', 'claro', 'esmeralda', '🌿 Ahorro y bienestar', 'El verde dice “conviene” y “natural”: ideal para precios mayoristas.', 'Almacén, limpieza, dietética'],
-  ['#2563EB', 'auto', 'magenta', '🛡️ Confianza y tecnología', 'El azul da seguridad: la gente se anima a comprar online.', 'Tecnología, celulares, ferretería'],
-  ['#C2410C', 'claro', 'bronce', '🔥 Ofertas e impulso', 'El naranja da energía y urgencia: invita a comprar ya.', 'Liquidaciones, comida, juguetes'],
-  ['#7C3AED', 'oscuro', 'magenta', '🔮 Moda y creatividad', 'El violeta se ve original y moderno.', 'Ropa, accesorios, regalería']];
+  ['#A16207', 'oscuro', 'bronce', 'Lujo y exclusividad', 'El dorado sobre fondo oscuro transmite calidad y precio premium.', 'Perfumes, relojes, joyas, bebidas'],
+  ['#DB2777', 'claro', 'rosa', 'Belleza y cuidado', 'El rosa se asocia con el cuidado personal, la cercanía y el deseo.', 'Cosmética, skincare, maquillaje'],
+  ['#047857', 'claro', 'esmeralda', 'Ahorro y bienestar', 'El verde comunica conveniencia y cercanía: ideal para precios mayoristas.', 'Almacén, limpieza, dietética'],
+  ['#2563EB', 'auto', 'magenta', 'Confianza y tecnología', 'El azul aporta seguridad y claridad para compras online.', 'Tecnología, celulares, ferretería'],
+  ['#C2410C', 'claro', 'bronce', 'Ofertas e impulso', 'El naranja aporta energía y urgencia comercial.', 'Liquidaciones, comida, juguetes'],
+  ['#7C3AED', 'oscuro', 'magenta', 'Moda y creatividad', 'El violeta se percibe original y contemporáneo.', 'Ropa, accesorios, regalería']];
 const colorAct = () => D.color || P.t.color || '#1d4ba8';
 const temaAct = () => D.tema || P.t.tema || 'auto';
 function estiloEditor(d) {
   const L = lookDe(d), c = colorAct().toLowerCase(), t = temaAct();
   const sw = (k, tit, txt) => `<label class="chk"><input type="checkbox" data-change="dz-look" data-k="${k}" ${L[k] ? 'checked' : ''}><span><b>${tit}</b> ${txt}</span></label>`;
-  return `<fieldset class="dz-fs" id="dz-estilo" data-prev="estilo"><legend>🎨 Colores y estilo</legend>
+  return `<fieldset class="dz-fs" id="dz-estilo" data-prev="estilo"><legend>Colores y estilo</legend>
     <p class="hint" style="margin-bottom:8px">Cada color despierta una sensación distinta en quien compra. Elegí el que va con lo que vendés: cambia el color de los botones y el fondo claro u oscuro de la tienda.</p>
     ${lujoHtml(d)}
     ${estiloDe(d) ? '<p class="hint" id="lx-nota">Con el estilo de lujo, los colores, el fondo y la tipografía salen del estilo (y no hace falta el botón claro/oscuro). Para elegir otros colores, tocá “Volver a mis colores”.</p>' : `<div class="dz-pal">${PALETAS.map(([col, tema, , n, txt, ideal]) => `<button type="button" class="dz-pal-b${c === col.toLowerCase() && t === tema ? ' on' : ''}" data-act="dz-pal" data-c="${col}" data-t="${tema}" aria-pressed="${c === col.toLowerCase() && t === tema}"><i style="background:${col}"></i><span><b>${n}</b><small>${txt}</small><small class="dz-pal-i">Ideal: ${ideal} · fondo ${tema === 'auto' ? 'según el celular' : tema}</small></span></button>`).join('')}</div>
@@ -240,45 +240,45 @@ function estiloEditor(d) {
       <div class="fg"><span class="flabel">Fondo</span><div class="seg" role="group" aria-label="Fondo">${[['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([k, n]) => `<button type="button" class="${t === k ? 'on' : ''}" data-act="dz-tema" data-k="${k}">${n}</button>`).join('')}</div></div></div>
     ${D.color || D.tema ? `<p class="hint" style="margin-top:6px">Color elegido: <b style="color:${esc(colorAct())}">■ ${esc(colorAct())}</b> · fondo ${esc(temaAct())}. Se guarda con “Guardar estilo”. <button type="button" class="btn-link" data-act="dz-pal-no">volver al anterior</button></p>` : ''}`}
     <div class="flabel" style="margin-top:12px">Estilo</div>
-    ${sw('modo', '☀️/🌙 Botón claro u oscuro', 'para que cada cliente elija cómo ver la tienda (se recuerda en su celular).')}
-    ${sw('barra', '🏆 Barra del pedido con niveles', '1u · 3u · 6u · 12u+. Al desbloquear un nivel el celular vibra y la barra lo festeja. Se puede minimizar y muestra la compra mínima.')}
-    ${sw('compacto', '📱 Encabezado compacto', 'más lugar para los productos: el buscador queda arriba y se esconde al bajar, “Cómo comprar” y la lista PDF pasan a botones chicos, y suma “Ordenar por precio”.')}
-    ${sw('limpia', '🏷️ Tarjeta de precio limpia', 'en lugar de los precios por cantidad muestra grande el mejor y chico el de 1 unidad. El flyer pasa a un botón 📲 sobre la foto.')}</fieldset>`;
+    ${sw('modo', 'Botón claro u oscuro', 'para que cada cliente elija cómo ver la tienda (se recuerda en su dispositivo).')}
+    ${sw('barra', 'Barra del pedido con niveles', '1u · 3u · 6u · 12u+. Se puede minimizar y muestra el avance hacia la compra mínima.')}
+    ${sw('compacto', 'Encabezado compacto', 'más espacio para los productos: el buscador queda fijo arriba, “Cómo comprar” y la lista PDF pasan a accesos compactos, y suma “Ordenar por precio”.')}
+    ${sw('limpia', 'Tarjeta de precio limpia', 'muestra destacado el mejor precio por volumen y debajo el de 1 unidad. El acceso de flyer pasa sobre la foto.')}</fieldset>`;
 }
 
 const lst = (arr, max, fila, add, l) => `${arr.map(fila).join('')}${arr.length < max ? `<button class="btn btn-s btn-sm" data-act="dz-add" data-l="${l}">${add}</button>` : ''}`;
 // v2.26: el editor se muestra por sección (Portada, Secciones, Estilo); la vista previa es la tienda real
 const cuponPopHint = c => { const L = P.cupones, k = String(c || '').trim().toUpperCase();
-  if (!k) return 'Si ponés un código, tu cliente lo usa con “Usar” y se aplica al confirmar. Creá el cupón en 🎁 Promociones.';
-  if (!Array.isArray(L)) return 'El cupón se crea en 🎁 Promociones → Cupón.';
-  const x = L.find(y => y.codigo === k); return x ? (x.activa ? `✓ Es tu cupón ${esc(k)}: se aplica solo al confirmar el pedido.` : `⚠️ El cupón ${esc(k)} está apagado en Promociones.`) : `⚠️ No tenés un cupón ${esc(k)}: crealo en 🎁 Promociones → Cupón para que se aplique solo.`; };
+  if (!k) return 'Si ponés un código, tu cliente lo usa con “Usar” y se aplica al confirmar. Creá el cupón en Promociones.';
+  if (!Array.isArray(L)) return 'El cupón se crea en Promociones → Cupón.';
+  const x = L.find(y => y.codigo === k); return x ? (x.activa ? `Cupón ${esc(k)} activo: se aplica automáticamente al confirmar el pedido.` : `El cupón ${esc(k)} está pausado en Promociones.`) : `No tenés un cupón ${esc(k)}: crealo en Promociones → Cupón para que se aplique automáticamente.`; };
 function vistaDiseno(sec) {
   const d = dis(), p = d.popup || {}, sec_ = d.secciones || {}, tv = tiendaVista();
   const sw = (k, txt) => `<label class="dz-sw"><input type="checkbox" data-change="dz-sec" data-k="${k}" ${sec_[k] === false ? '' : 'checked'}> ${txt || 'mostrar'}</label>`;
   if (sec === 'estilo') return estiloEditor(d);
   const cuerpo = sec === 'portada' ? `
   <fieldset class="dz-fs" data-prev="anuncios"><legend>Barra de anuncios (hasta 6) <label class="dz-sw"><input type="checkbox" data-change="dz-mov" ${d.anuncio_mov ? 'checked' : ''}> que corra</label></legend>
-    ${lst(d.anuncios, 6, (x, i) => `<div class="dz-li"><input class="fi" maxlength="100" value="${esc(x)}" data-input="dz-an" data-i="${i}" aria-label="Anuncio ${i + 1}" placeholder="Ej: 📦 Pedidos semanales · despachos de 6 a 8 días"><button class="btn btn-s btn-sm" data-act="dz-del" data-l="anuncios" data-i="${i}" aria-label="Quitar">✕</button></div>`, '+ Anuncio', 'anuncios')}</fieldset>
+    ${lst(d.anuncios, 6, (x, i) => `<div class="dz-li"><input class="fi" maxlength="100" value="${esc(x)}" data-input="dz-an" data-i="${i}" aria-label="Anuncio ${i + 1}" placeholder="Ej: Pedidos semanales · despachos de 6 a 8 días"><button class="btn btn-s btn-sm" data-act="dz-del" data-l="anuncios" data-i="${i}" aria-label="Quitar">✕</button></div>`, '+ Anuncio', 'anuncios')}</fieldset>
   <fieldset class="dz-fs" data-prev="banners"><legend>Banners de portada (hasta 4, pasan solos)</legend>
-    ${'usd_pesos' in P.t ? `<label class="chk dz-brillo"><input type="checkbox" data-change="dz-destello" ${d.destello === true ? 'checked' : ''}><span><b>✨ Destello</b> · una franja de luz cruza los banners cada unos segundos</span></label>` : ''}
+    ${'usd_pesos' in P.t ? `<label class="chk dz-brillo"><input type="checkbox" data-change="dz-destello" ${d.destello === true ? 'checked' : ''}><span><b>Destello</b> · una franja de luz cruza los banners cada unos segundos</span></label>` : ''}
     ${lst(d.banners, 4, (b, i) => `<div class="dz-ban-ed"><div class="dz-ban-th">${b.imagen ? `<img src="${esc(b.imagen)}" alt="">` : '<span>Sin imagen</span>'}</div><div class="dz-ban-f">
       <input class="fi" maxlength="60" value="${esc(b.titulo || '')}" data-input="dz-li" data-l="banners" data-i="${i}" data-k="titulo" aria-label="Título del banner ${i + 1}" placeholder="Título · Ej: Nueva temporada">
       <input class="fi" maxlength="160" value="${esc(b.texto || '')}" data-input="dz-li" data-l="banners" data-i="${i}" data-k="texto" aria-label="Texto del banner ${i + 1}" placeholder="Texto · Ej: Precios por volumen desde 3 unidades">
       <div class="dz-li"><input class="fi" maxlength="30" value="${esc(b.boton || '')}" data-input="dz-li" data-l="banners" data-i="${i}" data-k="boton" aria-label="Botón" placeholder="Botón (opcional)"><select class="fi" data-change="dz-li" data-l="banners" data-i="${i}" data-k="ir" aria-label="Al tocar el botón del banner ${i + 1} lleva a">${destinos(d, b.ir)}</select></div><div class="dz-li">
-      <label class="filebtn">🖼️ ${b.imagen ? 'Cambiar' : 'Imagen'}<input type="file" accept="image/*" data-change="dz-img" data-i="${i}"></label>${b.imagen ? `<button class="btn btn-s btn-sm" data-act="dz-noimg" data-i="${i}">Sin imagen</button>` : ''}${D.subiendo === i ? '<span class="spin"></span>' : ''}<button class="btn btn-s btn-sm" data-act="dz-del" data-l="banners" data-i="${i}" aria-label="Quitar banner">✕</button></div></div></div>`, '+ Banner', 'banners')}
+      <label class="filebtn">${b.imagen ? 'Cambiar imagen' : 'Subir imagen'}<input type="file" accept="image/*" data-change="dz-img" data-i="${i}"></label>${b.imagen ? `<button class="btn btn-s btn-sm" data-act="dz-noimg" data-i="${i}">Sin imagen</button>` : ''}${D.subiendo === i ? '<span class="spin"></span>' : ''}<button class="btn btn-s btn-sm" data-act="dz-del" data-l="banners" data-i="${i}" aria-label="Quitar banner">✕</button></div></div></div>`, '+ Banner', 'banners')}
     <p class="hint">Imagen ancha (por ejemplo 1600 × 600). La achicamos sola para que cargue rápido.</p></fieldset>
   ${heroEditor(d)}
   ${rbEditor(d)}
   ${cbEditor(d)}
   ${vtEditor(d)}` : `
   <fieldset class="dz-fs" data-prev="beneficios"><legend>Beneficios (hasta 4) ${sw('beneficios')}</legend>
-    ${lst(d.beneficios, 4, (x, i) => `<div class="dz-li"><input class="fi dz-ico" maxlength="4" value="${esc(x.icono || '')}" data-input="dz-li" data-l="beneficios" data-i="${i}" data-k="icono" aria-label="Ícono" placeholder="🚚"><input class="fi" maxlength="60" value="${esc(x.texto || '')}" data-input="dz-li" data-l="beneficios" data-i="${i}" data-k="texto" aria-label="Beneficio ${i + 1}" placeholder="Ej: Envíos a todo el país"><button class="btn btn-s btn-sm" data-act="dz-del" data-l="beneficios" data-i="${i}" aria-label="Quitar">✕</button></div>`, '+ Beneficio', 'beneficios')}</fieldset>
-  <fieldset class="dz-fs" data-prev="comprar"><legend>📖 Cómo comprar ${sw('comprar')}</legend>
+    ${lst(d.beneficios, 4, (x, i) => `<div class="dz-li"><input class="fi dz-ico" maxlength="4" value="${esc(x.icono || '')}" data-input="dz-li" data-l="beneficios" data-i="${i}" data-k="icono" aria-label="Ícono" placeholder="✓"><input class="fi" maxlength="60" value="${esc(x.texto || '')}" data-input="dz-li" data-l="beneficios" data-i="${i}" data-k="texto" aria-label="Beneficio ${i + 1}" placeholder="Ej: Envíos a todo el país"><button class="btn btn-s btn-sm" data-act="dz-del" data-l="beneficios" data-i="${i}" aria-label="Quitar">✕</button></div>`, '+ Beneficio', 'beneficios')}</fieldset>
+  <fieldset class="dz-fs" data-prev="comprar"><legend>Cómo comprar ${sw('comprar')}</legend>
     <div class="seg" role="group" aria-label="Pasos" style="margin-bottom:8px"><button class="${d.propios ? '' : 'on'}" data-act="dz-propios" data-v="0">Automático</button><button class="${d.propios ? 'on' : ''}" data-act="dz-propios" data-v="1">Escribir los míos</button></div>
     ${d.propios ? lst(d.comprar, 6, (x, i) => `<div class="dz-tes"><div class="dz-li"><span class="dz-num">${i + 1}</span><input class="fi" maxlength="50" value="${esc(x.titulo || '')}" data-input="dz-li" data-l="comprar" data-i="${i}" data-k="titulo" aria-label="Paso ${i + 1}" placeholder="Título del paso"><button class="btn btn-s btn-sm" data-act="dz-del" data-l="comprar" data-i="${i}" aria-label="Quitar">✕</button></div><textarea class="fi" rows="2" maxlength="240" data-input="dz-li" data-l="comprar" data-i="${i}" data-k="texto" aria-label="Detalle del paso ${i + 1}">${esc(x.texto || '')}</textarea></div>`, '+ Paso', 'comprar')
       : `<p class="hint">Se arma solo con tu configuración real (escalas, compra mínima, envíos y medios de pago) y se actualiza cuando la cambiás:</p><ol class="dz-auto">${pasosAuto(tv).map(x => `<li><b>${esc(x.titulo)}</b> — ${esc(x.texto)}</li>`).join('')}</ol>`}</fieldset>
-  <fieldset class="dz-fs" data-prev="faq"><legend>❓ Preguntas frecuentes (hasta 12) ${sw('faq')}</legend>
-    ${d.faq.length ? '' : '<button class="btn btn-s btn-sm" data-act="dz-faq-sug" style="margin-bottom:8px">✨ Cargar preguntas sugeridas para mi tienda</button>'}
+  <fieldset class="dz-fs" data-prev="faq"><legend>Preguntas frecuentes (hasta 12) ${sw('faq')}</legend>
+    ${d.faq.length ? '' : '<button class="btn btn-s btn-sm" data-act="dz-faq-sug" style="margin-bottom:8px">Cargar preguntas sugeridas</button>'}
     ${lst(d.faq, 12, (x, i) => `<div class="dz-tes"><div class="dz-li"><input class="fi" maxlength="120" value="${esc(x.p || '')}" data-input="dz-li" data-l="faq" data-i="${i}" data-k="p" aria-label="Pregunta ${i + 1}" placeholder="Pregunta"><button class="btn btn-s btn-sm" data-act="dz-del" data-l="faq" data-i="${i}" aria-label="Quitar">✕</button></div><textarea class="fi" rows="2" maxlength="500" data-input="dz-li" data-l="faq" data-i="${i}" data-k="r" aria-label="Respuesta ${i + 1}" placeholder="Respuesta">${esc(x.r || '')}</textarea></div>`, '+ Pregunta', 'faq')}</fieldset>
   <fieldset class="dz-fs" data-prev="testimonios"><legend>Testimonios (hasta 6) ${sw('testimonios')}</legend>
     <p class="hint">Usá solo opiniones reales de tus clientes, con su permiso.</p>
@@ -289,7 +289,7 @@ function vistaDiseno(sec) {
     <div class="fg"><label class="flabel" for="dz-px">Texto</label><textarea class="fi" id="dz-px" rows="2" maxlength="220" data-input="dz-set" data-k="popup.texto" placeholder="Ej: 10% off en tu primera compra mayorista">${esc(p.texto || '')}</textarea></div>
     <div class="fg"><label class="flabel" for="dz-pc">Código de descuento (opcional)</label><input class="fi" id="dz-pc" maxlength="20" value="${esc(p.cupon || '')}" data-input="dz-set" data-k="popup.cupon" placeholder="HOLA10"><div class="hint">${cuponPopHint(p.cupon)}</div></div></fieldset>
   <div class="fg" data-prev="categorias"><label class="flabel"><input type="checkbox" data-change="dz-sec" data-k="categorias" ${sec_.categorias === false ? '' : 'checked'}> Mostrar los botones de categorías</label></div>`;
-  return `<div class="tt-uno dz"><div class="cc"><h3>${sec === 'portada' ? '🏠 Portada' : '🧩 Secciones'}</h3>${box(D.msg, D.err)}${cuerpo}
+  return `<div class="tt-uno dz"><div class="cc"><h3>${sec === 'portada' ? 'Portada' : 'Secciones'}</h3>${box(D.msg, D.err)}${cuerpo}
   <button class="btn btn-p" data-act="dz-guardar">Guardar diseño</button></div></div>`;
 }
 // ---- borradores para la vista previa y "cambios sin guardar" ----
@@ -429,9 +429,9 @@ const RATIO = { '4/5': 'verticales (4:5)', '3/4': 'verticales de revista (3:4)',
 function lujoHtml(d) {
   const r = PRESETS_RUBRO[P.t.rubro] ? P.t.rubro : 'otro', es = estiloDe(d), sug = presetDe(r), act = es ? presetDe(es) : null;
   const sw = p => `<span class="lx-sw" style="background:${p.bg};color:${p.t1};font-family:${FAM[p.fuente]}" aria-hidden="true">Aa<i style="background:${p.ac}"></i></span>`;
-  const top = act ? `<div class="lx-mini">${sw(act)}<div><b>✨ Estilo de lujo: ${esc(act.nombre)}</b><small>Fondo ${act.modo === 'dark' ? 'oscuro' : 'claro'} · títulos en ${esc(act.fuente)} · fotos ${RATIO[act.ratio] || ''} · ${esc(FX_TXT[act.fx])}</small></div></div><div><button type="button" class="btn btn-s btn-sm" data-act="lx-quitar">Volver a mis colores</button></div>`
-    : `<div class="lx-mini">${sw(sug)}<div><b>✨ ${esc(sug.nombre)}</b><small>El estilo pensado para ${esc(RUBROS[r] || 'tu rubro')}: colores, tipografía, fotos y efectos que combinan. Suma el hero interactivo, los banners por categoría y un carrusel de destacados (los apagás en 🏠 Portada).</small></div></div>
-      <button type="button" class="btn btn-p" data-act="lx-aplicar" data-k="${r}">✨ Aplicar estilo de lujo de mi rubro</button><small class="muted">No borra nada: tus banners, productos y textos quedan como están. Lo ves en la vista previa y se guarda con “Guardar estilo”.</small>`;
+  const top = act ? `<div class="lx-mini">${sw(act)}<div><b>Estilo aplicado: ${esc(act.nombre)}</b><small>Fondo ${act.modo === 'dark' ? 'oscuro' : 'claro'} · títulos en ${esc(act.fuente)} · fotos ${RATIO[act.ratio] || ''} · ${esc(FX_TXT[act.fx])}</small></div></div><div><button type="button" class="btn btn-s btn-sm" data-act="lx-quitar">Volver a mis colores</button></div>`
+    : `<div class="lx-mini">${sw(sug)}<div><b>${esc(sug.nombre)}</b><small>Estilo sugerido para ${esc(RUBROS[r] || 'tu rubro')}: paleta, tipografía, proporción de fotos y transiciones coordinadas. Activa hero interactivo, banners por categoría y destacados (podés desactivarlos en Portada).</small></div></div>
+      <button type="button" class="btn btn-p" data-act="lx-aplicar" data-k="${r}">Aplicar estilo sugerido</button><small class="muted">No borra nada: tus banners, productos y textos quedan intactos. Se guarda con “Guardar estilo”.</small>`;
   const otros = `<details class="aj-avz"${es && es !== r ? ' open' : ''}><summary>Ver los 16 estilos</summary><div class="lx-otros">${Object.keys(PRESETS_RUBRO).map(k => { const p = presetDe(k); return `<button type="button" class="lx-ch${es === k ? ' on' : ''}" data-act="lx-aplicar" data-k="${k}" aria-pressed="${es === k}"><i style="background:${p.ac}"></i>${esc(p.nombre)}</button>`; }).join('')}</div></details>`;
   return `<div class="lx-card" id="lx">${top}${otros}</div>`;
 }
@@ -441,12 +441,12 @@ on('lx-quitar', () => { delete dis().estilo; D.color = null; D.tema = null; P.re
 function heroEditor(d) {
   const h = heroCfg(d), hr = d.hero || {}, prods = prodsAct().filter(p => !p.agotado);
   const sw = (k, t, x) => `<label class="chk"><input type="checkbox" data-change="hx-k" data-k="${k}" ${hr[k] === false ? '' : 'checked'}><span><b>${t}</b> ${x}</span></label>`;
-  return `<fieldset class="dz-fs" id="dz-hero" data-prev="hero"><legend>🎬 Hero interactivo <label class="dz-sw"><input type="checkbox" data-change="hx-on" ${h ? 'checked' : ''}> mostrar</label></legend>
+  return `<fieldset class="dz-fs" id="dz-hero" data-prev="hero"><legend>Hero interactivo <label class="dz-sw"><input type="checkbox" data-change="hx-on" ${h ? 'checked' : ''}> mostrar</label></legend>
     <p class="hint" style="margin-bottom:8px">Lo primero que ven: diapositivas que se deslizan con el dedo (en la compu pasan solas). Solo aparecen las que tienen contenido real, y tus banners de portada van primero.</p>
-    ${h ? `${sw('top3', '🔥 Top 3', 'tus 3 productos más vendidos (o 3 con foto mientras no haya ventas), con “+” para sumarlos sin salir.')}
-    ${sw('estrella', '⭐ Producto estrella', 'el que elijas o tu mejor oferta. Si la oferta tiene fecha de fin, muestra la cuenta regresiva real.')}
+    ${h ? `${sw('top3', 'Top 3', 'tus 3 productos más vendidos (o 3 con foto mientras no haya ventas), con “+” para sumarlos sin salir.')}
+    ${sw('estrella', 'Producto estrella', 'el que elijas o tu mejor oferta. Si la oferta tiene fecha de fin, muestra la cuenta regresiva real.')}
     ${hr.estrella === false ? '' : `<div class="fg"><label class="flabel" for="hx-prod">Producto estrella</label><select class="fi" id="hx-prod" data-change="hx-set" data-k="prod"><option value="">Automático: la mejor oferta vigente</option>${prods.map(p => `<option value="${p.id}" ${hr.prod === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select><p class="hint">Sin oferta vigente ni producto elegido, esta diapositiva no aparece.</p></div>`}
-    ${sw('confianza', '🤝 Confianza y opiniones', 'tus beneficios y hasta 3 opiniones reales de clientes (se cargan en 🧩 Secciones).')}
+    ${sw('confianza', 'Confianza y opiniones', 'tus beneficios y hasta 3 opiniones reales de clientes (se cargan en Secciones).')}
     <div class="row2"><div class="fg"><label class="flabel" for="hx-tit">Titular</label><input class="fi" id="hx-tit" maxlength="60" value="${esc(hr.titulo || '')}" data-input="hx-set" data-k="titulo" placeholder="${esc(P.t.nombre || '')}"></div>
       <div class="fg"><label class="flabel" for="hx-tx">Frase</label><input class="fi" id="hx-tx" maxlength="120" value="${esc(hr.texto || '')}" data-input="hx-set" data-k="texto" placeholder="${esc(P.t.eslogan || 'Ej: Envíos a todo el país')}"></div></div>` : ''}</fieldset>`;
 }
@@ -462,8 +462,8 @@ function cbEditor(d) {
   const noms = raw.nombres && typeof raw.nombres === 'object' ? raw.nombres : {};
   const it = ([v, k]) => { const img = fotoBanner(plan.tipo, v, prods, c.imgs), own = !!(c.imgs && c.imgs[v]);
     return `<div class="cbe-it"><span class="cbe-im">${img ? `<img src="${esc(img)}" alt="">` : 'sin foto'}</span><span class="cbe-n"><input class="fi cbe-tit" maxlength="40" value="${esc(noms[v] || '')}" placeholder="${esc(v)}" data-input="cb-nom" data-c="${esc(v)}" aria-label="Título del banner ${esc(v)}"><small>${k} ${k === 1 ? 'producto' : 'productos'}${own ? ' · imagen propia' : ''}</small></span>
-      <span class="cbe-acc"><label class="filebtn">🖼️ ${own ? 'Cambiar' : 'Imagen'}<input type="file" accept="image/*" data-change="cb-img" data-c="${esc(v)}"></label>${own ? `<button type="button" class="btn btn-s btn-sm" data-act="cb-noimg" data-c="${esc(v)}" aria-label="Usar la foto de sus productos">✕</button>` : ''}${D.subCb === v ? '<span class="spin"></span>' : ''}</span></div>`; };
-  return `<fieldset class="dz-fs" id="dz-cb" data-prev="catban"><legend>🖼️ Banners de categoría <label class="dz-sw"><input type="checkbox" data-change="cb-on" ${c ? 'checked' : ''}> mostrar</label></legend>
+      <span class="cbe-acc"><label class="filebtn">${own ? 'Cambiar' : 'Subir imagen'}<input type="file" accept="image/*" data-change="cb-img" data-c="${esc(v)}"></label>${own ? `<button type="button" class="btn btn-s btn-sm" data-act="cb-noimg" data-c="${esc(v)}" aria-label="Usar la foto de sus productos">✕</button>` : ''}${D.subCb === v ? '<span class="spin"></span>' : ''}</span></div>`; };
+  return `<fieldset class="dz-fs" id="dz-cb" data-prev="catban"><legend>Banners de categoría <label class="dz-sw"><input type="checkbox" data-change="cb-on" ${c ? 'checked' : ''}> mostrar</label></legend>
     ${c ? `${d.rubros && d.rubros.activo ? '<p class="hint">Como tenés “Banners de rubro” prendidos, en la portada se ven esos.</p>' : ''}${txt ? `<p class="hint">${esc(txt)}</p>` : ''}
     ${plan ? `<div class="fg"><label class="flabel" for="cb-tit">Título de la sección</label><input class="fi" id="cb-tit" maxlength="40" value="${esc(raw.titulo || '')}" placeholder="${m ? 'Comprá por marca' : 'Comprá por categoría'}" data-input="cb-set" data-k="titulo"></div>
     <div class="cbe-list">${plan.banners.concat(plan.pills).map(it).join('')}</div>` : ''}` : ''}</fieldset>`;
