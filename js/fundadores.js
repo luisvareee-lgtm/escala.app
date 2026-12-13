@@ -15,8 +15,8 @@ const fechaLarga = s => new Date(s).toLocaleDateString('es-AR', { day: 'numeric'
 // texto del botón de plan arriba del panel
 export function chipPlan(t) {
   const d = diasDe(t);
-  if (d > SIN_VENC) return t.fundador ? '⭐ Fundador' : 'Prueba sin vencimiento';
-  if (d > 0) return (t.fundador ? '⭐ Fundador: ' : 'Prueba: ') + d + ' d';
+  if (d > SIN_VENC) return t.fundador ? 'Fundador' : 'Prueba sin vencimiento';
+  if (d > 0) return (t.fundador ? 'Fundador · ' : 'Prueba · ') + d + ' d';
   if (planVencido(t)) return PLAN_NOMBRE.base;   // plan pagado por transferencia que venció
   return PLAN_NOMBRE[t.plan] || t.plan;
 }
@@ -25,7 +25,7 @@ export function pruebaFrase(t) {
   const d = diasDe(t); if (d <= 0) return '';
   const cuanto = d > SIN_VENC ? 'tenés todo desbloqueado, sin fecha de vencimiento' : `te ${d === 1 ? 'queda' : 'quedan'} <b>${d} ${d === 1 ? 'día' : 'días'}</b> con todo desbloqueado (hasta el ${esc(fechaLarga(t.trial_ends_at))})`;
   return t.fundador
-    ? `⭐ <b>Sos fundador de la plataforma</b>: ${cuanto}. Gracias por ayudarnos a mejorarla: contanos qué te falta con “Sugerir una mejora”. `
+    ? `<b>Sos fundador de la plataforma</b>: ${cuanto}. Gracias por ayudarnos a mejorarla: contanos qué te falta con “Sugerir una mejora”. `
     : `Estás en la prueba gratis: ${cuanto}. `;
 }
 
@@ -44,7 +44,7 @@ export async function cargarCupos() {
 /* ---------- "Sugerir una mejora" (cualquier comercio) ---------- */
 const SG = { txt: '', enviando: false, ok: false, err: '' };
 export function sugerirHtml() {
-  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Sugerir una mejora"><div class="view-title">💡 Sugerir una mejora</div>
+  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Sugerir una mejora"><div class="view-title">Sugerir una mejora</div>
     ${SG.ok ? `<p class="ok-box">¡Gracias! Leemos todas las sugerencias y nos ayudan a decidir qué hacer primero.</p><button class="btn btn-p" data-act="p-cerrar">Listo</button>`
     : `<p class="hint">¿Qué le falta a tu tienda o qué te costó usar? Contalo como se lo dirías a un amigo: lo lee la persona que arma la plataforma.</p>
     ${SG.err ? `<div class="err-box">${esc(SG.err)}</div>` : ''}
@@ -65,13 +65,13 @@ on('sg-enviar', async (d, f) => {
 const AD = { tiendas: null, sugs: null, cfg: null, pagos: [], err: '', f: 'todas', q: '', cargando: false, planDe: '', pf: null, trDe: '', slDe: '', nd: false };
 // v2.31: tiendas que prestaron la suya como demo (permiso de la dueña) y cuáles salen en la portada
 const demoDe = x => (AD.demos && AD.demos.get(x.slug)) || null;
-const demoTag = x => { const d = demoDe(x); return !d || !d.demo_activa ? '' : d.demo_portada ? '<span class="tag ok">🎬 En la portada</span>' : '<span class="tag">🎬 Prestó su tienda</span>'; };
+const demoTag = x => { const d = demoDe(x); return !d || !d.demo_activa ? '' : d.demo_portada ? '<span class="tag ok">En la portada</span>' : '<span class="tag">Prestó su tienda</span>'; };
 const demoBtn = x => { const d = demoDe(x); if (!d || !d.demo_activa) return ''; const s = esc(x.slug);
   return d.demo_portada ? `<button class="btn btn-s btn-sm" data-act="ad-demo" data-s="${s}" data-v="0">Sacar de la portada</button><a class="btn btn-s btn-sm" href="${esc(urlTiendaDe(x.slug, '?demo'))}" target="_blank" rel="noopener">Ver demo</a>`
-    : `<button class="btn btn-p btn-sm" data-act="ad-demo" data-s="${s}" data-v="1">🎬 Mostrar en la portada</button><a class="btn btn-s btn-sm" href="${esc(urlTiendaDe(x.slug, '?demo'))}" target="_blank" rel="noopener">Ver demo</a>`; };
+    : `<button class="btn btn-p btn-sm" data-act="ad-demo" data-s="${s}" data-v="1">Mostrar en la portada</button><a class="btn btn-s btn-sm" href="${esc(urlTiendaDe(x.slug, '?demo'))}" target="_blank" rel="noopener">Ver demo</a>`; };
 on('ad-demo', async d => {
   const orden = d.v === '1' ? [...(AD.demos || new Map()).values()].filter(x => x.demo_portada).length + 1 : null;
-  try { await api.adminDemoPortada(d.s, d.v === '1', orden); toast(d.v === '1' ? '🎬 Ya aparece en la portada' : 'La sacaste de la portada'); } catch (e) { toast(e.message); }
+  try { await api.adminDemoPortada(d.s, d.v === '1', orden); toast(d.v === '1' ? 'Ya aparece en la portada' : 'La sacaste de la portada'); } catch (e) { toast(e.message); }
   await recargarTiendas();
 });
 export const resetAdmin = () => Object.assign(AD, { tiendas: null, sugs: null, cfg: null, pagos: [], err: '', f: 'todas', q: '', cargando: false, planDe: '', pf: null, trDe: '' });
@@ -126,28 +126,28 @@ function estadoDe(x) {
 const inactiva = x => !(x.pedidos_30d > 0) && (!x.ultimo_ingreso || Date.now() - new Date(x.ultimo_ingreso) > 14 * 864e5);
 const FILTROS = [
   ['todas', 'Todas', () => true],
-  ['demos', '🧪 Demos internas', x => x.es_demo],
-  ['fundadores', '⭐ Fundadores', x => x.fundador],
+  ['demos', 'Demos internas', x => x.es_demo],
+  ['fundadores', 'Fundadores', x => x.fundador],
   ['prueba', 'En prueba', x => diasDe(x) > 0 && x.suscripcion_estado !== 'activa'],
   ['vencida', 'Prueba vencida', x => diasDe(x) <= 0 && x.suscripcion_estado !== 'activa'],
   ['pagando', 'Pagando', paga],
   ['vencen', 'Vencen en 5 días', x => venceEn(x, 5)],
   ['vencidos', 'Vencidos', vencido],
-  ['pausadas', '⏸ Pausadas', x => x.estado !== 'activo'],
+  ['pausadas', 'Pausadas', x => x.estado !== 'activo'],
   ['sinprod', 'Sin cargar productos', x => (x.productos || 0) <= 4],
   ['inactivas', 'Inactivas', inactiva]
 ];
 
 export function vistaAdmin() {
   if (!AD.tiendas && !AD.cargando && !AD.err) { cargarAdmin(); }
-  if (!AD.tiendas) return `<div class="cc"><h3>🛡️ Administración</h3>${AD.err ? `<div class="err-box">${esc(AD.err)}</div><button class="btn btn-s" data-act="ad-recargar">Reintentar</button>` : '<p class="hint"><span class="spin"></span> Cargando tiendas…</p>'}</div>`;
+  if (!AD.tiendas) return `<div class="cc"><h3>Administración</h3>${AD.err ? `<div class="err-box">${esc(AD.err)}</div><button class="btn btn-s" data-act="ad-recargar">Reintentar</button>` : '<p class="hint"><span class="spin"></span> Cargando tiendas…</p>'}</div>`;
   const L = AD.tiendas, c = AD.cfg || {}, fund = L.filter(x => x.fundador).length;
   const act7 = L.filter(x => x.ultimo_ingreso && Date.now() - new Date(x.ultimo_ingreso) < 7 * 864e5).length;
   const conPed = L.filter(x => x.pedidos > 0).length, pagan = L.filter(paga).length;
   const fn = (FILTROS.find(f => f[0] === AD.f) || FILTROS[0])[2], q = AD.q.trim().toLowerCase();
   const V = L.filter(fn).filter(x => !q || [x.nombre, x.slug, x.email, x.whatsapp].some(s => String(s || '').toLowerCase().includes(q)));
   const nuevas = (AD.sugs || []).filter(s => s.estado === 'nueva').length;
-  return `<div class="cc adm"><div class="adm-top"><h3>🛡️ Administración de la plataforma</h3><button class="btn btn-s btn-sm" data-act="ad-recargar">↻ Actualizar</button></div>
+  return `<div class="cc adm"><div class="adm-top"><h3>Administración de la plataforma</h3><button class="btn btn-s btn-sm" data-act="ad-recargar">Actualizar</button></div>
     <p class="hint">Solo vos ves esta sección. Cada acción la vuelve a comprobar la base de datos.</p>
     ${AD.err ? `<div class="err-box">${esc(AD.err)}</div>` : ''}
     <div class="adm-kpis">
@@ -162,7 +162,7 @@ export function vistaAdmin() {
       <label>Días gratis del fundador<input class="fi" name="dias" type="number" min="1" max="3650" value="${c.dias ?? 180}" required></label>
       <label>Días de la prueba común<input class="fi" name="prueba" type="number" min="1" max="365" value="${c.prueba_dias ?? 7}" required></label>
       <button class="btn btn-p btn-sm" type="submit">Guardar</button></form>
-    <p class="hint">Las tiendas nuevas son fundadoras solas mientras queden lugares. Para sumar una tienda que ya existe, tocá “⭐ Hacer fundador” en su ficha.</p>
+    <p class="hint">Las tiendas nuevas son fundadoras solas mientras queden lugares. Para sumar una tienda que ya existe, tocá “Hacer fundador” en su ficha.</p>
   </div>
   ${cobrosHtml(L)}
   ${demoNuevaHtml()}
@@ -170,7 +170,7 @@ export function vistaAdmin() {
   <div class="cc adm"><div class="adm-filtros">${FILTROS.map(([k, n, f]) => `<button type="button" class="pill ${AD.f === k ? 'on' : ''}" data-act="ad-f" data-k="${k}" aria-pressed="${AD.f === k}">${n} <small>${L.filter(f).length}</small></button>`).join('')}</div>
     <input class="fi" placeholder="Buscar por nombre, enlace, email o WhatsApp" value="${esc(AD.q)}" data-input="ad-q" aria-label="Buscar tiendas" id="ad-q">
     <div class="adm-lista">${V.map(filaTienda).join('') || '<p class="hint">No hay tiendas con ese filtro.</p>'}</div></div>
-  <div class="cc adm" id="adm-sugs"><h3>💡 Sugerencias ${nuevas ? `<span class="tag ok">${nuevas} nuevas</span>` : ''}</h3>
+  <div class="cc adm" id="adm-sugs"><h3>Sugerencias ${nuevas ? `<span class="tag ok">${nuevas} nuevas</span>` : ''}</h3>
     ${(AD.sugs || []).map(filaSug).join('') || '<p class="hint">Todavía no llegó ninguna. Los comercios las mandan desde Ayuda o desde el menú “Más”.</p>'}</div>`;
 }
 function cobrosHtml(L) {
@@ -179,7 +179,7 @@ function cobrosHtml(L) {
   const pg = AD.pagos || [], este = pg.filter(p => mesDe(p.created_at) === hoy).reduce((a, p) => a + Number(p.monto), 0), ant = pg.filter(p => mesDe(p.created_at) === hoy - 1).reduce((a, p) => a + Number(p.monto), 0);
   const v5 = L.filter(x => venceEn(x, 5)).length, ven = L.filter(vencido).length, ult = pg.slice(0, 6);
   const mes = new Date().toLocaleDateString('es-AR', { month: 'long' });
-  return `<div class="cc adm" id="adm-cobros"><h3>💰 Cobros</h3>
+  return `<div class="cc adm" id="adm-cobros"><h3>Cobros</h3>
     <div class="adm-kpis">
       <div><b>${P2.length}</b><span>pagando${P2.length ? ` · Pro ${pro} · IA ${api}` : ''}</span></div>
       <div><b>${fmt(mrr)}</b><span>facturación mensual estimada</span></div>
@@ -187,19 +187,19 @@ function cobrosHtml(L) {
       <button type="button" class="adm-kpi-btn${v5 ? ' warn' : ''}" data-act="ad-f" data-k="vencen"><b>${v5}</b><span>vencen en 5 días</span></button>
       <button type="button" class="adm-kpi-btn${ven ? ' bad' : ''}" data-act="ad-f" data-k="vencidos"><b>${ven}</b><span>vencidos</span></button>
     </div>
-    ${ult.length ? `<details class="adm-pagos"><summary>Últimos cobros anotados</summary>${ult.map(p => `<div class="adm-pago"><span>${esc(fechaCorta(p.created_at))}</span><b>${esc(p.nombre)}</b><span>${esc(PLAN_NOMBRE[p.plan] || p.plan)} · ${p.meses ? p.meses + (p.meses === 1 ? ' mes' : ' meses') : 'sin vencimiento'} · ${esc(p.medio)}</span><b>${fmt(p.monto)}</b></div>`).join('')}</details>` : '<p class="hint">Cuando anotes un pago con “💳 Activar plan” en la ficha de una tienda, se suma acá.</p>'}
+    ${ult.length ? `<details class="adm-pagos"><summary>Últimos cobros anotados</summary>${ult.map(p => `<div class="adm-pago"><span>${esc(fechaCorta(p.created_at))}</span><b>${esc(p.nombre)}</b><span>${esc(PLAN_NOMBRE[p.plan] || p.plan)} · ${p.meses ? p.meses + (p.meses === 1 ? ' mes' : ' meses') : 'sin vencimiento'} · ${esc(p.medio)}</span><b>${fmt(p.monto)}</b></div>`).join('')}</details>` : '<p class="hint">Cuando anotes un pago con “Activar plan” en la ficha de una tienda, se suma acá.</p>'}
   </div>`;
 }
 function recordarHtml(x) {
   if (!x.whatsapp || !(venceEn(x, 5) || vencido(x))) return '';
   const nom = PLAN_NOMBRE[x.plan] || x.plan, datos = [MARCA.PAGO_ALIAS && 'alias ' + MARCA.PAGO_ALIAS, MARCA.PAGO_CBU && 'CBU/CVU ' + MARCA.PAGO_CBU].filter(Boolean).join(' o ');
   const txt = `Hola ${x.nombre}, ¿cómo estás? Te escribo de ${MARCA.NOMBRE}: tu plan ${nom} ${vencido(x) ? 'venció' : 'vence'} el ${new Date(x.plan_hasta).toLocaleDateString('es-AR')}. Para renovarlo podés transferir ${fmt(precioPlan(x.plan))}${datos ? ' al ' + datos : ''} y mandarme el comprobante por acá. ¡Gracias!`;
-  return `<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="${esc(waLink(x.whatsapp, txt))}">📲 Recordar vencimiento</a>`;
+  return `<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="${esc(waLink(x.whatsapp, txt))}">Recordar vencimiento</a>`;
 }
 function planForm(x) {
   const f = AD.pf || {}, plan = f.plan || (x.plan !== 'base' ? x.plan : 'pro'), meses = f.meses != null ? f.meses : 1, h = hastaPrevio(x, plan, meses), s = esc(x.slug);
   const op = (v, t, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`;
-  return `<form class="adm-cfg adm-plan" data-submit="ad-plan" data-s="${s}"><b>💳 Activar o renovar el plan de ${esc(x.nombre)}</b>
+  return `<form class="adm-cfg adm-plan" data-submit="ad-plan" data-s="${s}"><b>Activar o renovar el plan de ${esc(x.nombre)}</b>
     <label>Plan<select class="fi" name="plan" data-change="ad-pf" data-k="plan">${op('pro', 'Pro', plan)}${op('api', 'Eskala IA', plan)}${op('base', 'Gratis (sin cobro)', plan)}</select></label>
     <label>Período<select class="fi" name="meses" data-change="ad-pf" data-k="meses">${op(1, '1 mes', meses)}${op(3, '3 meses', meses)}${op(6, '6 meses', meses)}${op(12, ANUAL ? `12 meses (anual: paga ${ANUAL})` : '12 meses', meses)}${op(0, 'Sin vencimiento', meses)}</select></label>
     <label>Monto cobrado ($)<input class="fi" name="monto" type="number" min="0" step="1" value="${Math.round(montoDe(plan, meses))}" required></label>
@@ -212,30 +212,30 @@ function filaTienda(x) {
   const [tono, est] = estadoDe(x), d = diasDe(x), s = esc(x.slug);
   const wsp = x.whatsapp ? waLink(x.whatsapp, `Hola ${x.nombre}, te escribo de la plataforma de tu tienda.`) : '';
   return `<div class="adm-t" data-slug="${s}">
-    <div class="adm-h"><b>${esc(x.nombre)}</b>${x.es_demo ? '<span class="tag warn">🧪 Demo interna</span>' : ''}${x.fundador ? '<span class="tag ok">⭐ Fundador</span>' : ''}<span class="tag ${tono}">${esc(est)}</span>${x.estado !== 'activo' ? '<span class="tag warn">Suspendida</span>' : ''}${x.sugerencias ? `<span class="tag">💡 ${x.sugerencias}</span>` : ''}${demoTag(x)}</div>
+    <div class="adm-h"><b>${esc(x.nombre)}</b>${x.es_demo ? '<span class="tag warn">Demo interna</span>' : ''}${x.fundador ? '<span class="tag ok">Fundador</span>' : ''}<span class="tag ${tono}">${esc(est)}</span>${x.estado !== 'activo' ? '<span class="tag warn">Suspendida</span>' : ''}${x.sugerencias ? `<span class="tag">${x.sugerencias} sug.</span>` : ''}${demoTag(x)}</div>
     <div class="adm-m"><a href="${esc(urlTiendaDe(x.slug))}" target="_blank" rel="noopener">/${s}</a> · <span class="sel">${x.es_demo ? 'cuenta interna de la demo' : esc(x.email || 'sin email')}</span>${wsp ? ` · <a href="${esc(wsp)}" target="_blank" rel="noopener">WhatsApp</a>` : ''} · alta ${esc(fechaCorta(x.created_at))} · ${esc(x.rubro || '')} · ${esc(x.modalidad || '')}</div>
-    ${x.ultimo_pago ? `<div class="adm-m">💳 Último pago: ${fmt(x.ultimo_pago.monto)} (${esc(PLAN_NOMBRE[x.ultimo_pago.plan] || x.ultimo_pago.plan)}, ${x.ultimo_pago.meses ? x.ultimo_pago.meses + (x.ultimo_pago.meses === 1 ? ' mes' : ' meses') : 'sin vencimiento'}) el ${esc(fechaCorta(x.ultimo_pago.fecha))}${x.plan_hasta ? ` · pago hasta ${esc(fechaCorta(x.plan_hasta))}` : ''}</div>` : x.plan_hasta ? `<div class="adm-m">💳 Pago hasta ${esc(fechaCorta(x.plan_hasta))}</div>` : ''}
-    ${x.limite_gratis != null ? `<div class="adm-m adm-lim">📦 En Gratis publica hasta <select class="fi fi-sm" data-change="ad-lim" data-s="${s}" aria-label="Límite del plan Gratis de ${esc(x.nombre)}">${[...new Set([50, 100, 200, 500, +x.limite_gratis])].sort((a, b) => a - b).map(n => `<option value="${n}" ${+x.limite_gratis === n ? 'selected' : ''}>${n}</option>`).join('')}</select> productos · hoy publica ${x.publicados}</div>` : ''}
-    <div class="adm-u">📦 ${x.productos} productos · 🧾 ${x.pedidos} pedidos (${x.pedidos_30d} en 30 días) · 🕒 entró ${esc(hace(x.ultimo_ingreso))}${x.ultimo_pedido ? ` · último pedido ${esc(hace(x.ultimo_pedido))}` : ''}</div>
+    ${x.ultimo_pago ? `<div class="adm-m">Último pago: ${fmt(x.ultimo_pago.monto)} (${esc(PLAN_NOMBRE[x.ultimo_pago.plan] || x.ultimo_pago.plan)}, ${x.ultimo_pago.meses ? x.ultimo_pago.meses + (x.ultimo_pago.meses === 1 ? ' mes' : ' meses') : 'sin vencimiento'}) el ${esc(fechaCorta(x.ultimo_pago.fecha))}${x.plan_hasta ? ` · pago hasta ${esc(fechaCorta(x.plan_hasta))}` : ''}</div>` : x.plan_hasta ? `<div class="adm-m">Pago hasta ${esc(fechaCorta(x.plan_hasta))}</div>` : ''}
+    ${x.limite_gratis != null ? `<div class="adm-m adm-lim">En Gratis publica hasta <select class="fi fi-sm" data-change="ad-lim" data-s="${s}" aria-label="Límite del plan Gratis de ${esc(x.nombre)}">${[...new Set([50, 100, 200, 500, +x.limite_gratis])].sort((a, b) => a - b).map(n => `<option value="${n}" ${+x.limite_gratis === n ? 'selected' : ''}>${n}</option>`).join('')}</select> productos · hoy publica ${x.publicados}</div>` : ''}
+    <div class="adm-u">${x.productos} productos · ${x.pedidos} pedidos (${x.pedidos_30d} en 30 días) · entró ${esc(hace(x.ultimo_ingreso))}${x.ultimo_pedido ? ` · último pedido ${esc(hace(x.ultimo_pedido))}` : ''}</div>
     <div class="adm-acc">
       <button class="btn btn-s btn-sm" data-act="ad-prueba" data-s="${s}" data-a="sumar" data-n="30">+30 días</button>
       <button class="btn btn-s btn-sm" data-act="ad-prueba" data-s="${s}" data-a="desde_hoy" data-n="180">6 meses desde hoy</button>
       ${d > SIN_VENC ? '' : `<button class="btn btn-s btn-sm" data-act="ad-prueba" data-s="${s}" data-a="sin_vencimiento">Sin vencimiento</button>`}
       ${d > 0 ? `<button class="btn btn-s btn-sm" data-act="ad-prueba" data-s="${s}" data-a="terminar">Terminar prueba</button>` : ''}
-      <button class="btn btn-s btn-sm" data-act="ad-fund" data-s="${s}" data-v="${x.fundador ? '0' : '1'}">${x.fundador ? 'Quitar fundador' : '⭐ Hacer fundador'}</button>
-      <button class="btn btn-p btn-sm" data-act="ad-plan-abrir" data-s="${s}">💳 Activar plan</button>
+      <button class="btn btn-s btn-sm" data-act="ad-fund" data-s="${s}" data-v="${x.fundador ? '0' : '1'}">${x.fundador ? 'Quitar fundador' : 'Hacer fundador'}</button>
+      <button class="btn btn-p btn-sm" data-act="ad-plan-abrir" data-s="${s}">Activar plan</button>
       ${recordarHtml(x)}${demoBtn(x)}
-      <button class="btn btn-s btn-sm" data-act="ad-estado" data-s="${s}" data-v="${x.estado === 'activo' ? '0' : '1'}">${x.estado === 'activo' ? '⏸ Pausar tienda' : '▶️ Reactivar tienda'}</button>
-      ${x.es_demo ? `<button class="btn btn-p btn-sm" data-act="ad-como" data-s="${s}">✏️ Entrar a editar como dueño</button>` : ''}
-      <button class="btn btn-s btn-sm" data-act="ad-sl-abrir" data-s="${s}">🔗 Enlace</button>
-      <button class="btn btn-s btn-sm" data-act="ad-tr-abrir" data-s="${s}">🤝 ${x.es_demo ? 'Transferir a cliente' : 'Transferir'}</button>
-      ${x.es_demo ? `<button class="btn btn-s btn-sm adm-borrar" data-act="ad-demo-borrar" data-s="${s}">🗑 Borrar demo</button>` : ''}
+      <button class="btn btn-s btn-sm" data-act="ad-estado" data-s="${s}" data-v="${x.estado === 'activo' ? '0' : '1'}">${x.estado === 'activo' ? 'Pausar tienda' : 'Reactivar tienda'}</button>
+      ${x.es_demo ? `<button class="btn btn-p btn-sm" data-act="ad-como" data-s="${s}">Editar como dueño</button>` : ''}
+      <button class="btn btn-s btn-sm" data-act="ad-sl-abrir" data-s="${s}">Enlace</button>
+      <button class="btn btn-s btn-sm" data-act="ad-tr-abrir" data-s="${s}">${x.es_demo ? 'Transferir a cliente' : 'Transferir'}</button>
+      ${x.es_demo ? `<button class="btn btn-s btn-sm adm-borrar" data-act="ad-demo-borrar" data-s="${s}">Borrar demo</button>` : ''}
     </div>${AD.planDe === x.slug ? planForm(x) : ''}${AD.trDe === x.slug ? trForm(x) : ''}${AD.slDe === x.slug ? slForm(x) : ''}</div>`;
 }
 const ESTADOS_SG = [['nueva', 'Nueva'], ['vista', 'Vista'], ['hecha', 'Hecha']];
 function filaSug(s) {
   const wsp = s.whatsapp ? waLink(s.whatsapp, `Hola ${s.nombre}, gracias por tu sugerencia: "${String(s.texto).slice(0, 80)}".`) : '';
-  return `<div class="adm-s ${s.estado}"><div class="adm-h"><b>${esc(s.nombre)}</b>${s.fundador ? '<span class="tag ok">⭐</span>' : ''}<small class="muted">${esc(fechaCorta(s.created_at))}</small>
+  return `<div class="adm-s ${s.estado}"><div class="adm-h"><b>${esc(s.nombre)}</b>${s.fundador ? '<span class="tag ok">Fundador</span>' : ''}<small class="muted">${esc(fechaCorta(s.created_at))}</small>
     <select class="fi fi-sm" data-change="ad-sg" data-id="${esc(s.id)}" aria-label="Estado de la sugerencia">${ESTADOS_SG.map(([k, n]) => `<option value="${k}" ${s.estado === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <p>${esc(s.texto)}</p>${wsp ? `<a class="linkb" href="${esc(wsp)}" target="_blank" rel="noopener">Responder por WhatsApp</a>` : ''}</div>`;
 }
@@ -253,21 +253,21 @@ on('ad-prueba', async (d, b) => {
 on('ad-fund', async (d, b) => {
   if (d.v === '0' && !confirmar(b, '¿Quitar fundador? Tocá de nuevo')) return;
   b.disabled = true;
-  try { await api.adminFundador(d.s, d.v === '1'); toast(d.v === '1' ? '⭐ Ahora es fundador' : 'Ya no es fundador'); } catch (e) { toast(e.message); }
+  try { await api.adminFundador(d.s, d.v === '1'); toast(d.v === '1' ? 'Ahora es fundador' : 'Ya no es fundador'); } catch (e) { toast(e.message); }
   await recargarTiendas();
 });
 // v2.39.2 · 🧪 Demos en paralelo: cada una con su cuenta interna (la crea el servidor). Se editan "como dueño" en otra
 // pestaña (tu sesión de admin no se toca) y se transfieren al cliente cuando la compra.
 function demoNuevaHtml() {
-  if (!AD.nd) return `<div class="cc adm adm-nd"><div class="adm-nd-h"><div><h3>🧪 Tiendas demo</h3><p class="hint">Armá tiendas de muestra para mostrarle a un comercio, todas las que quieras y sin crear emails. Cuando te la compra, la transferís a su cuenta.</p></div><button class="btn btn-p btn-sm" data-act="ad-nd">+ Nueva tienda demo</button></div></div>`;
+  if (!AD.nd) return `<div class="cc adm adm-nd"><div class="adm-nd-h"><div><h3>Tiendas demo</h3><p class="hint">Armá tiendas de muestra para mostrarle a un comercio, todas las que quieras y sin crear emails. Cuando te la compra, la transferís a su cuenta.</p></div><button class="btn btn-p btn-sm" data-act="ad-nd">+ Nueva tienda demo</button></div></div>`;
   const w = P.t && P.t.whatsapp ? P.t.whatsapp : '';
-  return `<form class="cc adm adm-nd" data-submit="ad-nd-crear"><h3>🧪 Nueva tienda demo</h3>
+  return `<form class="cc adm adm-nd" data-submit="ad-nd-crear"><h3>Nueva tienda demo</h3>
     <div class="row2"><div class="fg"><label class="flabel" for="nd-n">Nombre</label><input class="fi" id="nd-n" name="nombre" maxlength="60" required minlength="2" placeholder="Ej: Perfumes Oriente" data-input="nd-nom"></div>
       <div class="fg"><label class="flabel" for="nd-s">Enlace</label><input class="fi" id="nd-s" name="slug" maxlength="30" required autocomplete="off" spellcheck="false" placeholder="perfumes-oriente" data-input="nd-slug" aria-describedby="nd-m"></div></div>
     <p class="hint" id="nd-m" aria-live="polite">Letras minúsculas, números y guiones.</p>
     <div class="row2"><div class="fg"><label class="flabel" for="nd-r">Rubro</label><select class="fi" id="nd-r" name="rubro">${Object.entries(RUBROS).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></div>
       <div class="fg"><label class="flabel" for="nd-w">WhatsApp de la demo</label><input class="fi" id="nd-w" name="whatsapp" type="tel" inputmode="tel" required value="${esc(w)}" placeholder="11 2345-6789"></div></div>
-    <label class="chk"><input type="checkbox" name="mayor"><span><b>📦 Con precios por mayor</b><br><small class="muted">Si no, arranca al público (un precio por unidad), como toda tienda nueva.</small></span></label>
+    <label class="chk"><input type="checkbox" name="mayor"><span><b>Con precios por mayor</b><br><small class="muted">Si no, arranca al público (un precio por unidad), como toda tienda nueva.</small></span></label>
     <p class="hint">Queda con un año de prueba con todo desbloqueado y no ocupa lugar de fundador. Al transferirla, la prueba del cliente arranca de nuevo.</p>
     <div class="adm-nd-b"><button class="btn btn-p btn-sm" type="submit" id="nd-go">Crear demo</button><button class="btn btn-s btn-sm" type="button" data-act="ad-nd-x">Cancelar</button></div></form>`;
 }
@@ -289,7 +289,7 @@ on('ad-nd-crear', async (d, f) => {
   b.disabled = true; b.textContent = 'Creando…';
   try {
     await api.adminCrearDemo({ nombre: String(fd.get('nombre')).trim(), slug, rubro: fd.get('rubro'), whatsapp: String(fd.get('whatsapp') || '').replace(/\D/g, ''), modalidad: fd.get('mayor') === 'on' ? 'mayorista' : 'minorista' });
-    toast('🧪 Demo creada: ' + urlTiendaDe(slug)); AD.nd = false; SLN.tocado = false; AD.f = 'demos';
+    toast('Demo creada: ' + urlTiendaDe(slug)); AD.nd = false; SLN.tocado = false; AD.f = 'demos';
   } catch (e) { ndMsg(false, /admin-demo|404|Failed/i.test(e.message) ? 'Falta subir functions/api/admin-demo.js o correr la migración 35.' : e.message); b.disabled = false; b.textContent = 'Crear demo'; return; }
   await recargarTiendas();
 });
@@ -302,7 +302,7 @@ on('ad-lim', async (d, el) => {
 on('ad-demo-borrar', async (d, b) => {
   if (!confirmar(b, '¿Borrar la demo con todo? Tocá de nuevo')) return;
   b.disabled = true;
-  try { await api.adminBorrarDemo(d.s); toast('🗑 Demo borrada'); } catch (e) { toast(e.message); b.disabled = false; return; }
+  try { await api.adminBorrarDemo(d.s); toast('Demo borrada'); } catch (e) { toast(e.message); b.disabled = false; return; }
   await recargarTiendas();
 });
 // ✏️ Entrar a editar como dueño: el pase (de un solo uso) pasa a la pestaña nueva por el almacenamiento del navegador, no por la dirección
@@ -320,7 +320,7 @@ on('ad-como', async (d, b) => {
 // v2.39 · 🔗 Cambiar el enlace de una tienda (tenga o no pedidos). El viejo sigue llevando a la tienda.
 const SLV = { t: 0 };
 function slForm(x) {
-  return `<form class="adm-cfg adm-plan adm-sl" data-submit="ad-sl" data-s="${esc(x.slug)}"><b>🔗 Cambiar el enlace de “${esc(x.nombre)}”</b>
+  return `<form class="adm-cfg adm-plan adm-sl" data-submit="ad-sl" data-s="${esc(x.slug)}"><b>Cambiar el enlace de “${esc(x.nombre)}”</b>
     <label>Enlace nuevo<input class="fi" name="slug" maxlength="30" required autocomplete="off" spellcheck="false" value="${esc(x.slug)}" data-input="ad-sl-ver" data-s="${esc(x.slug)}" aria-describedby="ad-sl-m"></label>
     <p class="hint" id="ad-sl-m" style="width:100%;margin:0" aria-live="polite">Letras minúsculas, números y guiones. El enlace viejo (/${esc(x.slug)}) va a seguir llevando a la tienda: no se rompen QR ni flyers ya compartidos.</p>
     <button class="btn btn-p btn-sm" type="submit" id="ad-sl-go" disabled>Cambiar enlace</button><button class="btn btn-s btn-sm" type="button" data-act="ad-sl-x">Cancelar</button></form>`;
@@ -343,14 +343,14 @@ on('ad-sl', async (d, f) => {
   if (!v || v === d.s) return;
   if (!confirmar(b, 'Tocá de nuevo para cambiarlo')) return;
   b.disabled = true;
-  try { await api.adminCambiarSlug(d.s, v); toast('🔗 Enlace cambiado: ' + urlTiendaDe(v)); AD.slDe = ''; }
+  try { await api.adminCambiarSlug(d.s, v); toast('Enlace cambiado: ' + urlTiendaDe(v)); AD.slDe = ''; }
   catch (e) { toast(e.message); b.disabled = false; b.dataset.seguro = ''; b.classList.remove('confirmando'); if (b.dataset.orig) b.textContent = b.dataset.orig; return; }
   await recargarTiendas();
 });
 
 // v2.39 · 🤝 Transferir: armás una tienda (o una demo) y se la pasás a su dueña. Confirmación en dos toques.
 function trForm(x) {
-  return `<form class="adm-cfg adm-plan adm-tr" data-submit="ad-tr" data-s="${esc(x.slug)}"><b>🤝 Pasar “${esc(x.nombre)}” a otra cuenta</b>
+  return `<form class="adm-cfg adm-plan adm-tr" data-submit="ad-tr" data-s="${esc(x.slug)}"><b>Transferir “${esc(x.nombre)}” a otra cuenta</b>
     <label>Email de la cuenta nueva<input class="fi" name="email" type="email" required maxlength="120" autocomplete="off" spellcheck="false" placeholder="la cuenta que va a ser la dueña"></label>
     <label>WhatsApp de la dueña <small class="muted">(opcional)</small><input class="fi" name="whatsapp" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="11 2345-6789" value="${esc(x.whatsapp || '')}"></label>
     <label class="chk" style="width:100%"><input type="checkbox" name="reiniciar" checked><span>Reiniciar la prueba gratis desde hoy</span></label>
@@ -393,7 +393,7 @@ on('ad-plan', async (d, f) => {
 on('ad-estado', async (d, b) => {
   if (d.v === '0' && !confirmar(b, '¿Pausar? Sus clientes no la van a ver. Tocá de nuevo')) return;
   b.disabled = true;
-  try { await api.adminEstado(d.s, d.v === '1'); toast(d.v === '1' ? '▶️ Tienda reactivada' : '⏸ Tienda pausada'); } catch (e) { toast(/admin_estado|schema cache/i.test(e.message) ? 'Falta correr la migración v2.23 en Supabase.' : e.message); }
+  try { await api.adminEstado(d.s, d.v === '1'); toast(d.v === '1' ? 'Tienda reactivada' : 'Tienda pausada'); } catch (e) { toast(/admin_estado|schema cache/i.test(e.message) ? 'Falta correr la migración v2.23 en Supabase.' : e.message); }
   await recargarTiendas();
 });
 on('ad-config', async (d, f) => {
