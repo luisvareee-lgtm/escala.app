@@ -258,13 +258,29 @@ function posEn(t, q) {
   return 0;
 }
 const marcas = t => t.L.slice(1).map((n, i, A) => [n, (i + 1) / A.length * 100]);
+function vibrar(pat) {
+  if (!efectosOn(S.tienda && S.tienda.diseno)) return;
+  try { if (navigator.vibrate) navigator.vibrate(pat); } catch (e) { }
+}
+const CHISPAS = [0, 60, 120, 180, 240, 300].map(a => `<i class="gb-sp" style="--a:${a}deg"></i>`).join('');
 function escalaHtml(p, compacta) {
   const e = escala(p); if (!e || (compacta && !e.q)) return '';
   const q = e.q, u = e.falta === 1 ? '1 unidad' : e.falta + ' unidades', gr = grupoTxt(p), m = grupoModo();
   const msg = !e.nx ? `${ICO.check} Mejor precio alcanzado${m === 'producto' ? '' : gr}${e.ahorro > 0 ? ` · Ahorrás <b>${fmt(e.ahorro)}</b>` : ''}`
     : !q ? `Llevando ${e.nx} pagás <b>${e.pnTxt}</b> c/u${m === 'categoria' ? ` · <small>podés combinar productos${gr}</small>` : m === 'carrito' ? ' · <small>podés combinar cualquier producto</small>' : ''}`
     : `Te ${e.falta === 1 ? 'falta' : 'faltan'} <b>${u}</b>${gr} para el precio x${e.nx}${e.sn === e.t.top ? '+' : ''} · ${e.pnTxt} c/u${e.sn.u && !S.usd ? ' <small>(todo el pedido en dólares)</small>' : ''}${e.ahorro > 0 ? ` · ya ahorrás <b>${fmt(e.ahorro)}</b>` : ''}`;
-  return `<div class="esc-bar lvl${e.nivel}" data-falta="${e.falta}" role="status"><div class="esc-msg">${msg}</div><div class="esc-track" aria-hidden="true"><i style="width:${e.pos}%"></i>${marcas(e.t).map(([n, x]) => `<span class="${q >= n.q ? 'ok' : ''}" style="left:${x.toFixed(1)}%">x${n.q}${n.u ? ' US$' : ''}</span>`).join('')}</div></div>`;
+  S.escPrev = S.escPrev || {};
+  const ek = (compacta ? 'c:' : 'd:') + grupoDe(p), prev = S.escPrev[ek];
+  const from = prev ? prev.pos : e.pos, subio = !!prev && e.ni > prev.ni && e.ni >= 1, avanzo = !!prev && e.pos > prev.pos;
+  const esMax = e.ni >= e.t.L.length - 1;
+  S.escPrev[ek] = { pos: e.pos, ni: e.ni };
+  if (!compacta && S.det === p.id) {
+    if (subio) vibrar(esMax ? [35, 25, 50, 25, 115] : [30, 28, 65]);
+    else if (avanzo) vibrar(12);
+  }
+  const cls = `esc-bar lvl${e.nivel}${subio ? ' esc-hit' + (esMax ? ' esc-max' : '') : avanzo ? ' esc-step' : ''}`;
+  const ms = marcas(e.t);
+  return `<div class="${cls}" data-falta="${e.falta}" role="status"><div class="esc-msg">${msg}</div><div class="esc-track" aria-hidden="true"><i style="--from:${from}%;--to:${e.pos}%;width:${e.pos}%"></i>${ms.map(([n, x], idx) => `<span class="${q >= n.q ? 'ok' : ''}${subio && idx + 1 === e.ni ? ' pop' : ''}" style="left:${x.toFixed(1)}%">x${n.q}${n.u ? ' US$' : ''}</span>`).join('')}</div></div>`;
 }
 // aclaración en la ficha cuando las escalas se suman entre productos
 const escNota = p => { const t = tramos(p), m = grupoModo(); if (!t || t.unico || m === 'producto') return ''; return `<div class="flat-note">${t.L.map(n => 'x' + n.q).join(' · ')} ${m === 'categoria' ? 'sumando todos los productos' + grupoTxt(p) : 'sumando todo lo que lleves en el carrito'}</div>`; };
@@ -412,7 +428,7 @@ export async function mostrarTienda(slug, app) {
   try { const cp = new URLSearchParams(location.search).get('cupon'); if (cp && /^[A-Za-z0-9_-]{3,20}$/.test(cp)) S.cuponPend = cp.toUpperCase(); } catch (e) { }
   try { const pg = new URLSearchParams(location.search).get('pago'); S.avisoPago = ({ ok: '✅ ¡Gracias! Estamos confirmando tu pago con Mercado Pago. El comercio te avisa por WhatsApp.', pendiente: '⏳ Tu pago quedó pendiente. Cuando se acredite, el comercio lo confirma.', error: 'El pago no se completó. Podés volver a intentar o coordinar por WhatsApp.' })[pg] || ''; } catch (e) { S.avisoPago = ''; }
   try { const r = new URLSearchParams(location.search).get('r'); if (r && /^[A-Za-z0-9_-]{8,64}$/.test(r)) store.set('ref:' + slug, { r, ts: Date.now() }); const g = store.get('ref:' + slug, null); S.ref = g && g.r && Date.now() - g.ts < 30 * 864e5 ? g.r : null; } catch (e) { S.ref = null; }   // la atribución al revendedor vence a los 30 días
-  S.may = null; S.codigo = ''; S.vista = 'cat'; S.cat = 'Todas'; S.q = ''; S.limite = 60; S.pedirCodigo = false; S.vit = null; S.rubro = null; S.marcaF = 'Todas'; S.foco = null; S.niveles = null; S.orden = 'dest';
+  S.may = null; S.codigo = ''; S.vista = 'cat'; S.cat = 'Todas'; S.q = ''; S.limite = 60; S.pedirCodigo = false; S.vit = null; S.rubro = null; S.marcaF = 'Todas'; S.foco = null; S.niveles = null; S.gamiPrev = null; S.escPrev = {}; S.progPrev = null; S.orden = 'dest';
   if (!S.previa && !S.demo) { cargarPixel(S.tienda.pixel_id); cargarGa4(S.tienda.ga4_id); etapa('visita'); }
   if (S.demo && S.tienda.modalidad === 'hibrido') { try { const lista = await api.listaMayoristaDemo(slug); S.may = new Map(lista.map(r => [r.producto_id, r])); } catch (e) { } }
   document.title = S.tienda.nombre;
@@ -1107,30 +1123,53 @@ function focoEsc() {
   return null;
 }
 const deGrupo = p => { const m = grupoModo(); return m === 'categoria' ? 'de ' + nombreCat(p) : m === 'carrito' ? 'de cualquier producto' : 'de ' + p.nombre; };
-function celebrar(cb, nivel) {
-  if (efectosOn(S.tienda.diseno)) { try { if (navigator.vibrate) navigator.vibrate(nivel >= 3 ? [65, 35, 130] : [45, 25, 70]); } catch (e) { } }
-  setTimeout(() => { const x = cb.querySelector('.gb-pill'); if (x) x.remove(); }, 2400);
+let gbT = 0;
+function celebrar(cb, esMax) {
+  vibrar(esMax ? [35, 25, 50, 25, 115] : [30, 28, 65]);
+  clearTimeout(gbT);
+  gbT = setTimeout(() => {
+    const x = cb.querySelector('.gb-pill'); if (x) x.remove();
+    cb.classList.remove('gb-shake', 'gb-max');
+  }, 2500);
   if (!fxOn()) return;
-  cb.classList.remove('gb-shake'); void cb.offsetWidth; cb.classList.add('gb-shake');
+  cb.classList.remove('gb-shake', 'gb-max', 'gb-step');
+  void cb.offsetWidth;
+  cb.classList.add('gb-shake');
+  if (esMax) cb.classList.add('gb-max');
 }
 function pintarGami(cb, T) {
   const me = minimoDe(T), f = focoEsc(), mini = !!store.get('gbmini:' + S.slug, false);
   // niveles ya alcanzados al entrar (no se festejan de nuevo)
   if (!S.niveles) { S.niveles = {}; S.cart.forEach(l => { const p = prod(l.id), e = p && escala(p); if (e) S.niveles[grupoDe(p)] = nivelDe(e); }); }
-  let msg, track = '', nivel = -1, subio = false;
+  const prevG = S.gamiPrev;
+  const minOkNuevo = !!me && me.ok && !!prevG && prevG.minOk === false;
+  let msg, track = '', nivel = -1, subio = false, esMax = false, avanzo = false, pillTxt = '', pct = 0, grpKey = '';
   if (f) {
     const { p, e } = f, k = grupoDe(p), antes = S.niveles[k] === undefined ? -1 : S.niveles[k];
     const N = niveles(e.t), k2 = N.length - 1, corto = N.length > 4;
-    nivel = nivelDe(e); subio = nivel > antes && nivel >= 1; S.niveles[k] = nivel;
+    grpKey = k;
+    pct = Number(posEn(e.t, e.q).toFixed(1));
+    const fromPct = prevG && prevG.k === k ? prevG.pct : pct;
+    nivel = nivelDe(e); subio = nivel > antes && nivel >= 1; esMax = nivel >= k2; S.niveles[k] = nivel;
+    avanzo = !!prevG && prevG.k === k && pct > prevG.pct;
+    const nomAct = String((N[nivel] && N[nivel][1]) || '').replace(/^🏆\s*/u, '').trim();
+    if (subio) pillTxt = esMax ? `Mejor precio ${nomAct} activo` : `Precio ${nomAct} desbloqueado`;
     msg = e.nx ? `Sumá <b>${e.falta} u.</b> más ${esc(deGrupo(p))} y desbloqueá el precio ${esc(N[nivel + 1][1])}${f.soloTicketAlto ? '' : ' · <b>' + e.pnTxt + ' c/u</b>'}${e.sn.u && !S.usd ? ' <small>· en dólares</small>' : ''}`
       : `${ICO.check} Precio ${esc(N[k2][1].replace(/^🏆\s*/u, ''))} activo${e.ahorro > 0 ? ` · ahorrás <b>${fmt(e.ahorro)}</b>` : ''} ${esc(deGrupo(p).replace(/^de /, 'en '))}`;
-    track = `<div class="gb-track" aria-hidden="true"><div class="gb-rail"><i style="width:${posEn(e.t, e.q).toFixed(1)}%"></i></div>${N.map(([n, nm, nv], i) => `<span class="gb-cp${e.q >= n ? ' ok' : ''}${subio && i === nivel ? ' pop' : ''}" style="left:${(i / k2 * 100).toFixed(2)}%"><b></b><small>${n}u${i === k2 ? '+' : ''}${corto ? (nv.u ? ' US$' : '') : ' · ' + esc(nm)}</small></span>`).join('')}</div>`;
+    track = `<div class="gb-track" aria-hidden="true"><div class="gb-rail"><i style="--from:${fromPct}%;--to:${pct}%;width:${pct}%"></i></div>${N.map(([n, nm, nv], i) => `<span class="gb-cp${e.q >= n ? ' ok' : ''}${subio && i === nivel ? ' pop' : ''}" style="left:${(i / k2 * 100).toFixed(2)}%"><b>${subio && i === nivel ? CHISPAS : ''}</b><small>${n}u${i === k2 ? '+' : ''}${corto ? (nv.u ? ' US$' : '') : ' · ' + esc(nm)}</small></span>`).join('')}</div>`;
   } else msg = me && !me.ok ? `Te faltan <b>${me.falta}</b> para la compra mínima` : 'Tu pedido está listo para enviar';
+  if (!subio && minOkNuevo) pillTxt = 'Compra mínima cubierta';
+  S.gamiPrev = { k: grpKey, pct, minOk: me ? !!me.ok : null };
+  const objetivo = subio || minOkNuevo;
   const mcTxt = me ? (me.ok ? `${ICO.check} Mínimo cubierto` : `Faltan ${me.falta} para el mínimo`) : '';
-  cb.className = `gami lvl${f ? f.e.nivel : 0}${mini ? ' mini' : ''}`;
+  cb.className = `gami lvl${f ? f.e.nivel : 0}${mini ? ' mini' : ''}${!objetivo && avanzo ? ' gb-step' : ''}`;
   cb.innerHTML = `<div class="gb-top"><div class="gb-msg" role="status">${msg}</div><button type="button" class="gb-tg" data-act="gb-min" aria-expanded="${!mini}">${mini ? '▴ Ver escala' : '▾ Minimizar'}</button></div>${track}
-    <div class="gb-foot"><span class="gb-tot"><b>${T.n} u.</b> · ${fmt(T.total)}</span>${mcTxt ? `<span class="gb-mc${me.ok ? ' ok' : ''}">${mcTxt}</span>` : ''}<span class="gb-go">Ver pedido →</span></div>${subio ? '<span class="gb-pill" role="status">¡Nivel desbloqueado!</span>' : ''}`;
-  if (subio) celebrar(cb, nivel);
+    <div class="gb-foot"><span class="gb-tot"><b>${T.n} u.</b> · ${fmt(T.total)}</span>${mcTxt ? `<span class="gb-mc${me.ok ? ' ok' : ''}${minOkNuevo ? ' pop' : ''}">${mcTxt}</span>` : ''}<span class="gb-go">Ver pedido →</span></div>${objetivo ? `<span class="gb-pill" role="status">${ICO.check}<span>${esc(pillTxt)}</span></span>` : ''}`;
+  if (objetivo) celebrar(cb, subio && esMax);
+  else if (avanzo) {
+    vibrar(12);
+    if (fxOn()) { clearTimeout(gbT); gbT = setTimeout(() => cb.classList.remove('gb-step'), 700); }
+  }
 }
 on('gb-min', () => { store.set('gbmini:' + S.slug, !store.get('gbmini:' + S.slug, false)); pintarBarra(); });
 function pintarBarra() {
@@ -1159,24 +1198,39 @@ on('fly-pedido', () => { const u = S.ultimo; if (u && u.fly && u.fly.length) cre
 on('fly-uno', d => { S.det = null; pintarDet(); crearFlyer([d.id]); });
 on('fly-limpiar', () => { S.fly = []; pintarGrid(); pintarFlybar(); });
 const pctTxt = v => String(Math.round(+v * 100) / 100).replace('.', ',');
+function progItem(key, cls, txt, pct, ok, hit) {
+  S.progPrev = S.progPrev || {};
+  const prev = S.progPrev[key];
+  const from = prev ? prev.pct : pct;
+  const logro = !!prev && (hit != null ? hit : (ok && !prev.ok));
+  const avanzo = !!prev && pct > prev.pct;
+  S.progPrev[key] = { pct, ok: !!ok, val: hit };
+  if (logro) vibrar([30, 28, 65]);
+  else if (avanzo) vibrar(12);
+  return `<div class="prog ${cls}${logro ? ' prog-hit' : avanzo ? ' prog-step' : ''}"><div class="prog-t">${txt}</div><div class="bar"><i style="--from:${from}%;--to:${pct}%;width:${pct}%"></i></div></div>`;
+}
 function barrasDesc(T) {
   let h = ''; const eg = +S.tienda.envio_gratis_desde;
   if (eg > 0 && envios().some(e => e.activo !== false && e.tipo !== 'retiro') && !T.envioCupon) {
-    const ok = T.final >= eg;
-    h += `<div class="prog prog-env${ok ? ' ok' : ''}"><div class="prog-t">${ok ? '🚚 ¡Tenés envío gratis!' : `🚚 Te faltan <span>${fmt(eg - T.final)}</span> para el envío gratis`}</div><div class="bar"><i style="width:${Math.min(100, Math.round(T.final / eg * 100))}%"></i></div></div>`;
+    const ok = T.final >= eg, p = Math.min(100, Math.round(T.final / eg * 100));
+    h += progItem('env', 'prog-env' + (ok ? ' ok' : ''), ok ? `${ICO.truck} Tenés envío gratis` : `${ICO.truck} Te faltan <span>${fmt(eg - T.final)}</span> para el envío gratis`, p, ok);
   }
   const m = vista() === 'min' && S.tienda.desc_monto ? montoEscalon(S.tienda.desc_monto, T.total) : null;
   if (m && (m.act || m.sig)) {
-    const tx = m.act && T.dm > 0 ? `🎁 ¡${pctTxt(m.act.pct)} % off en todo tu pedido!${m.sig ? ` Te faltan <span>${fmt(m.sig.desde - T.total)}</span> para ${pctTxt(m.sig.pct)} %` : ''}`
-      : m.act ? `🎁 Ya llegaste al ${pctTxt(m.act.pct)} % off por monto${T.dc ? ' (tu cupón te conviene más)' : ''}` : `🎁 Te faltan <span>${fmt(m.sig.desde - T.total)}</span> para ${pctTxt(m.sig.pct)} % off en todo tu pedido`;
-    h += `<div class="prog prog-monto${m.act ? ' ok' : ''}"><div class="prog-t">${tx}</div><div class="bar"><i style="width:${m.sig ? Math.min(100, Math.round(T.total / m.sig.desde * 100)) : 100}%"></i></div></div>`;
+    const tx = m.act && T.dm > 0 ? `${ICO.tag} ${pctTxt(m.act.pct)} % off en todo tu pedido${m.sig ? ` · Te faltan <span>${fmt(m.sig.desde - T.total)}</span> para ${pctTxt(m.sig.pct)} %` : ''}`
+      : m.act ? `${ICO.tag} Ya llegaste al ${pctTxt(m.act.pct)} % off por monto${T.dc ? ' (tu cupón te conviene más)' : ''}` : `${ICO.tag} Te faltan <span>${fmt(m.sig.desde - T.total)}</span> para ${pctTxt(m.sig.pct)} % off en todo tu pedido`;
+    const p = m.sig ? Math.min(100, Math.round(T.total / m.sig.desde * 100)) : 100;
+    const prevM = S.progPrev && S.progPrev.monto, pctAct = m.act ? +m.act.pct : 0;
+    const logroM = !!prevM && pctAct > (prevM.pctAct || 0);
+    h += progItem('monto', 'prog-monto' + (m.act ? ' ok' : ''), tx, p, !!m.act, logroM);
+    if (S.progPrev && S.progPrev.monto) S.progPrev.monto.pctAct = pctAct;
   }
   return h;
 }
 function bloquesProgreso(T) {
   let h = barrasDesc(T); const th = pista(), me = minimoDe(T);
-  if (th) { const base = th.prevQ || 0, pct = Math.max(0, Math.min(100, Math.round((th.q - base) / Math.max(1, th.nx - base) * 100))); h += `<div class="prog"><div class="prog-t">Sumá <span>${th.falta} u. más</span> ${esc(th.de)} y ahorrá <span>${fmt(th.ahorro)}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`; }
-  if (me) h += `<div class="prog prog-min ${me.ok ? 'ok' : 'warn'}"><div class="prog-t">${me.ok ? '✓ Superaste la compra mínima (' + me.req + ')' : 'Te faltan <span>' + me.falta + '</span> para llegar al mínimo de ' + me.req}</div><div class="bar"><i style="width:${me.pct}%"></i></div></div>`;
+  if (th) { const base = th.prevQ || 0, pct = Math.max(0, Math.min(100, Math.round((th.q - base) / Math.max(1, th.nx - base) * 100))); h += progItem('th', '', `Sumá <span>${th.falta} u. más</span> ${esc(th.de)} y ahorrá <span>${fmt(th.ahorro)}</span>`, pct, false); }
+  if (me) h += progItem('min', 'prog-min ' + (me.ok ? 'ok' : 'warn'), me.ok ? `${ICO.check} Superaste la compra mínima (${me.req})` : 'Te faltan <span>' + me.falta + '</span> para llegar al mínimo de ' + me.req, me.pct, me.ok);
   return h;
 }
 function pantallaCarrito() {
