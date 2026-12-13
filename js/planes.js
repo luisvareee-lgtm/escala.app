@@ -18,7 +18,7 @@ const porWsp = (p, anual) => {
   return waLink(MARCA.SOPORTE_WSP, `Hola, quiero activar el plan ${p.nombre} (${anual && ANUAL ? fmt(precioPeriodo(p, true)) + ' por año' : fmt(p.precio) + '/mes'}) en ${MARCA.NOMBRE}.\nTienda: ${t.nombre}\nEnlace: ${urlTiendaDe(t.slug)}`);
 };
 const comprobante = (p, anual) => MARCA.SOPORTE_WSP ? waLink(MARCA.SOPORTE_WSP, `Hola, ya transferí ${fmt(precioPeriodo(p, anual))} por el plan ${p.nombre} (${anual && ANUAL ? 'anual' : 'mensual'}).\nTienda: ${P.t.nombre}\nEnlace: ${urlTiendaDe(P.t.slug)}\nTe mando el comprobante 👇`) : '';
-const SUSC = { activa: ['ok', '✓ Suscripción activa: se renueva sola cada mes.'], pausada: ['warn', '⏸ Tu suscripción está en pausa. Reactivala desde Mercado Pago o escribinos.'], cancelada: ['warn', 'Tu suscripción fue cancelada. Para seguir con tu plan, suscribite de nuevo o escribinos.'] };
+const SUSC = { activa: ['ok', '✓ Suscripción activa: se renueva sola cada mes.'], pausada: ['warn', 'Tu suscripción está en pausa. Reactivala desde Mercado Pago o escribinos.'], cancelada: ['warn', 'Tu suscripción fue cancelada. Para seguir con tu plan, suscribite de nuevo o escribinos.'] };
 
 // Estado del plan pagado por transferencia (null si no aplica: prueba, Base, suscripción o sin vencimiento).
 export function vencimiento(t) {
@@ -30,10 +30,10 @@ export function vencimiento(t) {
 function transfHtml(p, anual) {
   const monto = precioPeriodo(p, anual), w = comprobante(p, anual), tit = titular();
   const dato = (n, v) => v ? `<div class="pl-dato"><span>${n}</span><b>${esc(v)}</b><button type="button" class="linkb" data-act="p-copiar" data-v="${esc(v)}">Copiar</button></div>` : '';
-  return `<div class="pl-transf" id="pl-transf"><h3>🏦 Pagar ${esc(p.nombre)} por transferencia</h3>
+  return `<div class="pl-transf" id="pl-transf"><h3>Pagar ${esc(p.nombre)} por transferencia</h3>
     <p class="hint">Transferí <b>${fmt(monto)}</b>${anual && ANUAL ? ' (12 meses)' : ' (1 mes)'} desde tu banco o billetera virtual a:</p>
     ${dato('Monto', String(Math.round(monto)))}${dato('Alias', MARCA.PAGO_ALIAS)}${dato('CBU / CVU', MARCA.PAGO_CBU)}${tit ? `<div class="pl-dato"><span>Titular</span><b>${esc(tit)}</b></div>` : ''}${MARCA.CUIT && !/^\[/.test(MARCA.CUIT) ? `<div class="pl-dato"><span>CUIT</span><b>${esc(MARCA.CUIT)}</b></div>` : ''}${MARCA.PAGO_BANCO ? `<div class="pl-dato"><span>Banco</span><b>${esc(MARCA.PAGO_BANCO)}</b></div>` : ''}
-    ${w ? `<a class="btn btn-wa" target="_blank" rel="noopener" href="${esc(w)}">📲 Ya transferí · enviar comprobante</a>` : MARCA.EMAIL_CONTACTO ? `<p class="hint">Mandá el comprobante a <b>${esc(MARCA.EMAIL_CONTACTO)}</b>.</p>` : ''}
+    ${w ? `<a class="btn btn-wa" target="_blank" rel="noopener" href="${esc(w)}">Ya transferí · enviar comprobante</a>` : MARCA.EMAIL_CONTACTO ? `<p class="hint">Mandá el comprobante a <b>${esc(MARCA.EMAIL_CONTACTO)}</b>.</p>` : ''}
     <p class="hint">Lo activamos apenas vemos el pago (en el día hábil). Tus productos, pedidos y configuración no cambian.</p></div>`;
 }
 
@@ -56,9 +56,9 @@ export function planesHtml(m) {
       const wsp = porWsp(p, anual);
       const renovar = es && v;   // plan pagado por transferencia: se puede renovar
       const principal = es && t.suscripcion_estado === 'activa' ? ''
-        : !anual && p.auto && !renovar ? `<a class="btn ${p.destacado ? 'btn-p' : 'btn-s'}" target="_blank" rel="noopener" data-plan="${p.id}" href="${esc(p.link)}">💳 Suscribirme</a>${wsp ? `<a class="plan-alt" target="_blank" rel="noopener" href="${esc(wsp)}">o pedilo por WhatsApp</a>` : ''}`
+        : !anual && p.auto && !renovar ? `<a class="btn ${p.destacado ? 'btn-p' : 'btn-s'}" target="_blank" rel="noopener" data-plan="${p.id}" href="${esc(p.link)}">Suscribirme</a>${wsp ? `<a class="plan-alt" target="_blank" rel="noopener" href="${esc(wsp)}">o pedilo por WhatsApp</a>` : ''}`
         : es || tr ? '' : wsp ? `<a class="btn ${p.destacado ? 'btn-p' : 'btn-s'}" target="_blank" rel="noopener" data-plan="${p.id}" href="${esc(wsp)}">Quiero este plan</a>` : '<p class="hint">Escribinos para activarlo.</p>';
-      const btnTr = tr && !(es && t.suscripcion_estado === 'activa') ? `<button type="button" class="btn ${(!p.auto || anual || renovar) && p.destacado ? 'btn-p' : 'btn-s'} ${m.transf === p.id ? 'on' : ''}" data-act="pl-transf" data-plan="${p.id}" aria-expanded="${m.transf === p.id}">🏦 ${renovar ? 'Renovar por transferencia' : 'Pagar por transferencia'}</button>` : '';
+      const btnTr = tr && !(es && t.suscripcion_estado === 'activa') ? `<button type="button" class="btn ${(!p.auto || anual || renovar) && p.destacado ? 'btn-p' : 'btn-s'} ${m.transf === p.id ? 'on' : ''}" data-act="pl-transf" data-plan="${p.id}" aria-expanded="${m.transf === p.id}">${renovar ? 'Renovar por transferencia' : 'Pagar por transferencia'}</button>` : '';
       return `<div class="lp-plan${p.destacado || m.plan === p.id ? ' on' : ''}${p.destacado ? ' glow' : ''}">${tagP}<h3>${esc(p.nombre)}</h3><p class="hint">${esc(p.para)}</p>
       <div class="lp-precio">${fmt(precio)}<small>${anual ? '/año' : '/mes'}</small></div>${anual ? `<p class="pl-ahorro">${fmt(precio / 12)} por mes · ahorrás ${fmt(p.precio * 12 - precio)} (2 meses gratis)</p>` : ''}
       <ul>${p.incluye.map(x => `<li>${itemPlan(x, esc)}</li>`).join('')}</ul>${principal}${btnTr}</div>`; }).join('')}</div>
@@ -80,32 +80,32 @@ export function avisoPlan() {
   const t = P.t, d = diasPrueba(t), k = 'plan-aviso:' + t.id, v = vencimiento(t), nom = esc(PLAN_NOMBRE[t.plan] || t.plan);
   if (t.estado === 'suspendido') {
     const w = MARCA.SOPORTE_WSP ? waLink(MARCA.SOPORTE_WSP, `Hola, mi tienda ${t.nombre} (${urlTiendaDe(t.slug)}) está pausada. ¿Cómo la reactivo?`) : '';
-    return `<div class="plan-aviso bad" id="aviso-pausada"><span>⏸ Tu tienda está <b>pausada</b>: tus clientes no la pueden ver ni hacer pedidos. Seguís pudiendo entrar a tu panel.</span>${w ? `<a class="btn btn-p btn-sm" target="_blank" rel="noopener" href="${esc(w)}">Escribinos</a>` : ''}</div>`;
+    return `<div class="plan-aviso bad" id="aviso-pausada"><span>Tu tienda está <b>pausada</b>: tus clientes no la pueden ver ni hacer pedidos. Seguís pudiendo entrar a tu panel.</span>${w ? `<a class="btn btn-p btn-sm" target="_blank" rel="noopener" href="${esc(w)}">Escribinos</a>` : ''}</div>`;
   }
   const renovar = `<button class="btn btn-p btn-sm" data-act="p-planes" data-p="${esc(t.plan)}" data-r="1">Renovar</button>`;
   if (v && !v.vencido && v.dias <= 5) {
     return v.tolerancia
-      ? `<div class="plan-aviso bad" id="aviso-vence"><span>⚠️ Tu plan <b>${nom}</b> venció el ${esc(fechaL(v.hasta))}. Renovalo antes del ${esc(fechaL(v.limite))} para no perder las herramientas.</span>${renovar}</div>`
-      : `<div class="plan-aviso warn" id="aviso-vence"><span>⏳ Tu plan <b>${nom}</b> vence ${v.dias === 1 ? 'mañana' : `en ${v.dias} días`} (${esc(fechaL(v.hasta))}).</span>${renovar}</div>`;
+      ? `<div class="plan-aviso bad" id="aviso-vence"><span>Tu plan <b>${nom}</b> venció el ${esc(fechaL(v.hasta))}. Renovalo antes del ${esc(fechaL(v.limite))} para no perder las herramientas.</span>${renovar}</div>`
+      : `<div class="plan-aviso warn" id="aviso-vence"><span>Tu plan <b>${nom}</b> vence ${v.dias === 1 ? 'mañana' : `en ${v.dias} días`} (${esc(fechaL(v.hasta))}).</span>${renovar}</div>`;
   }
   if (v && v.vencido && store.get(k, '') !== 'v:' + t.plan_hasta) {
     return `<div class="plan-aviso" id="aviso-vence"><span>Tu plan <b>${nom}</b> venció: pasaste al plan <b>${esc(PLAN_NOMBRE.base)}</b> (hasta ${limiteDe(t)} productos publicados). Tus productos y pedidos están intactos; todo vuelve al renovarlo.</span><span class="plan-aviso-acc">${renovar}<button class="linkb" data-act="pl-cerrar" data-v="v:${esc(t.plan_hasta)}">Ahora no</button></span></div>`;
   }
-  if (d > 0 && d <= 3) return `<div class="plan-aviso warn"><span>⏳ Te ${d === 1 ? 'queda 1 día' : 'quedan ' + d + ' días'} de prueba con todo desbloqueado.</span><button class="btn btn-p btn-sm" data-act="p-planes">Elegir plan</button></div>`;
+  if (d > 0 && d <= 3) return `<div class="plan-aviso warn"><span>Te ${d === 1 ? 'queda 1 día' : 'quedan ' + d + ' días'} de prueba con todo desbloqueado.</span><button class="btn btn-p btn-sm" data-act="p-planes">Elegir plan</button></div>`;
   const lim = limiteProductos(t), pub = (P.prods || []).filter(p => p.activo).length, lg = limiteDe(t), gr = graciaHasta(t);
   // v2.40 · 7 días de gracia: todavía se ven todos, pero avisa cuándo se van a mostrar solo los que entran en Gratis
   if (planEf(t) === 'base' && enGracia(t) && pub > lg) {
-    return `<div class="plan-aviso warn" id="aviso-gracia"><span>⏳ Tu tienda muestra tus ${pub} productos hasta el <b>${esc(fechaL(gr))}</b>. Desde ese día, el plan <b>${esc(PLAN_NOMBRE.base)}</b> muestra ${lg} (los primeros que cargaste; los demás quedan guardados). Pasate al plan ${esc(PLAN_NOMBRE.pro)} para seguir mostrando todos, u ocultá los que no quieras.</span><button class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver planes</button></div>`;
+    return `<div class="plan-aviso warn" id="aviso-gracia"><span>Tu tienda muestra tus ${pub} productos hasta el <b>${esc(fechaL(gr))}</b>. Desde ese día, el plan <b>${esc(PLAN_NOMBRE.base)}</b> muestra ${lg} (los primeros que cargaste; los demás quedan guardados). Pasate al plan ${esc(PLAN_NOMBRE.pro)} para seguir mostrando todos, u ocultá los que no quieras.</span><button class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver planes</button></div>`;
   }
   if (d <= 0 && planEf(t) === 'base' && t.plan === 'base' && t.trial_ends_at && store.get(k, '') !== String(t.trial_ends_at)) {
     return `<div class="plan-aviso" id="aviso-gratis"><span>Tu prueba terminó: seguís gratis en el plan <b>${esc(PLAN_NOMBRE.base)}</b>, que publica hasta ${lg} productos${lim != null && pub > lim ? ` (hoy tu tienda muestra ${lim} de tus ${pub})` : ''}. Las escalas de precio, el importador de fotos y PDF, presupuestos, caja, cobranzas, el dashboard y el resto de las herramientas de ${esc(PLAN_NOMBRE.pro)} quedan en pausa (tus datos siguen guardados).</span><span class="plan-aviso-acc"><button class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver planes</button><button class="linkb" data-act="pl-cerrar">Ahora no</button></span></div>`;
   }
   if (lim != null && pub > lim) {
-    return `<div class="plan-aviso warn" id="aviso-cupo"><span>📦 Plan ${esc(PLAN_NOMBRE.base)}: tu tienda muestra <b>${lim} de tus ${pub}</b> productos publicados (los primeros que cargaste). Pausá los que no quieras mostrar o pasate al plan ${esc(PLAN_NOMBRE.pro)} para mostrar todos.</span><button class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver planes</button></div>`;
+    return `<div class="plan-aviso warn" id="aviso-cupo"><span>Plan ${esc(PLAN_NOMBRE.base)}: tu tienda muestra <b>${lim} de tus ${pub}</b> productos publicados (los primeros que cargaste). Pausá los que no quieras mostrar o pasate al plan ${esc(PLAN_NOMBRE.pro)} para mostrar todos.</span><button class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver planes</button></div>`;
   }
   // v2.40 · llegando al límite (90 %): aviso antes de que lo nuevo se guarde pausado
   if (lim != null && pub >= Math.ceil(lim * 0.9)) {
-    return `<div class="plan-aviso" id="aviso-90"><span>📦 Publicaste <b>${pub} de ${lim}</b> productos del plan ${esc(PLAN_NOMBRE.base)}. ${pub >= lim ? 'Lo nuevo que cargues se guarda pausado (como borrador).' : `Te ${lim - pub === 1 ? 'queda 1 lugar' : 'quedan ' + (lim - pub) + ' lugares'}; después, lo nuevo se guarda pausado.`} Con ${esc(PLAN_NOMBRE.pro)} publicás todos los que quieras.</span><button class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver planes</button></div>`;
+    return `<div class="plan-aviso" id="aviso-90"><span>Publicaste <b>${pub} de ${lim}</b> productos del plan ${esc(PLAN_NOMBRE.base)}. ${pub >= lim ? 'Lo nuevo que cargues se guarda pausado (como borrador).' : `Te ${lim - pub === 1 ? 'queda 1 lugar' : 'quedan ' + (lim - pub) + ' lugares'}; después, lo nuevo se guarda pausado.`} Con ${esc(PLAN_NOMBRE.pro)} publicás todos los que quieras.</span><button class="btn btn-p btn-sm" data-act="p-planes" data-p="pro">Ver planes</button></div>`;
   }
   return '';
 }
@@ -128,6 +128,6 @@ export function csvPedidos() {
   return aCsv(['N°', 'Fecha', 'Cliente', 'WhatsApp', 'DNI/CUIT', 'Localidad', 'Provincia', 'CP', 'Dirección', 'Envío', 'Costo envío', 'Total', 'Etapa', 'Cobro', 'Pago', 'Seguimiento', 'Nota', 'Detalle'],
     P.pedidos.map(o => [o.numero, new Date(o.created_at).toLocaleString('es-AR'), o.cliente_nombre, o.cliente_whatsapp, o.cliente_dni, o.localidad, o.provincia, o.codigo_postal, o.direccion, o.envio_nombre, num(o.envio_costo), num(o.total_ars), o.etapa, o.estado, o.medio_pago, o.seguimiento, o.nota, (it.get(o.id) || []).join(' + ')]));
 }
-export const datosHtml = () => `<div class="cc"><h3>💾 Tus datos son tuyos</h3><p class="hint" style="margin-bottom:8px">Descargá una copia cuando quieras. Se abre con Excel o Google Sheets.</p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-s btn-sm" data-act="pl-csv" data-k="productos">⬇️ Productos (${P.prods.length})</button><button class="btn btn-s btn-sm" data-act="pl-csv" data-k="pedidos">⬇️ Pedidos (${P.pedidos.length})</button></div></div>`;
+export const datosHtml = () => `<div class="cc"><h3>Tus datos son tuyos</h3><p class="hint" style="margin-bottom:8px">Descargá una copia cuando quieras. Se abre con Excel o Google Sheets.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-s btn-sm" data-act="pl-csv" data-k="productos">Descargar productos (${P.prods.length})</button><button class="btn btn-s btn-sm" data-act="pl-csv" data-k="pedidos">Descargar pedidos (${P.pedidos.length})</button></div></div>`;
 on('pl-csv', d => { const f = new Date().toISOString().slice(0, 10); bajar(`${P.t.slug}-${d.k}-${f}.csv`, d.k === 'productos' ? csvProductos() : csvPedidos()); toast('Descargando…'); });
