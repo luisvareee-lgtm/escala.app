@@ -3266,3 +3266,126 @@ body:has(#app.panel-shell) .vp-nav button{border-radius:var(--rs);font-size:12px
   #app[data-m].fx .prog .bar i,
   #app[data-m].fx .prog .bar i::after{animation:none!important;transition:none!important}
 }
+/* ===================== v2.58 · analítica animada, gráficos SVG modernos, cascada y micro-transiciones del panel ===================== */
+/* Alcance: #app.panel-shell y gráficos SVG (.chart, .hbar-list, .wf). Cero impacto en la tienda pública ni en la portada comercial. */
+
+/* 1. Entrada escalonada sutil de bloques y KPIs (Linear / Lumen feel) */
+#app.panel-shell .an-in{
+  animation:ps-enter .28s cubic-bezier(.22,1,.36,1) both;
+  animation-delay:calc(var(--st,0) * 36ms);
+}
+@keyframes ps-enter{
+  from{opacity:0;transform:translateY(6px)}
+  to{opacity:1;transform:none}
+}
+
+/* Cabecera con métrica secundaria y deltas con color semántico */
+#app.panel-shell .cc-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;margin-bottom:8px}
+#app.panel-shell .cc-h h3{margin:0}
+.kpi-d{font-weight:500;font-variant-numeric:tabular-nums}
+.kpi-d.pos{color:var(--green)}
+.kpi-d.neg{color:var(--red)}
+
+/* Pastillas de conversión / abandono en embudo y tarjetas de Salud comercial */
+.m-pills{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 10px}
+.m-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:6px;background:var(--bg3);border:1px solid var(--bd);font-size:12px;color:var(--t2);font-variant-numeric:tabular-nums}
+.m-pill b{color:var(--t1);font-weight:500}
+.m-pill.warn{border-color:color-mix(in srgb,var(--amber) 45%,var(--bd))}
+.m-pill.warn b{color:var(--amber)}
+
+.m-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.m-stat{padding:12px 14px;border-radius:var(--rs);background:var(--bg);border:1px solid var(--bd);display:flex;flex-direction:column;gap:3px}
+.m-stat small{font-size:12px;color:var(--t3)}
+.m-stat b{font-family:'Plus Jakarta Sans','Inter',sans-serif;font-size:19px;font-weight:500;letter-spacing:-.02em;color:var(--t1);font-variant-numeric:tabular-nums}
+.m-stat span{font-size:12px;color:var(--t2);line-height:1.4}
+.m-stat.warn{border-left:2px solid var(--amber)}
+.m-stat.warn b{color:var(--amber)}
+
+/* 2. Gráfico de línea SVG: draw-on, área en gradiente, línea guía vertical y línea de equilibrio */
+.chart.ln .ln-line{
+  stroke-dasharray:1;
+  stroke-dashoffset:1;
+  animation:ch-draw .78s cubic-bezier(.22,1,.36,1) forwards;
+}
+.chart.ln .ln-area{
+  opacity:0;
+  animation:ch-fade .55s .22s ease forwards;
+}
+.chart.ln .ln-ref-t{fill:var(--amber);font-size:9px;font-weight:600}
+.chart.ln .pt-guide{stroke:var(--bd2);stroke-width:1;stroke-dasharray:2 2;opacity:0;transition:opacity .14s ease;pointer-events:none}
+.chart.ln .pt-g .pt{transition:r .16s ease,fill .16s ease,stroke-width .16s ease;cursor:pointer}
+.chart.ln .pt-g .pt-hit{cursor:pointer}
+.chart.ln .pt-g:hover .pt-guide,
+.chart.ln .pt-g:focus-within .pt-guide{opacity:1}
+.chart.ln .pt-g:hover .pt,
+.chart.ln .pt-g:focus-within .pt{r:5;fill:var(--ac);stroke-width:2.5}
+
+/* 3. Barras horizontales: crecimiento elástico escalonado + enfoque en hover */
+.hbar-list{display:flex;flex-direction:column;gap:2px}
+.hbar-list .hbar{transition:opacity .16s ease}
+.hbar-list:hover .hbar:not(:hover){opacity:.48}
+.hbar .tr i{
+  transform-origin:left center;
+  animation:hbar-grow .56s cubic-bezier(.22,1.08,.36,1) both;
+  animation-delay:calc(var(--i,0) * 34ms);
+}
+.hbar-v{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hbar-v b{font-weight:500;color:var(--t1)}
+.hbar-v .sub{font-size:11px;font-weight:400;color:var(--t3)}
+
+/* 4. Dona SVG: entrada suave y destaque del segmento al pasar el cursor */
+.dona-svg{transform-origin:center;animation:dona-in .48s cubic-bezier(.22,1,.36,1) both}
+.dona-svg .seg-d{transition:opacity .16s ease,transform .18s ease;transform-origin:70px 70px}
+.dona-svg:hover .seg-d:not(:hover){opacity:.36}
+.dona-svg .seg-d:hover{transform:scale(1.03)}
+
+/* 5. Cascada visual (Waterfall) del Estado de resultado */
+.wf{display:flex;flex-direction:column;gap:8px}
+.wf-row{display:grid;grid-template-columns:minmax(110px,148px) 1fr minmax(110px,auto);gap:10px;align-items:center;font-size:12.5px;transition:opacity .16s ease}
+.wf:hover .wf-row:not(:hover){opacity:.5}
+.wf-l{color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wf-tr{position:relative;height:14px;border-radius:4px;background:var(--bg3);overflow:hidden}
+.wf-tr i{
+  position:absolute;top:0;bottom:0;border-radius:4px;
+  background:var(--c1);
+  transform-origin:left center;
+  animation:hbar-grow .58s cubic-bezier(.22,1.08,.36,1) both;
+  animation-delay:calc(var(--i,0) * 55ms);
+}
+.wf-menos .wf-tr i{background:color-mix(in srgb,var(--red) 78%,var(--bg3))}
+.wf-sub .wf-tr i{background:var(--t3)}
+.wf-tot .wf-tr i{background:var(--green)}
+.wf-tot.wf-neg .wf-tr i{background:var(--red)}
+.wf-sub .wf-l,.wf-tot .wf-l{color:var(--t1);font-weight:500}
+.wf-tot{padding-top:6px;border-top:1px solid var(--bd)}
+.wf-v{display:inline-flex;align-items:baseline;justify-content:flex-end;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wf-v b{font-weight:500;color:var(--t1)}
+.wf-menos .wf-v b{color:var(--red)}
+.wf-tot .wf-v b{color:var(--green)}
+.wf-tot.wf-neg .wf-v b{color:var(--red)}
+.wf-v small{font-size:11px;color:var(--t3);min-width:30px;text-align:right}
+@media (max-width:560px){
+  .wf-row{grid-template-columns:minmax(84px,112px) 1fr auto;gap:7px;font-size:12px}
+  .wf-v small{display:none}
+}
+
+/* 6. Micro-transiciones suaves en controles del panel */
+#app.panel-shell .seg button,
+#app.panel-shell .chipf,
+#app.panel-shell .kpi,
+#app.panel-shell .srow{transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+#app.panel-shell .kpi:hover{background:var(--bg3)}
+
+@keyframes ch-draw{to{stroke-dashoffset:0}}
+@keyframes ch-fade{to{opacity:1}}
+@keyframes hbar-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes dona-in{from{opacity:0;transform:scale(.92) rotate(-10deg)}to{opacity:1;transform:none}}
+
+@media (prefers-reduced-motion:reduce){
+  #app.panel-shell .an-in,
+  .chart.ln .ln-line,
+  .chart.ln .ln-area,
+  .hbar .tr i,
+  .dona-svg,
+  .wf-tr i{animation:none!important;transition:none!important;stroke-dashoffset:0!important;opacity:1!important;transform:none!important}
+}
