@@ -39,16 +39,79 @@ import { seMuestra, vistaSimple, vistaCard, tipVistaHtml, escondidas } from './v
 import { initTalles, tallesHtml, tallesDatos, presetsHtml, parseVars, resumenTalles, guiaCardHtml, campoVar } from './talles.js';
 import { RUBROS, rubroDe } from './rubro.js';
 
-const Q = { q: '', lim: 60, filtro: 'todos', pq: '', stop: null, fly: null };
+const Q = { q: '', lim: 60, filtro: 'todos', pq: '', stop: null, fly: null, sbq: '', sbMob: false };
 let salirFn = () => { };
 export const setSalir = f => { salirFn = f; };
 const urlTienda = () => urlTiendaDe(P.t.slug);
-const TABS_BASE = [['resumen', '📊 Resumen'], ['productos', '📦 Productos'], ['pedidos', '🧾 Pedidos'], ['presupuestos', '📝 Presupuestos'], ['caja', '💵 Caja'], ['asistente', '🧠 Asistente'], ['precios', '💹 Precios'], ['resultado', '💰 Resultado'], ['equipo', '🤝 Revendedores'], ['carritos', '🛒 Carritos'], ['tienda', '🎨 Tienda'], ['ajustes', '⚙️ Ajustes']];
-const TABS_ADMIN = [['admin', '🛡️ Admin']];
+
+// v2.56 · Iconografía SVG monocromática (15px, trazo 1.6) para el panel retráctil
+const pSvg = (d, sz = 15) => `<svg class="ps-ico" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const PICO = {
+  resumen: pSvg('<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>'),
+  productos: pSvg('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>'),
+  pedidos: pSvg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>'),
+  presupuestos: pSvg('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'),
+  caja: pSvg('<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>'),
+  asistente: pSvg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/>'),
+  precios: pSvg('<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>'),
+  resultado: pSvg('<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>'),
+  equipo: pSvg('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'),
+  carritos: pSvg('<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>'),
+  tienda: pSvg('<path d="M3 9l2-5h14l2 5"/><path d="M3 9v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9"/><path d="M9 21v-7h6v7"/>'),
+  ajustes: pSvg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
+  admin: pSvg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'),
+  sidebar: pSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/>'),
+  search: pSvg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>', 14),
+  plus: pSvg('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>', 14),
+  external: pSvg('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>', 14),
+  help: pSvg('<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
+  logout: pSvg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>'),
+  menu: pSvg('<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>'),
+  sun: pSvg('<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'),
+  moon: pSvg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'),
+  upload: pSvg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>', 14),
+  doc: pSvg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>', 14),
+  image: pSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>', 14),
+  book: pSvg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>', 14),
+  spark: pSvg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>', 14),
+  layers: pSvg('<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>', 14),
+  close: pSvg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 15)
+};
+
+const TABS_BASE = [
+  ['resumen', 'Resumen'], ['productos', 'Productos'], ['pedidos', 'Pedidos'],
+  ['presupuestos', 'Presupuestos'], ['caja', 'Caja'], ['asistente', 'Asistente'],
+  ['precios', 'Precios'], ['resultado', 'Resultado'], ['equipo', 'Revendedores'],
+  ['carritos', 'Carritos'], ['tienda', 'Tienda'], ['ajustes', 'Ajustes']
+];
+const TABS_ADMIN = [['admin', 'Admin']];
+const TAB_SUB = {
+  resumen: 'Indicadores clave y actividad reciente de tu tienda.',
+  productos: 'Catálogo, costos, escalas de precio y stock.',
+  pedidos: 'Seguimiento de órdenes, cobros y entregas.',
+  presupuestos: 'Cotizaciones enviadas y conversión a pedido.',
+  caja: 'Movimientos diarios por medio de pago.',
+  asistente: 'Seguimiento de clientes, cobranzas y reposición.',
+  precios: 'Proveedores, referencias de mercado y ajuste masivo.',
+  resultado: 'Ingresos, gastos operativos y margen neto.',
+  equipo: 'Enlaces de atribución y comisiones de revendedores.',
+  carritos: 'Pedidos sin finalizar disponibles para seguimiento.',
+  tienda: 'Portada, cobros, envíos y diseño público.',
+  ajustes: 'Cotización, escalas de precio, equipo e integraciones.',
+  admin: 'Tiendas, pruebas, fundadores y catálogo maestro.'
+};
+const SB_GRUPOS = [
+  ['Operación', ['resumen', 'pedidos', 'productos', 'presupuestos', 'caja']],
+  ['Comercial', ['tienda', 'carritos', 'precios', 'equipo', 'asistente']],
+  ['Espacio de trabajo', ['resultado', 'ajustes', 'admin']]
+];
 // v2.35 · alguien del equipo ve solo las secciones de su rol (sin vista simple ni "Más herramientas")
 const tabs = () => P.miembro ? TABS_BASE.filter(([k]) => deRol(k)) : (P.esAdmin ? TABS_BASE.concat(TABS_ADMIN) : TABS_BASE).filter(([k]) => seMuestra(k));
 const todasTabs = () => P.miembro ? TABS_BASE.filter(([k]) => deRol(k)) : P.esAdmin ? TABS_BASE.concat(TABS_ADMIN) : TABS_BASE;
-const nuevos = () => P.pedidos.some(o => (o.etapa || 'nuevo') === 'nuevo' && o.estado !== 'cancelado');
+const nuevosCount = () => P.pedidos.filter(o => (o.etapa || 'nuevo') === 'nuevo' && o.estado !== 'cancelado').length;
+const nuevos = () => nuevosCount() > 0;
+const sbCol = () => store.get('ps:col', false) === true;
+const panelTema = () => store.get('ps:tema', 'dark') === 'light' ? 'light' : 'dark';
 
 // v2.33: este navegador es del dueño de la tienda → sus visitas no suman en las estadísticas (cookie sin datos personales,
 // compartida con los subdominios de las tiendas: nombre.eskalapp.com)
@@ -112,46 +175,137 @@ async function cargar() {
 }
 async function recargarPedidos() { try { [P.pedidos, P.items] = await Promise.all([api.pedidosTodos(), api.itemsTodos()]); P.t = await api.miTienda() || P.t; P.prods = await api.misProductos(); } catch (e) { } }
 
+function tabLabel(k) {
+  const f = todasTabs().find(x => x[0] === k);
+  return f ? f[1] : 'Panel';
+}
+
+function sidebarNavHtml() {
+  const vis = new Map(tabs()), q = String(Q.sbq || '').toLowerCase().trim();
+  const nPed = nuevosCount(), nCar = Array.isArray(P.carritos) ? P.carritos.filter(c => !c.recontactado).length : 0;
+  let html = '';
+  SB_GRUPOS.forEach(([grp, keys]) => {
+    const items = keys.filter(k => vis.has(k) && (!q || vis.get(k).toLowerCase().includes(q) || (TAB_SUB[k] || '').toLowerCase().includes(q)));
+    if (!items.length) return;
+    html += `<div class="ps-grp"><div class="ps-glbl">${esc(grp)}</div>${items.map(k => {
+      const nom = vis.get(k), on_ = P.tab === k;
+      const cnt = k === 'pedidos' && nPed ? nPed : k === 'carritos' && nCar ? nCar : 0;
+      return `<button type="button" class="ps-it${on_ ? ' on' : ''}" role="tab" aria-selected="${on_}" data-act="p-tab" data-k="${k}" data-tip="${esc(nom)}" title="${esc(nom)}">${PICO[k] || ''}<span class="ps-it-tx">${esc(nom)}</span>${cnt ? `<span class="ps-cnt" aria-label="${cnt} pendientes">${cnt}</span>` : ''}</button>`;
+    }).join('')}</div>`;
+  });
+  if (!P.miembro && escondidas().length && (!q || 'mas herramientas'.includes(q))) {
+    html += `<div class="ps-grp"><button type="button" class="ps-it ps-it-more" data-act="p-herr" id="p-herr" data-tip="Más herramientas" title="Más herramientas">${PICO.plus}<span class="ps-it-tx">Más herramientas</span></button></div>`;
+  }
+  return html || '<p class="ps-empty">Sin secciones con ese nombre.</p>';
+}
+
+function sidebarHtml(t) {
+  const ini = esc(String(t.nombre || 'E').trim().charAt(0).toUpperCase());
+  const col = sbCol();
+  return `<aside class="ps-side" aria-label="Navegación del panel">
+    <div class="ps-brand">
+      <div class="ps-ws" title="${esc(t.nombre)}">
+        ${t.logo_url ? `<img class="ps-logo" src="${esc(t.logo_url)}" alt="">` : `<span class="ps-mono" aria-hidden="true">${ini}</span>`}
+        <span class="ps-ws-nm">${esc(t.nombre)}</span>
+      </div>
+      <button type="button" class="ps-col-btn" data-act="ps-col" aria-expanded="${!col}" aria-label="${col ? 'Expandir barra lateral' : 'Retraer barra lateral'}" title="${col ? 'Expandir (Ctrl+B)' : 'Retraer (Ctrl+B)'}">${PICO.sidebar}</button>
+      <button type="button" class="ps-mob-x" data-act="ps-mob-cerrar" aria-label="Cerrar menú">${PICO.close}</button>
+    </div>
+    <div class="ps-srch-w">${PICO.search}<input class="ps-srch" id="ps-sbq" type="search" value="${esc(Q.sbq || '')}" placeholder="Ir a sección…" data-input="ps-sbq" aria-label="Filtrar secciones" autocomplete="off"></div>
+    <nav class="ps-nav" id="ps-nav" role="tablist" aria-orientation="vertical">${sidebarNavHtml()}</nav>
+    <div class="ps-foot">
+      ${P.miembro
+        ? `<div class="ps-plan ps-plan-ro" title="Tu rol en el equipo">${PICO.equipo}<span class="ps-it-tx">${esc(rolNombre(P.miembro.rol))}</span></div>`
+        : `<button type="button" class="ps-it ps-plan" data-act="p-planes" data-tip="${esc(chipPlan(t))}" title="Ver planes">${PICO.spark}<span class="ps-it-tx">${esc(chipPlan(t))}</span></button>`}
+      <button type="button" class="ps-it" data-act="p-ayuda" data-tip="Ayuda" title="Ayuda">${PICO.help}<span class="ps-it-tx">Ayuda</span></button>
+      <button type="button" class="ps-it ps-it-out" data-act="p-salir" data-tip="Salir" title="Cerrar sesión">${PICO.logout}<span class="ps-it-tx">Salir</span></button>
+    </div>
+  </aside><div class="ps-bd" data-act="ps-mob-cerrar" aria-hidden="true"></div>`;
+}
+
 function pintar() {
   // v2.30: si se llegó a Caja, Resultado o Presupuestos desde la ayuda o la guía, se cargan sus datos y se vuelve a pintar
   if ((P.tab === 'caja' || P.tab === 'resultado') && !gastosCargados()) cargarGastos().then(pintar);
   if (P.tab === 'presupuestos' && !presusCargados()) cargarPresupuestos().then(pintar);
   if (P.miembro && !deRol(P.tab)) { P.tab = todasTabs()[0][0]; P.modal = null; }
-  const t = P.t, dias = t.trial_ends_at ? Math.ceil((new Date(t.trial_ends_at) - Date.now()) / 864e5) : 0;
+  const t = P.t, col = sbCol(), tema = panelTema(), nomTab = tabLabel(P.tab), subTab = TAB_SUB[P.tab] || '';
   const cuerpo = P.miembro && P.tab === 'resumen' ? vistaResumen(urlTienda()) : P.miembro && P.tab === 'productos' && P.miembro.rol !== 'admin' ? catalogoEquipo() : { resumen: () => tipVistaHtml() + demoPendienteHtml() + arranqueHtml(urlTienda()) + guiaHtml(urlTienda()) + avisosInteligentes() + vistaResumen(urlTienda()), asistente: vistaInteligente, productos, pedidos: () => avisosHtml('pedidos') + vistaPedidos(), resultado: vistaResultado, caja: vistaCaja, presupuestos: vistaPresupuestos, precios: vistaPrecios, equipo: vistaEquipo, carritos, tienda: vistaTiendaTab, ajustes: () => vistaCard() + vistaAjustes() + usuariosHtml() + guiaCardHtml() + avisosHtml('ajustes') + instalarHtml(), admin: () => P.esAdmin ? vistaAdmin() : vistaResumen(urlTienda()) }[P.tab]();
-  const y = window.scrollY, foco = document.activeElement && document.activeElement.id;
-  $('#root').innerHTML = `<div id="app"><div id="hdr"><div style="display:flex;gap:8px;align-items:center;min-width:0">${t.logo_url ? `<img src="${esc(t.logo_url)}" alt="" style="height:26px;border-radius:6px">` : ''}<b style="font-size:.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.nombre)}</b></div><div style="display:flex;gap:6px;align-items:center">${P.miembro ? `<span class="chip" title="Tu rol en el equipo">${ROLES[P.miembro.rol][0]} ${esc(rolNombre(P.miembro.rol))}${P.miembro.nombre ? ' · ' + esc(P.miembro.nombre) : ''}</span>` : `<button class="chip chip-btn" data-act="p-planes" title="Ver planes">${esc(chipPlan(t))}</button>`}<button class="btn btn-s btn-sm" data-act="p-salir">Salir</button></div></div>
-    <div class="tabs-panel" role="tablist">${tabs().map(([k, n]) => `<button class="ptab ${P.tab === k ? 'on' : ''}" role="tab" data-act="p-tab" data-k="${k}">${n}${k === 'pedidos' && nuevos() ? ' •' : ''}</button>`).join('')}${!P.miembro && escondidas().length ? '<button class="ptab ptab-mas" data-act="p-herr" id="p-herr">＋ Más herramientas</button>' : ''}</div>
-    <div class="page wide" style="padding-top:16px">${P.miembro ? '' : avisoPlan()}${cuerpo}</div>${navMovil()}<button id="ayuda-fab" data-act="p-ayuda" aria-label="Ayuda">💬 <span>Ayuda</span></button></div>${P.modal ? modal() : ''}`;
+  const foco = document.activeElement && document.activeElement.id;
+  $('#root').innerHTML = `<div id="app" class="panel-shell${col ? ' sb-col' : ''}${Q.sbMob ? ' sb-mob-open' : ''}" data-panel-theme="${tema}">
+    ${sidebarHtml(t)}
+    <div class="ps-wrap">
+      <header class="ps-top">
+        <div class="ps-top-l">
+          <button type="button" class="ps-icon-btn ps-mob-btn" data-act="ps-mob" aria-label="Abrir menú">${PICO.menu}</button>
+          <nav class="ps-crumb" aria-label="Ubicación"><span>${esc(t.nombre)}</span><span class="ps-sep" aria-hidden="true">›</span><b>${esc(nomTab)}</b></nav>
+        </div>
+        <div class="ps-top-r">
+          <button type="button" class="ps-icon-btn" data-act="ps-tema" aria-label="${tema === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}" title="${tema === 'dark' ? 'Tema claro' : 'Tema oscuro'}">${tema === 'dark' ? PICO.sun : PICO.moon}</button>
+          <button type="button" class="ps-store-btn" data-act="p-ver-tienda" title="Abrir tu tienda pública"><span>Ver tienda</span>${PICO.external}</button>
+        </div>
+      </header>
+      <main class="ps-main">
+        <div class="page wide ps-page">
+          <header class="ps-head">
+            <h1>${esc(nomTab)}</h1>
+            ${subTab ? `<p>${esc(subTab)}</p>` : ''}
+          </header>
+          ${P.miembro ? '' : avisoPlan()}${cuerpo}
+        </div>
+      </main>
+    </div>
+    ${navMovil()}
+    <button id="ayuda-fab" data-act="p-ayuda" aria-label="Ayuda">${PICO.help}<span>Ayuda</span></button>
+  </div>${P.modal ? modal() : ''}`;
   if (foco) { const n = document.getElementById(foco); if (n && n.focus) { n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch (e) { } } }
   trasPintarTienda();
 }
 
-const NAV = [['resumen', '📊', 'Inicio'], ['productos', '📦', 'Productos'], ['pedidos', '🧾', 'Pedidos'], ['tienda', '🎨', 'Tienda']];
-const MAS = [['presupuestos', '📝', 'Presupuestos', 'Armalo, mandalo por WhatsApp y pasalo a pedido'], ['caja', '💵', 'Caja', 'Lo que entró y salió: efectivo y transferencia'], ['asistente', '🧠', 'Asistente', 'Seguimiento de clientes, cobranzas y reposición'], ['resultado', '💰', 'Resultado y gastos', 'Ganancia neta, gastos, compras y stock'], ['precios', '💹', 'Precios inteligentes', 'Proveedores, mercado y ajuste masivo'], ['equipo', '🤝', 'Revendedores', 'Enlaces con comisión'], ['carritos', '🛒', 'Carritos sin cerrar', 'Recontactá por WhatsApp'], ['ajustes', '⚙️', 'Ajustes', 'Precios, cobro, accesos, integraciones y plan']];
+const NAV = [['resumen', 'resumen', 'Inicio'], ['productos', 'productos', 'Productos'], ['pedidos', 'pedidos', 'Pedidos'], ['tienda', 'tienda', 'Tienda']];
+const MAS = [['presupuestos', 'presupuestos', 'Presupuestos', 'Armalo, mandalo por WhatsApp y pasalo a pedido'], ['caja', 'caja', 'Caja', 'Lo que entró y salió: efectivo y transferencia'], ['asistente', 'asistente', 'Asistente', 'Seguimiento de clientes, cobranzas y reposición'], ['resultado', 'resultado', 'Resultado y gastos', 'Ganancia neta, gastos, compras y stock'], ['precios', 'precios', 'Precios', 'Proveedores, mercado y ajuste masivo'], ['equipo', 'equipo', 'Revendedores', 'Enlaces con comisión'], ['carritos', 'carritos', 'Carritos sin cerrar', 'Recontactá por WhatsApp'], ['ajustes', 'ajustes', 'Ajustes', 'Precios, cobro, accesos, integraciones y plan']];
 function navMovil() {
   const pend = nuevos(), enMas = MAS.some(m => m[0] === P.tab) || P.tab === 'admin';
-  return `<nav id="pnav" aria-label="Secciones">${NAV.filter(([k]) => deRol(k)).map(([k, i, n]) => `<button class="${P.tab === k ? 'on' : ''}" data-act="p-tab" data-k="${k}"${P.tab === k ? ' aria-current="page"' : ''}><span class="i">${i}</span>${n}${k === 'pedidos' && pend ? '<span class="dot" aria-label="hay pedidos nuevos"></span>' : ''}</button>`).join('')}<button class="${enMas ? 'on' : ''}" data-act="p-menu"><span class="i">☰</span>Más</button></nav>`;
+  return `<nav id="pnav" aria-label="Secciones">${NAV.filter(([k]) => deRol(k)).map(([k, ic, n]) => `<button class="${P.tab === k ? 'on' : ''}" data-act="p-tab" data-k="${k}"${P.tab === k ? ' aria-current="page"' : ''}><span class="i">${PICO[ic]}</span>${n}${k === 'pedidos' && pend ? '<span class="dot" aria-label="hay pedidos nuevos"></span>' : ''}</button>`).join('')}<button class="${enMas || Q.sbMob ? 'on' : ''}" data-act="ps-mob"><span class="i">${PICO.menu}</span>Menú</button></nav>`;
 }
 function menuMas() {
-  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Más secciones"><div class="view-title">Más</div><div class="menu-list">${MAS.filter(([k]) => P.miembro ? deRol(k) : seMuestra(k)).map(([k, i, n, d]) => `<button data-act="p-tab" data-k="${k}"><span class="i">${i}</span><span>${n}<small>${d}</small></span></button>`).join('')}
-    ${P.esAdmin ? '<button data-act="p-tab" data-k="admin"><span class="i">🛡️</span><span>Admin<small>Tiendas, pruebas, fundadores y sugerencias</small></span></button>' : ''}
-    ${P.miembro ? '' : vistaSimple() ? '<button data-act="p-herr" id="mas-vista"><span class="i">＋</span><span>Más herramientas<small>Caja, presupuestos, asistente, resultado, revendedores…</small></span></button>' : '<button data-act="vista-set" data-v="simple" id="mas-vista"><span class="i">👁️</span><span>Vista simple<small>Solo lo esencial para vender</small></span></button>'}
-    <button data-act="p-ayuda"><span class="i">💬</span><span>Ayuda<small>Buscá una solución o escribinos</small></span></button>
-    <button data-act="p-sugerir"><span class="i">💡</span><span>Sugerir una mejora<small>Contanos qué te falta</small></span></button>
-    <button data-act="p-ver-tienda"><span class="i">👀</span><span>Ver mi tienda<small>Como la ven tus clientes</small></span></button>
-    <button data-act="p-salir"><span class="i">🚪</span><span>Salir<small>Cerrar sesión en este dispositivo</small></span></button></div>
+  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Más secciones"><div class="view-title">Secciones</div><div class="menu-list">${MAS.filter(([k]) => P.miembro ? deRol(k) : seMuestra(k)).map(([k, ic, n, d]) => `<button data-act="p-tab" data-k="${k}"><span class="i">${PICO[ic]}</span><span>${n}<small>${d}</small></span></button>`).join('')}
+    ${P.esAdmin ? `<button data-act="p-tab" data-k="admin"><span class="i">${PICO.admin}</span><span>Admin<small>Tiendas, pruebas, fundadores y sugerencias</small></span></button>` : ''}
+    ${P.miembro ? '' : vistaSimple() ? `<button data-act="p-herr" id="mas-vista"><span class="i">${PICO.plus}</span><span>Más herramientas<small>Caja, presupuestos, asistente, resultado, revendedores…</small></span></button>` : `<button data-act="vista-set" data-v="simple" id="mas-vista"><span class="i">${PICO.layers}</span><span>Vista simple<small>Solo lo esencial para vender</small></span></button>`}
+    <button data-act="p-ayuda"><span class="i">${PICO.help}</span><span>Ayuda<small>Buscá una solución o escribinos</small></span></button>
+    <button data-act="p-sugerir"><span class="i">${PICO.spark}</span><span>Sugerir una mejora<small>Contanos qué te falta</small></span></button>
+    <button data-act="p-ver-tienda"><span class="i">${PICO.external}</span><span>Ver mi tienda<small>Como la ven tus clientes</small></span></button>
+    <button data-act="p-salir"><span class="i">${PICO.logout}</span><span>Salir<small>Cerrar sesión en este dispositivo</small></span></button></div>
     <button class="btn btn-s" style="margin-top:12px" data-act="p-cerrar">Cerrar</button></div></div>`;
 }
-on('p-menu', () => { P.modal = { tipo: 'mas' }; pintar(); });
-// v2.33 · "＋ Más herramientas": abre una herramienta escondida (queda en la barra mientras la usás) o pasa a la vista completa
+on('p-menu', () => { Q.sbMob = true; const app = $('#app.panel-shell'); if (app) app.classList.add('sb-mob-open'); else { P.modal = { tipo: 'mas' }; pintar(); } });
+on('ps-mob', () => { Q.sbMob = !Q.sbMob; const app = $('#app.panel-shell'); if (app) app.classList.toggle('sb-mob-open', Q.sbMob); });
+on('ps-mob-cerrar', () => { Q.sbMob = false; const app = $('#app.panel-shell'); if (app) app.classList.remove('sb-mob-open'); });
+on('ps-col', () => {
+  const nuevo = !sbCol(); store.set('ps:col', nuevo);
+  const app = $('#app.panel-shell'); if (app) app.classList.toggle('sb-col', nuevo);
+  const b = document.querySelector('.ps-col-btn'); if (b) { b.setAttribute('aria-expanded', String(!nuevo)); b.title = nuevo ? 'Expandir (Ctrl+B)' : 'Retraer (Ctrl+B)'; }
+});
+on('ps-tema', (d, b) => {
+  const nuevo = panelTema() === 'dark' ? 'light' : 'dark'; store.set('ps:tema', nuevo);
+  const app = $('#app.panel-shell'); if (app) app.setAttribute('data-panel-theme', nuevo);
+  if (b) { b.innerHTML = nuevo === 'dark' ? PICO.sun : PICO.moon; b.title = nuevo === 'dark' ? 'Tema claro' : 'Tema oscuro'; b.setAttribute('aria-label', nuevo === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'); }
+});
+on('ps-sbq', (d, el) => { Q.sbq = el.value; const nav = $('#ps-nav'); if (nav) nav.innerHTML = sidebarNavHtml(); });
+document.addEventListener('keydown', e => {
+  const app = document.getElementById('app'); if (!app || !app.classList.contains('panel-shell')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) {
+    e.preventDefault(); const b = app.querySelector('.ps-col-btn'); if (b) b.click();
+  }
+  if (e.key === 'Escape' && Q.sbMob) { Q.sbMob = false; app.classList.remove('sb-mob-open'); }
+});
+// v2.33 · "Más herramientas": abre una herramienta escondida (queda en la barra mientras la usás) o pasa a la vista completa
 function menuHerr() {
   const L = MAS.filter(([k]) => escondidas().includes(k));
-  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Más herramientas"><div class="view-title">＋ Más herramientas</div><p class="hint" style="margin:-4px 0 10px">Están todas activas; las dejamos a un toque para que el panel se vea simple.</p><div class="menu-list" id="herr-list">${L.map(([k, i, n, d]) => `<button data-act="p-tab" data-k="${k}"><span class="i">${i}</span><span>${n}<small>${d}</small></span></button>`).join('')}
-    <button data-act="vista-set" data-v="completa" id="herr-completa"><span class="i">🧰</span><span>Usar la vista completa<small>Todas las secciones en la barra, siempre</small></span></button></div>
+  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Más herramientas"><div class="view-title">Más herramientas</div><p class="hint" style="margin:-4px 0 10px">Están todas activas; las dejamos a un toque para que el panel se mantenga limpio.</p><div class="menu-list" id="herr-list">${L.map(([k, ic, n, d]) => `<button data-act="p-tab" data-k="${k}"><span class="i">${PICO[ic]}</span><span>${n}<small>${d}</small></span></button>`).join('')}
+    <button data-act="vista-set" data-v="completa" id="herr-completa"><span class="i">${PICO.layers}</span><span>Usar la vista completa<small>Mostrar todas las secciones en la barra lateral</small></span></button></div>
     <button class="btn btn-s" style="margin-top:12px" data-act="p-cerrar">Cerrar</button></div></div>`;
 }
-on('p-herr', () => { P.modal = { tipo: 'herr' }; pintar(); });
+on('p-herr', () => { Q.sbMob = false; P.modal = { tipo: 'herr' }; pintar(); });
 on('dm-descartar', () => { descartarDemo(); pintar(); });
 on('dm-cargar', async (d, b) => {
   b.disabled = true;
@@ -171,12 +325,12 @@ function cupoHtml() {
   const lim = limiteProductos(P.t); if (lim == null) return '';
   const pub = (P.prods || []).filter(p => p.activo).length;
   if (pub < Math.round(lim * 0.8)) return '';   // v2.33: el aviso aparece al acercarse al tope (desde 80 de 100)
-  return `<p class="cupo-g${pub > lim ? ' warn' : ''}" id="cupo-g">📦 Plan ${esc(PLAN_NOMBRE.base)}: <b>${Math.min(pub, lim)} de ${lim}</b> productos publicados${pub > lim ? ` · tenés ${pub} publicados y tu tienda muestra los primeros ${lim}` : pub >= lim ? ' · los que cargues ahora quedan pausados' : ''}. <button type="button" class="linkb" data-act="p-planes" data-p="pro">Publicar todos</button></p>`;
+  return `<p class="cupo-g${pub > lim ? ' warn' : ''}" id="cupo-g">Plan ${esc(PLAN_NOMBRE.base)}: <b>${Math.min(pub, lim)} de ${lim}</b> productos publicados${pub > lim ? ` · tenés ${pub} publicados y tu tienda muestra los primeros ${lim}` : pub >= lim ? ' · los que cargues ahora quedan pausados' : ''}. <button type="button" class="linkb" data-act="p-planes" data-p="pro">Publicar todos</button></p>`;
 }
 function productos() {
   CUPO = idsEnCupo(P.t, P.prods || []);
-  return `${cupoHtml()}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn btn-p btn-sm" data-act="p-nuevo">+ Producto</button><button class="btn btn-s btn-sm" data-act="p-importar">📥 Cargar o actualizar lista</button>${can('pdf') ? '<button class="btn btn-s btn-sm" data-act="p-catalogo">📄 Catálogo PDF</button>' : ''}<button class="btn btn-s btn-sm${Q.fly ? ' on' : ''}" data-act="pf-modo" id="pf-modo">📸 Crear flyer</button>${!P.miembro && sinDescripcion().length ? `<button class="btn btn-s btn-sm" data-act="mm-abrir" title="Las busca en el catálogo de Eskalapp">📚 Completar descripciones (${sinDescripcion().length})</button>` : ''}</div>
-  ${Q.fly ? `<div class="pf-bar" id="pf-bar"><span>${Q.fly.length ? `<b>${Q.fly.length}</b> ${Q.fly.length === 1 ? 'producto elegido' : 'productos elegidos'} (hasta 4)` : 'Tocá de 1 a 4 productos para tu flyer'}</span><button class="btn btn-p btn-sm" data-act="pf-crear" ${Q.fly.length ? '' : 'disabled'}>📸 Armar flyer</button><button class="btn btn-s btn-sm" data-act="pf-modo">Cancelar</button></div>` : ''}
+  return `${cupoHtml()}<div class="ps-bar-acc"><button class="btn btn-p btn-sm" data-act="p-nuevo">${PICO.plus}<span>Nuevo producto</span></button><button class="btn btn-s btn-sm" data-act="p-importar">${PICO.upload}<span>Cargar o actualizar lista</span></button>${can('pdf') ? `<button class="btn btn-s btn-sm" data-act="p-catalogo">${PICO.doc}<span>Catálogo PDF</span></button>` : ''}<button class="btn btn-s btn-sm${Q.fly ? ' on' : ''}" data-act="pf-modo" id="pf-modo">${PICO.image}<span>Crear flyer</span></button>${!P.miembro && sinDescripcion().length ? `<button class="btn btn-s btn-sm" data-act="mm-abrir" title="Las busca en el catálogo de Eskalapp">${PICO.book}<span>Completar descripciones (${sinDescripcion().length})</span></button>` : ''}</div>
+  ${Q.fly ? `<div class="pf-bar" id="pf-bar"><span>${Q.fly.length ? `<b>${Q.fly.length}</b> ${Q.fly.length === 1 ? 'producto elegido' : 'productos elegidos'} (hasta 4)` : 'Tocá de 1 a 4 productos para tu flyer'}</span><button class="btn btn-p btn-sm" data-act="pf-crear" ${Q.fly.length ? '' : 'disabled'}>${PICO.image}<span>Armar flyer</span></button><button class="btn btn-s btn-sm" data-act="pf-modo">Cancelar</button></div>` : ''}
   ${vistaProductos(!!Q.fly)}`;
 }
 const usd = n => 'USD ' + (Math.round(Number(n) * 100) / 100).toLocaleString('es-AR', { maximumFractionDigits: 2 });
@@ -257,7 +411,7 @@ on('pf-crear', () => {
 });
 
 function carritos() {
-  if (!can('carritos')) return '<div class="locked"><b>🛒 Carritos abandonados</b><p style="margin:6px 0">Recontactá por WhatsApp a quienes dejaron productos sin comprar.</p><span class="tag warn">🔒 Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>';
+  if (!can('carritos')) return '<div class="locked"><b>Carritos abandonados</b><p style="margin:6px 0">Recontactá por WhatsApp a quienes dejaron productos sin comprar.</p><span class="tag warn">Plan Pro</span><br><button class="btn btn-p btn-sm lock-cta" data-act="p-planes" data-p="pro">Ver planes y activar</button></div>';
   return `<div class="card">${P.carritos.map(c => { const it = (c.items || []).map(i => `${esc(i.q)}× ${esc(i.n)}`).join(', '); const msg = `Hola ${c.nombre}, vimos que dejaste productos en tu carrito en ${P.t.nombre}. ¿Querés que te ayudemos a cerrar el pedido?`;
     return `<div class="srow" style="align-items:flex-start"><span>${esc(c.nombre)} · ${fmt(c.total_ars)}${c.recontactado ? ' <span class="tag ok">contactado</span>' : ''}<br><small class="muted">${it}</small></span><span style="display:flex;gap:6px"><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-act="p-recont" data-id="${c.id}" href="${esc(waLink(normWsp(c.whatsapp), msg))}">WhatsApp</a><button class="btn btn-s btn-sm" data-act="p-delcar" data-id="${c.id}" aria-label="Descartar">✕</button></span></div>`; }).join('') || '<p class="muted">Sin carritos pendientes.</p>'}</div>`;
 }
@@ -409,7 +563,7 @@ function abrirCombo(ids) {
 const mm = (t, ok) => { const e = $('#mm'); if (e) e.innerHTML = `<div class="${ok ? 'ok-box' : 'err-box'}">${esc(t)}</div>`; };
 
 /* ---------- acciones ---------- */
-on('p-tab', async d => { if (d.k !== P.tab) limpiarSel(); if (d.k === 'resumen') refrescarStats(); P.tab = d.k; P.modal = null; Q.q = ''; Q.pq = ''; if (d.k === 'resultado' || d.k === 'caja') await cargarGastos(); if (d.k === 'presupuestos') await cargarPresupuestos(); pintar(); window.scrollTo(0, 0); });
+on('p-tab', async d => { Q.sbMob = false; if (d.k !== P.tab) limpiarSel(); if (d.k === 'resumen') refrescarStats(); P.tab = d.k; P.modal = null; Q.q = ''; Q.pq = ''; if (d.k === 'resultado' || d.k === 'caja') await cargarGastos(); if (d.k === 'presupuestos') await cargarPresupuestos(); pintar(); window.scrollTo(0, 0); });
 on('p-salir', async () => { if (Q.stop) Q.stop(); Q.stop = null; await api.salir(); salirFn(); });
 on('p-copiar', d => copiar(d.v));
 on('p-cerrar', () => { P.modal = null; Q.pendiente = false; pintar(); });
