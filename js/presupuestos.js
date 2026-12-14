@@ -196,4 +196,3 @@ on('pr-conv-ok', async (d, b) => {
 });
 on('pr-ver-ped', d => { const o = P.pedidos.find(x => x.id === d.id); if (!o) return; P.tab = 'pedidos'; P.modal = { tipo: 'ped', o, items: P.items.filter(i => i.order_id === o.id) }; repintar(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && Q.conv) { Q.conv = null; repintar(); } });
-Optimizing catalogue metrics and quote conversion layouts

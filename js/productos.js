@@ -286,4 +286,3 @@ on('mz-aplicar', async (d, f) => {
   }
   catch (e) { if (m) { m.innerHTML = `<div class="err-box">${esc(amable(e))}</div>`; m.scrollIntoView({ block: 'nearest' }); } b.disabled = false; b.textContent = 'Reintentar'; }
 });
-Optimizing catalogue metrics and quote conversion layouts

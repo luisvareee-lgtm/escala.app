@@ -184,4 +184,3 @@ export function avisosInteligentes() {
 }
 on('ia-ir', d => { I.vista = d.k; P.tab = 'asistente'; P.modal = null; P.repintar(); window.scrollTo(0, 0); });
 on('ped-ir', d => { filtrarPedidos(d.k); P.tab = 'pedidos'; P.modal = null; P.repintar(); window.scrollTo(0, 0); });
-Optimizing catalogue metrics and quote conversion layouts

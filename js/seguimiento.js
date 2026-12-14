@@ -116,4 +116,3 @@ on('sg-csv', () => {
     C.map(c => [c.nombre, c.wsp, c.pedidos, Math.round(c.total), Math.round(c.ticket), fe(c.primero), fe(c.ultimo), c.dias, c.cada == null ? '' : c.cada, c.atrasado ? 'sí' : '', ct[c.wsp] ? fe(ct[c.wsp].contactado_at) : ''])));
   toast('Descargando…');
 });
-Optimizing catalogue metrics and quote conversion layouts
