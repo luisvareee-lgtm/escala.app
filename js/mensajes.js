@@ -11,18 +11,18 @@ import { esUsd, sena, saldo, enMoneda, totalTxt } from './monto.js';
 
 // qué mensajes hay, en el orden en que aparecen en "Mis mensajes"
 export const MSJ = [
-  ['recibido', '📥 Pedido recibido', 'Lo primero que le contestás cuando entra un pedido.'],
-  ['pago_ok', '💵 Pago recibido', 'Cuando marcás el pedido como cobrado.'],
-  ['cobro', '⏰ Recordar el pago', 'Si pasó un día y todavía no está cobrado.'],
-  ['sena', '🤝 Seña recibida', 'Cuando registrás una seña.'],
-  ['confirmado', '✅ Confirmado', ''],
-  ['en_espera', '⏸️ En espera', ''],
-  ['listo', '🎁 Listo para entregar', ''],
-  ['parcial', '📦 Llegó una parte', ''],
-  ['despachado', '🚚 Despachado', ''],
-  ['entregado', '📦 Entregado', ''],
-  ['cancelado', '⚪ Cancelado', ''],
-  ['nuevo', '💬 Escribir', 'El botón 💬 de cada pedido, para cualquier otra cosa.'],
+  ['recibido', 'Pedido recibido', 'Lo primero que le contestás cuando entra un pedido.'],
+  ['pago_ok', 'Pago recibido', 'Cuando marcás el pedido como cobrado.'],
+  ['cobro', 'Recordar el pago', 'Si pasó un día y todavía no está cobrado.'],
+  ['sena', 'Seña recibida', 'Cuando registrás una seña.'],
+  ['confirmado', 'Confirmado', ''],
+  ['en_espera', 'En espera', ''],
+  ['listo', 'Listo para entregar', ''],
+  ['parcial', 'Llegó una parte', ''],
+  ['despachado', 'Despachado', ''],
+  ['entregado', 'Entregado', ''],
+  ['cancelado', 'Cancelado', ''],
+  ['nuevo', 'Escribir', 'El botón de WhatsApp de cada pedido, para cualquier otra cosa.'],
 ];
 export const TITULO = Object.fromEntries(MSJ.map(([k, t]) => [k, t]));
 // las palabras entre llaves que se cambian por los datos del pedido
@@ -151,16 +151,16 @@ const actual = k => k in M.borr ? M.borr[k] : (propio(k) || original(k));
 export function modalMensajes() {
   const k = M.k, txt = actual(k), cambiado = !!(k in M.borr ? M.borr[k].trim() && M.borr[k].trim() !== original(k) : propio(k));
   const L = formas(txt), ej = ejemplo();
-  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Mis mensajes"><div class="view-title">✏️ Mis mensajes de WhatsApp</div>
+  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Mis mensajes"><div class="view-title">Mis mensajes de WhatsApp</div>
   <p class="hint">Así salen los mensajes de tus pedidos. Las palabras entre llaves se cambian solas por los datos de cada pedido.</p>
-  <div class="ms-lista" role="tablist">${MSJ.map(([c, t]) => `<button type="button" class="chipf ${c === k ? 'on' : ''}" data-act="ms-k" data-k="${c}" role="tab" aria-selected="${c === k}">${t}${(c in M.borr ? M.borr[c].trim() !== original(c) : propio(c)) ? ' ✏️' : ''}</button>`).join('')}</div>
+  <div class="ms-lista" role="tablist">${MSJ.map(([c, t]) => `<button type="button" class="chipf ${c === k ? 'on' : ''}" data-act="ms-k" data-k="${c}" role="tab" aria-selected="${c === k}">${t}${(c in M.borr ? M.borr[c].trim() !== original(c) : propio(c)) ? ' · editado' : ''}</button>`).join('')}</div>
   <div class="fg"><label class="flabel" for="ms-t">${esc(TITULO[k])}${MSJ.find(x => x[0] === k)[2] ? ` <small class="muted">· ${esc(MSJ.find(x => x[0] === k)[2])}</small>` : ''}</label>
   <textarea class="fi" id="ms-t" rows="8" maxlength="1500" data-input="ms-t">${esc(txt)}</textarea>
   <p class="hint">Podés escribir varias formas de decirlo separadas por una línea con <b>---</b>: se van turnando entre pedidos.</p>
   <div class="ms-vars">${VARS.map(([v, d]) => `<button type="button" class="pill" data-act="ms-var" data-v="${v}" title="${esc(d)}">{${v}}</button>`).join('')}</div></div>
   <div class="ms-prev"><div class="flabel">Así le llega (ejemplo${L.length > 1 ? ` · forma 1 de ${L.length}` : ''})</div><div class="ms-burbuja" id="ms-prev">${esc(L.length ? llenar(L[0], valores(ej)) : '')}</div></div>
   ${M.err ? `<div class="err-box">${esc(M.err)}</div>` : M.msg ? `<div class="ok-box">${esc(M.msg)}</div>` : ''}
-  <div class="ped-acc"><button type="button" class="btn btn-p" data-act="ms-guardar">Guardar mis mensajes</button>${cambiado ? '<button type="button" class="btn btn-s" data-act="ms-orig">↩️ Volver al original</button>' : ''}</div>
+  <div class="ped-acc"><button type="button" class="btn btn-p" data-act="ms-guardar">Guardar mis mensajes</button>${cambiado ? '<button type="button" class="btn btn-s" data-act="ms-orig">Volver al original</button>' : ''}</div>
   <button class="btn btn-s" style="margin-top:8px" data-act="p-cerrar">Cerrar</button></div></div>`;
 }
 const vistaPrevia = () => { const el = $('#ms-prev'); if (!el) return; const L = formas(actual(M.k)); el.textContent = L.length ? llenar(L[0], valores(ejemplo())) : ''; };
