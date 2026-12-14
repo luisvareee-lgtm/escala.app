@@ -192,9 +192,9 @@ function procesar() {
 // v2.45 · lo que aportó el catálogo maestro (o las opciones para elegir)
 function mLinea(x) {
   const m = x.maestro; if (!m) return '';
-  if (m.id) return `<br><small class="imp-m">📚 Completado con el catálogo${m.renombrado ? ` (antes: “${esc(m.orig)}”)` : ''}${x.fotoMaestro ? ' · con foto' : ''} <button type="button" class="linkb" data-act="i-msin" data-u="${esc(x.uid)}">Deshacer</button></small>`;
-  if (!m.opciones.length) return m.tipo === 'marca' ? '<br><small class="imp-m">📚 Marca del catálogo</small>' : '';
-  return `<br><select class="fi fi-s imp-msel" data-change="i-mel" data-u="${esc(x.uid)}" aria-label="Elegir del catálogo maestro"><option value="">📚 ¿Es alguno de estos?</option>${m.opciones.map(o => `<option value="${o.id}">${esc(nombreDe(o))}</option>`).join('')}<option value="no">Ninguno</option></select>`;
+  if (m.id) return `<br><small class="imp-m">Completado con el catálogo${m.renombrado ? ` (antes: “${esc(m.orig)}”)` : ''}${x.fotoMaestro ? ' · con foto' : ''} <button type="button" class="linkb" data-act="i-msin" data-u="${esc(x.uid)}">Deshacer</button></small>`;
+  if (!m.opciones.length) return m.tipo === 'marca' ? '<br><small class="imp-m">Marca del catálogo</small>' : '';
+  return `<br><select class="fi fi-s imp-msel" data-change="i-mel" data-u="${esc(x.uid)}" aria-label="Elegir del catálogo maestro"><option value="">¿Es alguno de estos?</option>${m.opciones.map(o => `<option value="${o.id}">${esc(nombreDe(o))}</option>`).join('')}<option value="no">Ninguno</option></select>`;
 }
 on('i-msin', d => { I.ed[d.u] = { ...(I.ed[d.u] || {}), sinMaestro: true, maestroId: null }; procesar(); refrescar(); });
 on('i-mel', (d, el) => { const e = I.ed[d.u] = { ...(I.ed[d.u] || {}) }; if (el.value === 'no') e.sinMaestro = true; else if (el.value) { e.maestroId = Number(el.value); e.sinMaestro = false; } procesar(); refrescar(); });
@@ -217,9 +217,9 @@ export function diffLista() {
 function vistaListaViva() {
   if (I.destino !== 'mis' || !I.items) return '';
   const D = diffLista(); if (!D.upd.length && !D.dudas.length) return '';
-  return `<div class="lv" id="lv"><b>🔄 Lista viva · qué cambió respecto de tu catálogo</b>
-    <div class="lv-n"><span class="lv-up">⬆️ <b>${D.suben.length}</b> subieron${D.suben.length ? ' (prom. +' + D.promSube + '%)' : ''}</span><span class="lv-dn">⬇️ <b>${D.bajan.length}</b> bajaron${D.bajan.length ? ' (prom. −' + D.promBaja + '%)' : ''}</span><span>＝ <b>${D.iguales}</b> sin cambio</span><span>🆕 <b>${D.nuevos.length}</b> nuevos</span>${D.faltan.length ? `<span>❓ <b>${D.faltan.length}</b> no vinieron</span>` : ''}</div>
-    ${D.dudas.length ? `<p class="lv-duda">🤔 Hay ${D.dudas.length} ${D.dudas.length === 1 ? 'producto parecido' : 'productos parecidos'} a uno que ya tenés: decidí abajo si es el mismo.</p>` : ''}
+  return `<div class="lv" id="lv"><b>Lista viva · qué cambió respecto de tu catálogo</b>
+    <div class="lv-n"><span class="lv-up">▲ <b>${D.suben.length}</b> subieron${D.suben.length ? ' (prom. +' + D.promSube + '%)' : ''}</span><span class="lv-dn">▼ <b>${D.bajan.length}</b> bajaron${D.bajan.length ? ' (prom. −' + D.promBaja + '%)' : ''}</span><span>= <b>${D.iguales}</b> sin cambio</span><span><b>${D.nuevos.length}</b> nuevos</span>${D.faltan.length ? `<span><b>${D.faltan.length}</b> no vinieron</span>` : ''}</div>
+    ${D.dudas.length ? `<p class="lv-duda">Hay ${D.dudas.length} ${D.dudas.length === 1 ? 'producto parecido' : 'productos parecidos'} a uno que ya tenés: decidí abajo si es el mismo.</p>` : ''}
     ${D.faltan.length ? `<details class="lv-f"><summary>Ver los ${D.faltan.length} que no vinieron en esta lista</summary><p class="hint">${esc(D.faltan.slice(0, 40).map(p => p.nombre).join(' · '))}${D.faltan.length > 40 ? ' y ' + (D.faltan.length - 40) + ' más' : ''}</p></details>
       <label class="chk"><input type="checkbox" data-change="i-faltan" ${I.ocultarFaltan ? 'checked' : ''}> Ocultarlos de mi tienda (el proveedor ya no los tiene)</label>` : ''}
     <p class="hint">Al cargar, tus precios de venta se recalculan con tu ganancia y te dejamos listo el aviso para tus clientes.</p></div>`;
@@ -238,10 +238,10 @@ function armarAviso(D, margenNuevos) {
   L.push('', 'Mirá todos los precios y hacé tu pedido acá:', urlTiendaDe(t.slug));
   return L.join('\n');
 }
-const vistaAviso = () => AV.texto ? `<div class="lv lv-ok" id="lv-aviso"><b>📢 Avisales a tus clientes</b><p class="hint">${esc(AV.resumen)} Editá el mensaje si querés y compartilo en tus grupos, estados o lista de difusión.</p>
+const vistaAviso = () => AV.texto ? `<div class="lv lv-ok" id="lv-aviso"><b>Avisales a tus clientes</b><p class="hint">${esc(AV.resumen)} Editá el mensaje si querés y compartilo en tus grupos, estados o lista de difusión.</p>
     <textarea class="fi" id="lv-txt" rows="9" data-input="lv-txt">${esc(AV.texto)}</textarea>
-    <div class="lv-acc"><a class="btn btn-wa btn-sm" id="lv-wa" target="_blank" rel="noopener" href="${esc(waLink('', AV.texto))}">Compartir por WhatsApp</a><button class="btn btn-s btn-sm" data-act="lv-copiar">📋 Copiar</button><button class="btn-link" data-act="lv-cerrar">Listo, ocultar</button></div>
-    ${AV.nuevos.length || AV.bajan.length ? `<div class="lv-fly"><b>📸 Promocionalos con un flyer</b><div class="lv-acc">${AV.nuevos.length ? `<button class="btn btn-p btn-sm" data-act="lv-flyer" data-k="nuevos">✨ Flyer con los nuevos (${Math.min(4, AV.nuevos.length)})</button>` : ''}${AV.bajan.length ? `<button class="btn btn-s btn-sm" data-act="lv-flyer" data-k="bajan">⚡ Flyer con los que bajaron (${Math.min(4, AV.bajan.length)})</button>` : ''}</div></div>` : ''}</div>` : '';
+    <div class="lv-acc"><a class="btn btn-wa btn-sm" id="lv-wa" target="_blank" rel="noopener" href="${esc(waLink('', AV.texto))}">Compartir por WhatsApp</a><button class="btn btn-s btn-sm" data-act="lv-copiar">Copiar</button><button class="btn-link" data-act="lv-cerrar">Listo, ocultar</button></div>
+    ${AV.nuevos.length || AV.bajan.length ? `<div class="lv-fly"><b>Promocionalos con un flyer</b><div class="lv-acc">${AV.nuevos.length ? `<button class="btn btn-p btn-sm" data-act="lv-flyer" data-k="nuevos">Flyer con los nuevos (${Math.min(4, AV.nuevos.length)})</button>` : ''}${AV.bajan.length ? `<button class="btn btn-s btn-sm" data-act="lv-flyer" data-k="bajan">Flyer con los que bajaron (${Math.min(4, AV.bajan.length)})</button>` : ''}</div></div>` : ''}</div>` : '';
 on('lv-txt', (d, el) => { AV.texto = el.value; const a = $('#lv-wa'); if (a) a.href = waLink('', AV.texto); });
 on('lv-copiar', () => copiar(AV.texto));
 on('lv-cerrar', () => { AV.texto = ''; AV.resumen = ''; AV.nuevos = []; AV.bajan = []; P.repintar(); });
@@ -265,9 +265,9 @@ function vistaTablas() {
 // v2.31.1: lo que hay que ver aunque el detalle de columnas esté cerrado (fotos del Excel, hojas juntas, idioma)
 function avisosTabla(tb, ti) {
   const nf = tb.fotos ? tb.fotos.filter(Boolean).length : 0;
-  return (tb.bloques ? `<p class="hint" style="margin:10px 0 0">📑 <b>${esc(tb.archivo)}</b>: juntamos ${tb.hojas && tb.hojas.length > 2 ? `las ${tb.hojas.length - 1} hojas` : 'los bloques de la planilla'} en una sola lista${nf ? ` · 📸 con <b>${nf} ${nf === 1 ? 'foto sacada' : 'fotos sacadas'} del Excel</b>` : ''}.</p>` : '')
-    + (tb.idioma && tb.idioma !== 'es' && !tb.traducida ? `<div class="warn-box" style="margin-top:8px">🌐 Los nombres de <b>${esc(tb.archivo)}</b> parecen estar en <b>${esc(NOMBRE_IDIOMA[tb.idioma] || tb.idioma)}</b>. <button type="button" class="btn btn-s btn-sm" data-act="i-trad" data-t="${ti}">Traducir al español</button> <span class="hint">Las marcas y los modelos pueden cambiar: revisalos.</span></div>` : '')
-    + (tb.traducida ? `<p class="hint" style="margin:8px 0 0">🌐 Nombres de ${esc(tb.archivo)} traducidos al español. <button type="button" class="linkb" data-act="i-trad-x" data-t="${ti}">Volver al original</button></p>` : '');
+  return (tb.bloques ? `<p class="hint" style="margin:10px 0 0"><b>${esc(tb.archivo)}</b>: juntamos ${tb.hojas && tb.hojas.length > 2 ? `las ${tb.hojas.length - 1} hojas` : 'los bloques de la planilla'} en una sola lista${nf ? ` · con <b>${nf} ${nf === 1 ? 'foto sacada' : 'fotos sacadas'} del Excel</b>` : ''}.</p>` : '')
+    + (tb.idioma && tb.idioma !== 'es' && !tb.traducida ? `<div class="warn-box" style="margin-top:8px">Los nombres de <b>${esc(tb.archivo)}</b> parecen estar en <b>${esc(NOMBRE_IDIOMA[tb.idioma] || tb.idioma)}</b>. <button type="button" class="btn btn-s btn-sm" data-act="i-trad" data-t="${ti}">Traducir al español</button> <span class="hint">Las marcas y los modelos pueden cambiar: revisalos.</span></div>` : '')
+    + (tb.traducida ? `<p class="hint" style="margin:8px 0 0">Nombres de ${esc(tb.archivo)} traducidos al español. <button type="button" class="linkb" data-act="i-trad-x" data-t="${ti}">Volver al original</button></p>` : '');
 }
 function vistaOpcionesLectura() {
   if (!I.texto.trim() && !I.fotos.length) return '';
@@ -279,8 +279,8 @@ function vistaOpcionesLectura() {
     ${I.opts.tipo === 'venta' ? `<div class="fg"><label class="flabel">¿Qué ganancia tenía ese precio? (%)</label><input class="fi" type="number" min="0" max="900" value="${esc(I.opts.margen)}" data-input="i-opt" data-k="margen"></div>` : ''}
     ${(I.items || []).some(x => x.escalas) || I.opts.escalas === 'no' ? `<div class="fg"><label class="flabel">Los precios por cantidad de las publicaciones (10x · 20x · 50x…)</label><select class="fi" data-change="i-opt" data-k="escalas"><option value="publicar" ${I.opts.escalas !== 'no' ? 'selected' : ''}>Publicarlos tal cual en mi tienda</option><option value="no" ${I.opts.escalas === 'no' ? 'selected' : ''}>No usarlos: van mis márgenes</option></select></div>` : ''}
     ${iaHtml()}
-    <p class="hint">Lo leído de una foto puede tener errores: los marcamos con 🔎 para que los revises.</p>
-    ${I.fotos.some(f => f.foto) ? `<p class="hint">📸 <b>Fotos con el precio del proveedor:</b> sirven para leer tu costo, pero no para publicarlas (tu cliente vería ese precio). Las <b>capturas de pantalla</b> ya vienen en "Sin foto". En cada producto podés elegir <b>Usar foto</b>, <b>Sin foto</b> o <b>✂️ Recortar</b> solo el producto.</p>
+    <p class="hint">Lo leído de una foto puede tener errores: los marcamos con “Revisar” para que los verifiques.</p>
+    ${I.fotos.some(f => f.foto) ? `<p class="hint"><b>Fotos con el precio del proveedor:</b> sirven para leer tu costo, pero no para publicarlas (tu cliente vería ese precio). Las <b>capturas de pantalla</b> ya vienen en "Sin foto". En cada producto podés elegir <b>Usar foto</b>, <b>Sin foto</b> o <b>Recortar</b> solo el producto.</p>
     <label class="chk"><input type="checkbox" data-change="i-sinfotos" ${I.sinFotos ? 'checked' : ''}> No usar ninguna de estas imágenes como foto (solo leer nombre y costo)</label>` : ''}</div>`;
 }
 function vistaPublicar(nNuevos) {
@@ -299,18 +299,18 @@ function vistaPublicar(nNuevos) {
 }
 function fila(x) {
   const e = x.existente, estado = !(x.costo_usd > 0) ? '<span class="tag bad">falta el costo</span>' : I.destino !== 'mis' ? (e ? `<span class="tag ok">→ ${esc(e.nombre)}</span>` : '<span class="tag">no está en tu catálogo</span>') : x.duda ? `<span class="lv-q">¿Es “${esc(e.nombre)}”?<br><button class="btn btn-s btn-sm" data-act="i-mismo" data-u="${esc(x.uid)}" data-v="1">Sí, es el mismo</button> <button class="btn btn-s btn-sm" data-act="i-mismo" data-u="${esc(x.uid)}" data-v="0">No, es nuevo</button></span>`
-    : e ? (() => { const c = cambio(x); return c ? `<span class="tag ${c > 0 ? 'warn' : 'ok'}">${c > 0 ? '⬆️ +' : '⬇️ −'}${Math.abs(Math.round(c * 100))}%</span><br><small class="muted">${fmt(ventaDe(e, e.costo_usd))} → <b>${fmt(ventaDe(e, x.costo_usd))}</b></small>` : '<span class="tag">sin cambio</span>'; })() + (x.aprox ? `<br><small class="muted">≈ ${esc(e.nombre)} <button class="btn-link" data-act="i-mismo" data-u="${esc(x.uid)}" data-v="0">no es</button></small>` : '')
+    : e ? (() => { const c = cambio(x); return c ? `<span class="tag ${c > 0 ? 'warn' : 'ok'}">${c > 0 ? '▲ +' : '▼ −'}${Math.abs(Math.round(c * 100))}%</span><br><small class="muted">${fmt(ventaDe(e, e.costo_usd))} → <b>${fmt(ventaDe(e, x.costo_usd))}</b></small>` : '<span class="tag">sin cambio</span>'; })() + (x.aprox ? `<br><small class="muted">≈ ${esc(e.nombre)} <button class="btn-link" data-act="i-mismo" data-u="${esc(x.uid)}" data-v="0">no es</button></small>` : '')
     : '<span class="tag ok">nuevo</span>';
   const costoArs = x.costo_usd > 0 ? Math.round(x.costo_usd * cot()) : '';
   return `<tr class="${x.incluir ? '' : 'off'}"><td><input type="checkbox" aria-label="Incluir" data-change="i-inc" data-u="${esc(x.uid)}" ${x.incluir ? 'checked' : ''}></td>
-    <td>${x.fotoUrl ? `<img class="imp-th${x.usoFoto === 'no' ? ' imp-th-no' : ''}" src="${esc(x.fotoUrl)}" alt=""><select class="imp-uso" aria-label="Foto para la tienda" data-change="i-uso" data-u="${esc(x.uid)}"><option value="usar" ${x.usoFoto === 'usar' ? 'selected' : ''}>Usar foto</option><option value="no" ${x.usoFoto === 'no' ? 'selected' : ''}>Sin foto</option><option value="recortar">✂️ Recortar…</option></select>${x.captura ? '<small class="muted">captura</small>' : ''}` : x.imagen_url ? `<img class="imp-th" src="${esc(x.imagen_url)}" alt="" loading="lazy">` : ''}</td>
-    <td><input class="fi fi-s" maxlength="160" value="${esc(x.nombre || '')}" placeholder="Escribí el nombre" data-input="i-ed" data-u="${esc(x.uid)}" data-k="nombre">${x.iaLeido ? ' <span title="Leído con IA: revisalo igual">✨</span>' : x.revisar ? ' <span title="Leído de una foto: revisalo">🔎</span>' : ''}${x.descIA ? ' <small class="tag" title="' + esc(String(x.descripcion || '').slice(0, 300)) + '">📝 descripción IA</small>' : ''}${x.variantes && x.variantes.length ? '<br><small class="muted">' + esc(x.variantes.join(', ')) + '</small>' : ''}${mLinea(x)}${x.escalas ? `<br><small class="imp-esc">🔢 ${x.escalas.map((e, i) => `x${i === 0 && x.minimo ? x.minimo : e.q} ${fmt(e.p)}`).join(' · ')}</small>` : x.minimo ? `<br><small class="imp-esc">Desde ${x.minimo} u.</small>` : ''}${x.descripcion ? `<br><small class="muted imp-desc" title="${esc(x.descripcion)}">📝 ${esc(x.descripcion.length > 110 ? x.descripcion.slice(0, 110) + '…' : x.descripcion)}</small>` : ''}<br><small class="muted">${esc(x.fuente || '')}${x.activo === false ? ' · estaba oculto' : ''}</small></td>
+    <td>${x.fotoUrl ? `<img class="imp-th${x.usoFoto === 'no' ? ' imp-th-no' : ''}" src="${esc(x.fotoUrl)}" alt=""><select class="imp-uso" aria-label="Foto para la tienda" data-change="i-uso" data-u="${esc(x.uid)}"><option value="usar" ${x.usoFoto === 'usar' ? 'selected' : ''}>Usar foto</option><option value="no" ${x.usoFoto === 'no' ? 'selected' : ''}>Sin foto</option><option value="recortar">Recortar…</option></select>${x.captura ? '<small class="muted">captura</small>' : ''}` : x.imagen_url ? `<img class="imp-th" src="${esc(x.imagen_url)}" alt="" loading="lazy">` : ''}</td>
+    <td><input class="fi fi-s" maxlength="160" value="${esc(x.nombre || '')}" placeholder="Escribí el nombre" data-input="i-ed" data-u="${esc(x.uid)}" data-k="nombre">${x.iaLeido ? ' <small class="tag" title="Leído con IA: revisalo igual">IA</small>' : x.revisar ? ' <small class="tag warn" title="Leído de una foto: revisalo">Revisar</small>' : ''}${x.descIA ? ' <small class="tag" title="' + esc(String(x.descripcion || '').slice(0, 300)) + '">Descripción IA</small>' : ''}${x.variantes && x.variantes.length ? '<br><small class="muted">' + esc(x.variantes.join(', ')) + '</small>' : ''}${mLinea(x)}${x.escalas ? `<br><small class="imp-esc">Escala: ${x.escalas.map((e, i) => `x${i === 0 && x.minimo ? x.minimo : e.q} ${fmt(e.p)}`).join(' · ')}</small>` : x.minimo ? `<br><small class="imp-esc">Desde ${x.minimo} u.</small>` : ''}${x.descripcion ? `<br><small class="muted imp-desc" title="${esc(x.descripcion)}">${esc(x.descripcion.length > 110 ? x.descripcion.slice(0, 110) + '…' : x.descripcion)}</small>` : ''}<br><small class="muted">${esc(x.fuente || '')}${x.activo === false ? ' · estaba oculto' : ''}</small></td>
     <td><input class="fi fi-s" type="number" min="0" step="any" value="${costoArs}" placeholder="$" data-input="i-ed" data-u="${esc(x.uid)}" data-k="costo" style="max-width:110px">${x.inferido ? '<br><small class="muted">número sin $: revisalo</small>' : ''}</td>
     ${I.destino === 'mis' ? `<td class="r">${x.costo_usd > 0 ? fmt(x.existente && !x.duda ? ventaDe(x.existente, x.costo_usd) : pv(x.costo_usd)) : '—'}</td>` : ''}<td>${estado}</td></tr>`;
 }
 function vistaRecorte() {
   const f = I.fotos.find(x => x.uid === I.recorte.uid); if (!f) return '';
-  return `<div class="modal-bg"><div class="modal modal-ancho" role="dialog" aria-modal="true"><div class="view-title">✂️ Recortar la foto</div>
+  return `<div class="modal-bg"><div class="modal modal-ancho" role="dialog" aria-modal="true"><div class="view-title">Recortar la foto</div>
     <p class="hint">Arrastrá con el dedo o el mouse sobre la imagen para marcar <b>solo el producto</b> (dejá afuera el precio del proveedor y lo de WhatsApp).</p>
     <div id="rec-box" class="rec-box"><img id="rec-img" src="${esc(f.url)}" alt="" draggable="false"><div id="rec-sel" class="rec-sel"></div></div>
     <button class="btn btn-p" style="margin-top:10px" data-act="i-rec-ok" disabled>Usar este recorte</button><button class="btn btn-s" style="margin-top:8px" data-act="i-rec-no">Cancelar</button></div></div>`;
@@ -321,18 +321,18 @@ function vistaRestaurar() {
   const R = I.restaurable; if (!R || I.tablas.some(t => t.web)) return '';
   const partes = (R.tablas || []).map(t => `${t.prods.length} de ${t.host}`);
   if (R.parcial && R.parcial.prods) partes.push(`${R.parcial.prods.length} de ${R.parcial.host} (lectura cortada)`);
-  return `<div class="lv lv-ok" id="w-rest"><b>💾 Tenés productos leídos que todavía no cargaste</b><p class="hint" style="margin:4px 0">${esc(partes.join(' · '))} · guardado ${hace(R.ts)} en este navegador.</p>
+  return `<div class="lv lv-ok" id="w-rest"><b>Tenés productos leídos que todavía no cargaste</b><p class="hint" style="margin:4px 0">${esc(partes.join(' · '))} · guardado ${hace(R.ts)} en este navegador.</p>
     <div class="lv-acc"><button class="btn btn-p btn-sm" data-act="w-recuperar">Recuperar y seguir</button><button class="btn btn-s btn-sm" data-act="w-descartar">Descartar</button></div></div>`;
 }
 // v2.33 · v2.33.1: qué trajo cada PDF (fotos de cada fila, descripciones, idioma) y qué falta
 function vistaPdf() {
   if (!I.pdfTextos || !I.pdfTextos.length) return '';
   const sinFotos = I.pdfTextos.filter(p => !p.fotos.size), conFotos = I.pdfTextos.filter(p => p.fotos.size), nDesc = I.pdfTextos.reduce((a, p) => a + p.descs.size, 0);
-  const idioma = p => p.idioma && p.idioma !== 'es' && NOMBRE_IDIOMA[p.idioma] ? `<p class="hint imp-pdf-idioma" style="margin:6px 0 0">🌐 ${p.traducido ? `<b>${esc(p.archivo)}</b>: traducido del ${esc(NOMBRE_IDIOMA[p.idioma])} al español (los precios no cambian). <button type="button" class="linkb" data-act="i-pdf-orig" data-k="${I.pdfTextos.indexOf(p)}">Ver el original</button>`
+  const idioma = p => p.idioma && p.idioma !== 'es' && NOMBRE_IDIOMA[p.idioma] ? `<p class="hint imp-pdf-idioma" style="margin:6px 0 0">${p.traducido ? `<b>${esc(p.archivo)}</b>: traducido del ${esc(NOMBRE_IDIOMA[p.idioma])} al español (los precios no cambian). <button type="button" class="linkb" data-act="i-pdf-orig" data-k="${I.pdfTextos.indexOf(p)}">Ver el original</button>`
     : `<b>${esc(p.archivo)}</b> parece estar en ${esc(NOMBRE_IDIOMA[p.idioma])}. <button type="button" class="btn btn-s btn-sm" data-act="i-pdf-trad" data-k="${I.pdfTextos.indexOf(p)}">Traducir al español</button>`}</p>` : '';
   return `<div class="lv imp-pdf" id="imp-pdf" role="note">
-    ${conFotos.length ? `<b>📄 ${conFotos.length === 1 ? esc(conFotos[0].archivo) : conFotos.length + ' PDF'}: ${conFotos.reduce((a, p) => a + p.fotos.size, 0)} fotos sacadas del PDF, cada una con el producto de su fila</b><p class="hint" style="margin:4px 0 0">Revisalas en la lista: si alguna no corresponde, elegí “Sin foto”.</p>` : ''}
-    ${sinFotos.length ? `<b${conFotos.length ? ' style="display:block;margin-top:8px"' : ''}>📄 ${sinFotos.length === 1 ? esc(sinFotos[0].archivo) : sinFotos.length + ' PDF'}: importamos nombres y precios, sin fotos</b><p class="hint" style="margin:4px 0 0">${sinFotos.some(p => p.ocr) ? 'Es un PDF escaneado (cada página es una foto), así que no hay fotos sueltas para sacar. ' : ''}Si tenés el Excel original (.xlsx) con las imágenes, o el chat de WhatsApp exportado (.zip), subilo también y traemos las fotos solas.</p>` : ''}
+    ${conFotos.length ? `<b>${conFotos.length === 1 ? esc(conFotos[0].archivo) : conFotos.length + ' PDF'}: ${conFotos.reduce((a, p) => a + p.fotos.size, 0)} fotos sacadas del PDF, cada una con el producto de su fila</b><p class="hint" style="margin:4px 0 0">Revisalas en la lista: si alguna no corresponde, elegí “Sin foto”.</p>` : ''}
+    ${sinFotos.length ? `<b${conFotos.length ? ' style="display:block;margin-top:8px"' : ''}>${sinFotos.length === 1 ? esc(sinFotos[0].archivo) : sinFotos.length + ' PDF'}: importamos nombres y precios, sin fotos</b><p class="hint" style="margin:4px 0 0">${sinFotos.some(p => p.ocr) ? 'Es un PDF escaneado (cada página es una foto), así que no hay fotos sueltas para sacar. ' : ''}Si tenés el Excel original (.xlsx) con las imágenes, o el chat de WhatsApp exportado (.zip), subilo también y traemos las fotos solas.</p>` : ''}
     ${nDesc ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="i-pdf-desc" data-change="i-pdf-desc" ${I.pdfDesc ? 'checked' : ''}> Importar también las descripciones del PDF (${nDesc} ${nDesc === 1 ? 'producto' : 'productos'})</label>` : ''}
     ${I.pdfTextos.map(idioma).join('')}</div>`;
 }
@@ -350,16 +350,16 @@ const linkWeb = () => { const a = abrirWeb(); return a ? ` → <a href="${esc(a)
 // dentro de "Traer desde la web": si la web no se dejó leer, lleva al recuadro único de pegar (abajo)
 function vistaBloqueada() {
   if (!I.web.pegar) return '';
-  return `<div class="lv wp-bloq" id="w-bloq"><b>🛡️ Esa web no deja que la lea un programa, pero la podés cargar igual</b>
-    <p class="hint" style="margin:4px 0">Abrila en tu navegador${linkWeb()}, copiá la página (<b>Ctrl+A</b> y <b>Ctrl+C</b>) y pegala en el recuadro <b>📋 Pegar</b> de abajo. Reconocemos cada producto con su foto y su precio.</p>
-    <div class="lv-acc"><button class="btn btn-s btn-sm" data-act="w-ir-pegar">📋 Ir al recuadro para pegar</button></div></div>`;
+  return `<div class="lv wp-bloq" id="w-bloq"><b>Esa web no deja que la lea un programa, pero la podés cargar igual</b>
+    <p class="hint" style="margin:4px 0">Abrila en tu navegador${linkWeb()}, copiá la página (<b>Ctrl+A</b> y <b>Ctrl+C</b>) y pegala en el recuadro <b>Pegar</b> de abajo. Reconocemos cada producto con su foto y su precio.</p>
+    <div class="lv-acc"><button class="btn btn-s btn-sm" data-act="w-ir-pegar">Ir al recuadro para pegar</button></div></div>`;
 }
 // Recuadro para pegar el texto de una lista (WhatsApp, mail, Excel). v2.33: ya no lee páginas web copiadas.
 // Lo que se pega se reconoce solo (ver el evento 'paste' más abajo).
 const SOLO_TABLAS = /\.(csv|tsv|xlsx|xlsm|xls|ods)$/i;
 function vistaPegado() {
   if (!can('ocr')) return '<p class="hint imp-solo" id="pegar-box">En el plan Gratis cargás desde Excel o CSV. Leer fotos, PDF y chats de WhatsApp es parte del plan Pro.</p>';
-  return `<div class="pegar-box" id="pegar-box"><label class="flabel" for="imp-t">📋 Pegar una lista</label>
+  return `<div class="pegar-box" id="pegar-box"><label class="flabel" for="imp-t">Pegar una lista</label>
     <textarea class="fi" id="imp-t" rows="3" data-asis="w-pegar" data-input="i-texto" placeholder="Pegá acá el texto de la lista que te mandó tu proveedor (uno por renglón: Perfume X 100ml $12.500)">${esc(I.texto)}</textarea>
     <p class="hint pegar-que">Texto de WhatsApp, mail o Excel: un producto por renglón, con su precio.</p>
     <details class="hint pegar-ayuda"><summary>¿Cómo traigo los productos de un canal o grupo de WhatsApp?</summary>
@@ -369,10 +369,10 @@ function vistaPegado() {
 function vistaWeb() {
   if (!can('ocr')) return vistaRestaurar();
   const W = I.web, listo = W.acepto && W.url.trim().length > 4, leidas = I.tablas.filter(t => t.web);
-  return `${vistaRestaurar()}<details class="card web-prov" ${W.abierto || W.elegir ? 'open' : ''} data-asistente="web" id="web-prov"><summary data-act="w-abrir">🌐 <b>Traer productos desde la web del proveedor</b> <span class="tag ok">nuevo</span>${W.res ? `<br><small class="muted">${esc(W.res)}</small>` : ''}</summary>
+  return `${vistaRestaurar()}<details class="card web-prov" ${W.abierto || W.elegir ? 'open' : ''} data-asistente="web" id="web-prov"><summary data-act="w-abrir"><b>Traer productos desde la web del proveedor</b> <span class="tag ok">nuevo</span>${W.res ? `<br><small class="muted">${esc(W.res)}</small>` : ''}</summary>
     <p class="hint" style="margin:8px 0">Pegá el enlace de la tienda online de tu proveedor (la portada, “Productos”, una categoría o una búsqueda) y traemos nombre, costo, foto, categoría y, si querés, la descripción. Si la web está en otro idioma la traducimos, y si los precios están en dólares, reales o guaraníes los pasamos a tu moneda.</p>
     ${asisSwitch()}
-    ${leidas.length ? `<p class="hint wp-leidas">✅ Ya leíste: ${esc(leidas.map(t => t.web.host + ' (' + t.web.prods.length + ')').join(' · '))}. <b>Para sumar otro proveedor o categoría</b>, pegá otro enlace y buscá de nuevo: lo leído se mantiene.</p>` : ''}
+    ${leidas.length ? `<p class="hint wp-leidas">Ya leíste: ${esc(leidas.map(t => t.web.host + ' (' + t.web.prods.length + ')').join(' · '))}. <b>Para sumar otro proveedor o categoría</b>, pegá otro enlace y buscá de nuevo: lo leído se mantiene.</p>` : ''}
     <div class="fg"><label class="flabel" for="w-url">${leidas.length ? 'Otro enlace (otro proveedor o categoría)' : 'Enlace de la web del proveedor'}</label><input class="fi" id="w-url" data-asis="w-url" type="url" inputmode="url" autocomplete="off" maxlength="500" placeholder="https://tuproveedor.com/productos" value="${esc(W.url)}" data-input="w-url"></div>
     <div class="row2"><div class="fg"><label class="flabel" for="w-fotos">Fotos</label><select class="fi" id="w-fotos" data-asis="w-fotos" data-change="w-opt" data-k="fotos"><option value="copiar" ${W.fotos === 'copiar' ? 'selected' : ''}>Copiarlas a mi tienda (recomendado)</option><option value="enlace" ${W.fotos === 'enlace' ? 'selected' : ''}>Usar el enlace del proveedor</option><option value="no" ${W.fotos === 'no' ? 'selected' : ''}>Sin fotos</option></select></div>
     <div class="fg"><label class="flabel" for="w-limpiar">Nombres</label><select class="fi" id="w-limpiar" data-asis="w-limpiar" data-change="w-opt" data-k="limpiar"><option value="1" ${W.limpiar ? 'selected' : ''}>Ordenados y sin códigos</option><option value="0" ${!W.limpiar ? 'selected' : ''}>Como los tiene el proveedor</option></select></div></div>
@@ -380,7 +380,7 @@ function vistaWeb() {
     <label class="chk"><input type="checkbox" data-asis="w-desc" data-change="w-opt" data-k="desc" ${W.desc ? 'checked' : ''}> Traer también las descripciones (tarda más: abre cada producto)</label>
     <label class="chk"><input type="checkbox" data-asis="w-agot" data-change="w-opt" data-k="agotados" ${W.agotados ? 'checked' : ''}> Marcar como agotados los que el proveedor no tiene</label>
     <label class="chk web-ok"><input type="checkbox" data-asis="w-acepto" data-change="w-opt" data-k="acepto" ${W.acepto ? 'checked' : ''}><span>Soy cliente o revendedor de este proveedor y <b>tengo su permiso</b> para usar sus fotos y textos en mi tienda.</span></label>
-    <button class="btn btn-p" style="margin-top:8px" data-act="w-traer" ${listo && !I.busy ? '' : 'disabled'}>🔎 Buscar productos</button>
+    <button class="btn btn-p" style="margin-top:8px" data-act="w-traer" ${listo && !I.busy ? '' : 'disabled'}>Buscar productos</button>
     ${vistaElegir()}
     ${vistaBloqueada()}
     <details class="hint web-guia"><summary>¿Para qué sirve, cómo se usa y qué tener en cuenta?</summary>
@@ -397,7 +397,7 @@ function vistaWeb() {
         <li><b>Información veraz</b> (Ley 24.240 de Defensa del Consumidor): la foto, la traducción y la descripción tienen que corresponder a lo que entregás. Revisá precios y stock antes de publicar.</li>
         <li><b>Solo páginas públicas:</b> no entramos a catálogos con usuario y contraseña ni saltamos bloqueos o captchas (entrar sin permiso a un sistema restringido es delito: Ley 26.388). Respetamos las reglas del sitio para robots (robots.txt) y leemos despacio para no sobrecargarlo.</li>
       </ul>
-      <p><b>Límites técnicos:</b> muchas webs tienen una protección anti-robots: se ven bien en tu navegador pero no dejan que las lea un programa. No la salteamos: en ese caso copiá la página desde tu navegador y pegala en el recuadro “📋 Pegar” (tu navegador ya la abrió, así que la cargás igual, con fotos y precios). Si la web pide iniciar sesión, pedile al proveedor la lista en Excel o PDF, o subí capturas de su catálogo. Los grandes portales (1688, Alibaba, AliExpress, Temu, Shein, Mercado Libre) no permiten leer su catálogo de forma automática: piden iniciar sesión y sus reglas lo prohíben. Traemos hasta ${MAX_PRODUCTOS} productos por vez (${MAX_FICHAS} en webs que hay que recorrer producto por producto): para más, usá el enlace de cada categoría. Los precios “a consultar” llegan sin costo y los completás en la tabla.</p>
+      <p><b>Límites técnicos:</b> muchas webs tienen una protección anti-robots: se ven bien en tu navegador pero no dejan que las lea un programa. No la salteamos: en ese caso copiá la página desde tu navegador y pegala en el recuadro “Pegar” (tu navegador ya la abrió, así que la cargás igual, con fotos y precios). Si la web pide iniciar sesión, pedile al proveedor la lista en Excel o PDF, o subí capturas de su catálogo. Los grandes portales (1688, Alibaba, AliExpress, Temu, Shein, Mercado Libre) no permiten leer su catálogo de forma automática: piden iniciar sesión y sus reglas lo prohíben. Traemos hasta ${MAX_PRODUCTOS} productos por vez (${MAX_FICHAS} en webs que hay que recorrer producto por producto): para más, usá el enlace de cada categoría. Los precios “a consultar” llegan sin costo y los completás en la tabla.</p>
       <p><b>¿Te falta la foto de algún producto?</b> En la ficha del producto tenés “Buscar la foto oficial”, “Traer foto y descripción desde un enlace” y una indicación lista para crear una imagen con IA.</p>
     </details></details>`;
 }
@@ -418,10 +418,10 @@ function vistaCatalogoWeb(tb, ti) {
   const conv = monedas.filter(([m]) => m !== 'USD' && m !== 'ARS' && usd).map(([m]) => w.tasas && w.tasas[m] ? `${MON[m] || m} → dólares a ${fnum(w.tasas[m])} por dólar${w.tasasSitio && w.tasasSitio[m] ? ' (la cotización que publica la web)' : ' (referencia del día)'}` : `${MON[m] || m}: no tenemos la cotización, esos quedan sin costo`);
   const A = (CAMBIO && CAMBIO.ars) || {};
   const refs = [['Tu cotización', cot()], ['Oficial', A.oficial && A.oficial.venta], ['Blue', A.blue && A.blue.venta], ['Cripto / USDT', A.cripto && A.cripto.venta]].filter(r => r[1] > 0);
-  const idioma = w.idioma && w.idioma !== 'es' ? (w.traducido ? `🌎 Traducido del ${NOMBRE_IDIOMA[w.idioma] || w.idioma} al español. <button class="btn-link" data-act="w-orig" data-t="${ti}">${w.original ? 'ver traducidos' : 'ver nombres originales'}</button>`
-    : `🌎 Esta web está en ${NOMBRE_IDIOMA[w.idioma] || w.idioma}.${w.trAviso ? ' ' + esc(w.trAviso) : ''} <button class="btn btn-s btn-sm" data-act="w-traducir" data-t="${ti}">Traducir al español</button>`) : w.enEspanol ? '🌎 Usamos la versión en español de la web.' : '';
-  return `<div class="card wcat" style="margin-top:10px" id="wcat-${ti}"><div class="imp-bar"><b>🌐 ${esc(w.host)}</b> <span class="tag">${esc(w.plataforma || 'web')}</span> <span class="tag ok">${eleg.length} de ${w.prods.length} para importar</span><span style="flex:1"></span>
-      ${w.pendiente ? `<button class="btn btn-s btn-sm" data-act="w-seguir" data-t="${ti}" ${I.busy ? 'disabled' : ''}>▶️ Seguir leyendo</button>` : ''}<button class="btn btn-s btn-sm" data-act="w-quitar" data-t="${ti}" aria-label="Quitar ${esc(w.host)}">✕ Quitar</button></div>
+  const idioma = w.idioma && w.idioma !== 'es' ? (w.traducido ? `Traducido del ${NOMBRE_IDIOMA[w.idioma] || w.idioma} al español. <button class="btn-link" data-act="w-orig" data-t="${ti}">${w.original ? 'ver traducidos' : 'ver nombres originales'}</button>`
+    : `Esta web está en ${NOMBRE_IDIOMA[w.idioma] || w.idioma}.${w.trAviso ? ' ' + esc(w.trAviso) : ''} <button class="btn btn-s btn-sm" data-act="w-traducir" data-t="${ti}">Traducir al español</button>`) : w.enEspanol ? 'Usamos la versión en español de la web.' : '';
+  return `<div class="card wcat" style="margin-top:10px" id="wcat-${ti}"><div class="imp-bar"><b>${esc(w.host)}</b> <span class="tag">${esc(w.plataforma || 'web')}</span> <span class="tag ok">${eleg.length} de ${w.prods.length} para importar</span><span style="flex:1"></span>
+      ${w.pendiente ? `<button class="btn btn-s btn-sm" data-act="w-seguir" data-t="${ti}" ${I.busy ? 'disabled' : ''}>Seguir leyendo</button>` : ''}<button class="btn btn-s btn-sm" data-act="w-quitar" data-t="${ti}" aria-label="Quitar ${esc(w.host)}">✕ Quitar</button></div>
     ${idioma ? `<p class="hint" style="margin:6px 0">${idioma}</p>` : ''}
     <div class="row2"><div class="fg"><label class="flabel" for="w-forzar-${ti}">Precios del proveedor</label><select class="fi" id="w-forzar-${ti}" data-asis="w-forzar" data-change="w-forzar" data-t="${ti}"><option value="" ${!w.forzar ? 'selected' : ''}>Automático: ${esc(monedas.map(([m, n]) => (MON[m] || m) + (monedas.length > 1 ? ' ' + n : '')).join(' · ') || 'sin precios')}</option>${['USD', 'ARS', 'BRL', 'PYG'].map(m => `<option value="${m}" ${w.forzar === m ? 'selected' : ''}>Todos en ${MON[m]}</option>`).join('')}</select></div>
     ${usd ? `<div class="fg"><label class="flabel" for="w-cot-${ti}">Dólar al que le pagás ($ por USD)</label><input class="fi" id="w-cot-${ti}" data-asis="w-cot" type="number" min="1" step="any" value="${esc(w.cotProv)}" data-input="w-cot" data-t="${ti}"></div>` : '<div></div>'}</div>
@@ -441,12 +441,12 @@ export function vistaImportar() {
     <p class="hint">Tildá los que querés cargar. Podés corregir el nombre y el costo (en pesos) acá mismo.</p>
     <div class="prev tblw"><table class="tbl imp-tbl"><tr><th></th><th></th><th>Producto</th><th>Costo $</th>${I.destino === 'mis' ? '<th class="r">Venta</th>' : ''}<th></th></tr>${it.slice(0, I.mostrar).map(fila).join('')}</table></div>
     ${it.length > I.mostrar ? `<button class="btn btn-s" data-act="i-mas">Ver ${Math.min(200, it.length - I.mostrar)} más (de ${it.length - I.mostrar} que faltan)</button>` : ''}</div>` : '';
-  const destino = `<div class="fg" style="margin-top:10px"><label class="flabel">¿Qué es esta lista?</label><select class="fi" data-change="i-dest"><option value="mis" ${I.destino === 'mis' ? 'selected' : ''}>Productos para vender (agregar / actualizar mi catálogo)</option><option value="prov" ${I.destino === 'prov' ? 'selected' : ''}>Lista de un proveedor (solo comparar costos)${can('proveedores') ? '' : ' 🔒 Pro'}</option><option value="comp" ${I.destino === 'comp' ? 'selected' : ''}>Precios de un competidor (referencia)${can('mercado') ? '' : ' 🔒 Pro'}</option></select></div>
+  const destino = `<div class="fg" style="margin-top:10px"><label class="flabel">¿Qué es esta lista?</label><select class="fi" data-change="i-dest"><option value="mis" ${I.destino === 'mis' ? 'selected' : ''}>Productos para vender (agregar / actualizar mi catálogo)</option><option value="prov" ${I.destino === 'prov' ? 'selected' : ''}>Lista de un proveedor (solo comparar costos)${can('proveedores') ? '' : ' · Plan Pro'}</option><option value="comp" ${I.destino === 'comp' ? 'selected' : ''}>Precios de un competidor (referencia)${can('mercado') ? '' : ' · Plan Pro'}</option></select></div>
     ${I.destino !== 'mis' ? `<div class="fg"><label class="flabel">${I.destino === 'prov' ? 'Nombre del proveedor' : 'Nombre del competidor'}</label><input class="fi" maxlength="60" value="${esc(I.nombre)}" data-input="i-nombre" placeholder="${I.destino === 'prov' ? 'Ej: Distribuidora Sur' : 'Ej: Tienda de la esquina'}"></div><p class="hint">Solo se cargan los que ya existen en tu catálogo (se cruzan por código o nombre).</p>` : ''}`;
   const hay = ok.length > 0 && (I.destino === 'mis' || (I.nombre.trim().length >= 2 && upd.length > 0 && can(I.destino === 'prov' ? 'proveedores' : 'mercado')));
   const fuentes = [...I.tablas.map(t => t.archivo), ...new Set(I.fotos.map(f => f.grupo || f.archivo))];
-  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal modal-ancho" role="dialog" aria-modal="true"><div class="view-title">📥 Cargar o actualizar productos</div><div id="mm">${I.err ? `<div class="err-box">${esc(I.err)}</div>` : ''}${I.msg && !I.busy ? `<div class="ok-box">${esc(I.msg)}</div>` : ''}</div>${I.busy ? '' : vistaAviso()}
-    <label class="drop" id="drop" for="i-file">📎 <b>Subí la lista de tu proveedor</b> (uno o varios archivos) o arrastrala acá<br><small>Si ya tenés productos cargados, comparamos y te mostramos qué subió, qué bajó y qué hay de nuevo · ${can('ocr') ? 'Fotos de productos (del canal o grupo del proveedor) · chat de WhatsApp exportado (.zip, con las fotos) · CSV de Tiendanube / Shopify / Empretienda · Excel · PDF · captura de una lista' : 'Excel o CSV (también el de Tiendanube / Shopify / Empretienda)'}</small>${fuentes.length ? `<br><small><b>Cargados:</b> ${esc(fuentes.slice(0, 6).join(' · '))}${fuentes.length > 6 ? ' y ' + (fuentes.length - 6) + ' más' : ''}</small> <button class="btn-link" data-act="i-limpiar">empezar de nuevo</button>` : ''}</label>
+  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal modal-ancho" role="dialog" aria-modal="true"><div class="view-title">Cargar o actualizar productos</div><div id="mm">${I.err ? `<div class="err-box">${esc(I.err)}</div>` : ''}${I.msg && !I.busy ? `<div class="ok-box">${esc(I.msg)}</div>` : ''}</div>${I.busy ? '' : vistaAviso()}
+    <label class="drop" id="drop" for="i-file"><b>Subí la lista de tu proveedor</b> (uno o varios archivos) o arrastrala acá<br><small>Si ya tenés productos cargados, comparamos y te mostramos qué subió, qué bajó y qué hay de nuevo · ${can('ocr') ? 'Fotos de productos (del canal o grupo del proveedor) · chat de WhatsApp exportado (.zip, con las fotos) · CSV de Tiendanube / Shopify / Empretienda · Excel · PDF · captura de una lista' : 'Excel o CSV (también el de Tiendanube / Shopify / Empretienda)'}</small>${fuentes.length ? `<br><small><b>Cargados:</b> ${esc(fuentes.slice(0, 6).join(' · '))}${fuentes.length > 6 ? ' y ' + (fuentes.length - 6) + ' más' : ''}</small> <button class="btn-link" data-act="i-limpiar">empezar de nuevo</button>` : ''}</label>
     <input id="i-file" type="file" hidden multiple data-change="i-file" accept="${can('ocr') ? '.csv,.tsv,.txt,.zip,.xlsx,.xlsm,.xls,.ods,.pdf,image/*' : '.csv,.tsv,.xlsx,.xlsm,.xls,.ods'}">
     ${vistaPdf()}
     ${vistaPegado()}
@@ -535,7 +535,7 @@ on('i-trad', async (d, b) => {
     const m = await traducirLista(det.datos.map(x => String(x[c] || '')), tb.idioma, (t, de) => api.traducir(t, de), x => progreso(x), 'Traduciendo los nombres');
     if (!m.size) throw new Error('El traductor no está disponible ahora. Probá más tarde.');
     tb.filasOrig = tb.filas; tb.filas = tb.filas.map((f, i) => i > hi && f[c] && m.get(String(f[c])) ? Object.assign([...f], { [c]: m.get(String(f[c])).slice(0, 160) }) : f); tb.traducida = true; tb.map = null;
-    procesar(); refrescar(); toast(`🌐 Traducimos ${m.size} nombres`);
+    procesar(); refrescar(); toast(`Traducimos ${m.size} nombres`);
   } catch (e) { b.disabled = false; toast(e.message); }
 });
 on('i-pdf-desc', (d, el) => { I.pdfDesc = el.checked; procesar(); refrescar(); });
@@ -552,7 +552,7 @@ on('i-pdf-trad', async (d, b) => {
     const cats = await tx([...new Set(L.map(x => x.categoria).filter(c => c && c !== 'General'))], 'Traduciendo las categorías');
     const ds = descs.length ? await tx(descs, 'Traduciendo las descripciones') : new Map();
     p.trad = { nombres, cats, descs: ds }; p.traducido = true; I.msg = '';
-    procesar(); refrescar(); toast(`🌐 Traducimos ${nombres.size} nombres${ds.size ? ' y ' + ds.size + ' descripciones' : ''}`);
+    procesar(); refrescar(); toast(`Traducimos ${nombres.size} nombres${ds.size ? ' y ' + ds.size + ' descripciones' : ''}`);
   } catch (e) { b.disabled = false; I.msg = ''; toast(e.message); refrescar(); }
 });
 on('i-pdf-orig', d => { const p = I.pdfTextos[+d.k]; if (!p) return; p.traducido = false; procesar(); refrescar(); });
@@ -768,7 +768,7 @@ async function leerWeb(o) {
       const de = idiomaDe(r.categorias.map(c => c.nombre), r.lang);
       if (W.traducir && de !== 'es' && NOMBRE_IDIOMA[de]) { try { const m = await traducirLista(r.categorias.map(c => c.nombre), de, (t, l) => api.traducir(t, l), progreso, 'Traduciendo las categorías'); m.forEach((v, k) => { W.elegir.nombresEs[k] = v; }); } catch (e) { } }
     } else {
-      if (!r.productos.length) { const e = new Error(r.aviso || `No encontramos productos en esa página${r.titulo ? ' (la web respondió «' + r.titulo + '»)' : ''}. Si en tu navegador se ven bien, usá “Copiar y pegar”: copiá la página y pegala en el recuadro 📋 Pegar (abajo). Si no, probá con el enlace de una categoría o de una búsqueda, o pedile al proveedor la lista en Excel o PDF.`); e.bloqueado = true; throw e; }
+      if (!r.productos.length) { const e = new Error(r.aviso || `No encontramos productos en esa página${r.titulo ? ' (la web respondió «' + r.titulo + '»)' : ''}. Si en tu navegador se ven bien, usá “Copiar y pegar”: copiá la página y pegala en el recuadro Pegar (abajo). Si no, probá con el enlace de una categoría o de una búsqueda, o pedile al proveedor la lista en Excel o PDF.`); e.bloqueado = true; throw e; }
       W.elegir = null;
       await sumarAlProveedor(r, r.incompleta ? { urls: o.urls || null, todo: !!o.todo, url } : null);
       const sinPrecio = r.productos.filter(p => !(p.precio > 0)).length;
@@ -868,8 +868,8 @@ function iaHtml() {
   const L = fotosParaIA(); if (!L.length || !can('ocr')) return '';
   const hechas = L.filter(f => f.ia).length, A = I.ia;
   if (A.leyendo) return `<div class="imp-ia"><span class="spin"></span> Leyendo con IA: foto ${A.n} de ${A.de}…</div>`;
-  return `<div class="imp-ia">${hechas ? `<b>✨ Leímos ${hechas === 1 ? 'la foto' : hechas + ' fotos'} con IA.</b> <button type="button" class="btn-link" data-act="i-ia-quitar">Volver a la lectura común</button>`
-    : `<button type="button" class="btn btn-p btn-sm" data-act="i-ia-leer">✨ Leer ${L.length === 1 ? 'la foto' : 'las ' + L.length + ' fotos'} con IA</button><small class="muted">Más preciso con listas en papel, boletas y capturas, aunque estén torcidas o borrosas.</small>`}
+  return `<div class="imp-ia">${hechas ? `<b>Leímos ${hechas === 1 ? 'la foto' : hechas + ' fotos'} con IA.</b> <button type="button" class="btn-link" data-act="i-ia-quitar">Volver a la lectura común</button>`
+    : `<button type="button" class="btn btn-p btn-sm" data-act="i-ia-leer">Leer ${L.length === 1 ? 'la foto' : 'las ' + L.length + ' fotos'} con IA</button><small class="muted">Más preciso con listas en papel, boletas y capturas, aunque estén torcidas o borrosas.</small>`}
     ${A.err ? `<div class="err-box" style="margin-top:6px">${esc(A.err)}</div>` : ''}</div>`;
 }
 const aDataUrl = b => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error('No se pudo leer la foto.')); r.readAsDataURL(b); });
@@ -885,7 +885,7 @@ on('i-ia-leer', async () => {
     } catch (e) { I.ia.err = e.message; if (/máximo|plan|activada|sesión/i.test(e.message)) break; }
   }
   I.ia.leyendo = false; procesar(); refrescar();
-  const n = I.fotos.filter(f => f.ia).length; if (n) toast(`✨ Leímos ${n === 1 ? '1 foto' : n + ' fotos'} con IA`);
+  const n = I.fotos.filter(f => f.ia).length; if (n) toast(`Leímos ${n === 1 ? '1 foto' : n + ' fotos'} con IA`);
 });
 on('i-ia-quitar', () => { I.fotos.forEach(f => { delete f.ia; }); I.ia.err = ''; procesar(); refrescar(); });
 
@@ -906,7 +906,7 @@ function descIAHtml() {
   const D = I.dIA, L = sinDesc(), hechas = (I.items || []).filter(x => x.descIA).length;
   if (D.corriendo) return `<div class="imp-ia"><span class="spin"></span> Escribiendo descripciones con IA: ${D.n} de ${D.de}…</div>`;
   if (!L.length && !hechas) return '';
-  return `<div class="imp-ia">${L.length ? `<button type="button" class="btn btn-s btn-sm" data-act="i-desc-ia">✨ Escribir con IA las ${L.length === 1 ? 'descripción que falta' : Math.min(L.length, 30) + ' descripciones que faltan'}</button><small class="muted">Con el nombre y la marca, sin inventar medidas ni ingredientes. Después las podés cambiar en cada producto.</small>` : ''}
+  return `<div class="imp-ia">${L.length ? `<button type="button" class="btn btn-s btn-sm" data-act="i-desc-ia">Escribir con IA las ${L.length === 1 ? 'descripción que falta' : Math.min(L.length, 30) + ' descripciones que faltan'}</button><small class="muted">Con el nombre y la marca, sin inventar medidas ni ingredientes. Después las podés cambiar en cada producto.</small>` : ''}
     ${hechas ? `<small class="muted">✓ ${hechas} ${hechas === 1 ? 'descripción escrita' : 'descripciones escritas'} con IA.</small>` : ''}${D.err ? `<div class="err-box" style="margin-top:6px">${esc(D.err)}</div>` : ''}</div>`;
 }
 on('i-desc-ia', async () => {
