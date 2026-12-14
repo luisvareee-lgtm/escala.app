@@ -254,32 +254,32 @@ function pintar() {
   const r = raiz(); if (!F.abierto) { parar(); r.innerHTML = ''; return; }
   const rev = F.modo === 'reventa', com = F.modo === 'comercio', varios = F.items.length > 1, ia = com && F.iaCfg, video = ia && F.tab === 'video';
   const chips = (act, lista, sel) => lista.map(([v, t]) => `<button type="button" class="pill ${sel === v ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}" aria-pressed="${sel === v}">${esc(t)}</button>`).join('');
-  const tabs = ia ? `<div class="fl-tabs" role="tablist">${[['img', '🖼️ Flyer'], ['video', '🎬 Video (Short)']].map(([k, t]) => `<button type="button" role="tab" class="${F.tab === k ? 'on' : ''}" aria-selected="${F.tab === k}" data-act="fl-tab" data-v="${k}">${t}</button>`).join('')}</div>` : '';
+  const tabs = ia ? `<div class="fl-tabs" role="tablist">${[['img', 'Flyer'], ['video', 'Video (Short)']].map(([k, t]) => `<button type="button" role="tab" class="${F.tab === k ? 'on' : ''}" aria-selected="${F.tab === k}" data-act="fl-tab" data-v="${k}">${t}</button>`).join('')}</div>` : '';
   r.innerHTML = `<div class="modal-bg" data-act="fl-bg"><div class="modal modal-ancho fl" role="dialog" aria-modal="true" aria-label="Estudio creativo">
-    <div class="view-title">${video ? '🎬 Video para Estados, Reels y TikTok' : `📸 ${varios ? `Flyer con ${F.items.length} productos` : 'Flyer del producto'}`}</div>
+    <div class="view-title">${video ? 'Video para Estados, Reels y TikTok' : `${varios ? `Flyer con ${F.items.length} productos` : 'Flyer del producto'}`}</div>
     ${tabs}${video ? videoHtml(chips) : `<div class="fl-grid"><div class="fl-prev"><canvas id="fl-canvas" width="${W}" height="${H}" role="img" aria-label="Flyer"></canvas><p class="hint" id="fl-nota" role="status"></p></div>
     <div class="fl-ctrl">
-      <div class="fg"><span class="flabel">Elegí un estilo</span><div class="fl-cards">${CLAVES_AG.map(k => `<button type="button" class="fl-card ${F.estilo === k ? 'on' : ''}" data-act="fl-estilo" data-v="${k}" aria-pressed="${F.estilo === k}"><b>${ESTILOS_AG[k].ico} ${esc(ESTILOS_AG[k].nombre)}</b><small>${esc(ESTILOS_AG[k].desc)}</small></button>`).join('')}</div>
+      <div class="fg"><span class="flabel">Elegí un estilo</span><div class="fl-cards">${CLAVES_AG.map(k => `<button type="button" class="fl-card ${F.estilo === k ? 'on' : ''}" data-act="fl-estilo" data-v="${k}" aria-pressed="${F.estilo === k}"><b>${esc(ESTILOS_AG[k].nombre)}</b><small>${esc(ESTILOS_AG[k].desc)}</small></button>`).join('')}</div>
         ${ESTILOS_AG[F.estilo] ? '' : `<p class="hint fl-desc">Estilo elegido por código: <b>${esc((ESTILOS_PRO[F.estilo] || {}).nombre || ESTILOS[F.estilo] || F.estilo)}</b>.</p>`}</div>
       ${ia ? iaHtml() : ''}
       ${com && !varios ? fichaHtml() : ''}
       ${rev || F.modo === 'demo' ? `<div class="fg"><span class="flabel">${rev ? 'Tu precio de venta al público' : 'Precio que muestra'}</span>${F.items.map((it, i) => `<label class="fl-precio"><span>${esc(it.nombre)}</span><span class="fl-pin"><i>$</i><input class="fi" inputmode="numeric" data-input="fl-precio" data-i="${i}" value="${num(it.precio)}" aria-label="Precio de ${esc(it.nombre)}"></span></label>`).join('')}${rev ? '<p class="hint">Es el precio que ven tus clientes. Lo que te cuesta a vos no aparece.</p>' : ''}</div>` : ''}
       ${rev ? `<div class="fg"><span class="flabel">Tu contacto al pie <small class="muted">(opcional)</small></span><input class="fi" data-input="fl-pie" data-k="nombre" maxlength="40" placeholder="Tu nombre o el de tu emprendimiento" value="${esc(F.pie.nombre)}" aria-label="Tu nombre o marca"><input class="fi" style="margin-top:6px" data-input="fl-pie" data-k="wsp" maxlength="24" inputmode="tel" placeholder="Tu WhatsApp" value="${esc(F.pie.wsp)}" aria-label="Tu WhatsApp"></div>` : ''}
       ${avanzadoHtml(chips, com)}
-      <div class="stack"><button class="btn btn-wa" data-act="fl-compartir">📲 Compartir en WhatsApp / Instagram</button><button class="btn btn-s" data-act="fl-bajar">⬇️ Descargar imagen PNG</button><button class="btn btn-s" data-act="fl-cerrar">Cerrar</button></div>
+      <div class="stack"><button class="btn btn-wa" data-act="fl-compartir">Compartir en WhatsApp / Instagram</button><button class="btn btn-s" data-act="fl-bajar">Descargar imagen PNG</button><button class="btn btn-s" data-act="fl-cerrar">Cerrar</button></div>
     </div></div>`}</div></div>`;
   if (video) arrancarPrevia(); else { parar(); dibujar(document.getElementById('fl-canvas')); }
 }
 // ⚙️ lo avanzado, cerrado de entrada: estética, etiqueta, qué precio mostrar, códigos y el prompt para otra IA
 function avanzadoHtml(chips, com) {
   const lk = lookDe();
-  return `<details class="fl-av"${F.av ? ' open' : ''}><summary data-act="fl-av">⚙️ Personalizar estilo, estética o código</summary>
-    <div class="fg"><span class="flabel">Estética <small class="muted">· sale sola según tu rubro</small></span><div class="fl-chips">${chips('fl-look', [['auto', '✨ Auto: ' + LOOKS[lookAuto(F.rubro, F.items)].n], ...Object.entries(LOOKS).map(([k, L]) => [k, L.ico + ' ' + L.n])], F.look)}</div></div>
+  return `<details class="fl-av"${F.av ? ' open' : ''}><summary data-act="fl-av">Personalizar estilo, estética o código</summary>
+    <div class="fg"><span class="flabel">Estética <small class="muted">· sale sola según tu rubro</small></span><div class="fl-chips">${chips('fl-look', [['auto', 'Auto: ' + LOOKS[lookAuto(F.rubro, F.items)].n], ...Object.entries(LOOKS).map(([k, L]) => [k, L.n])], F.look)}</div></div>
     <div class="fg"><span class="flabel">Etiqueta</span><div class="fl-chips">${chips('fl-badge', [...BADGES.map(b => [b, b]), ['', 'Sin etiqueta']], F.badge)}</div></div>
     ${com && F.puedeEscalas ? `<div class="fg"><span class="flabel">Qué precio mostrar</span><div class="fl-chips">${chips('fl-precios', [['escalas', 'Tabla de precios por cantidad'], ['desde', 'Desde $… (el mejor precio)'], ...(F.items.some(i => i.min > 0) ? [['minorista', 'Precio minorista']] : [['unico', 'Solo precio x1']])], F.precios)}</div></div>` : ''}
     <div class="fg"><span class="flabel">Código de estilo</span><input class="fi fl-cod" id="fl-cod" placeholder="/minimalposter-pt, /herooffer-minimal, /cleanflyer, /luxury…" data-input="fl-cod" aria-label="Código de estilo" autocomplete="off" autocapitalize="none" value="${esc(F.cod || '')}">
       <p class="hint">Códigos: /minimalposter-pt · /herooffer-minimal · /cleanflyer · ${CODIGOS.filter(k => !['minimalposter', 'herooffer', 'cleanflyer'].includes(k)).map(k => '/' + k).join(' · ')} · /oscuro · /claro · /vibrante</p></div>
-    <div class="fg"><span class="flabel">🤖 Prompt para otra IA <small class="muted">(ChatGPT, Gemini…)</small></span><textarea class="fi" id="fl-prompt" rows="5" readonly aria-label="Prompt para IA">${esc(promptImagen(ESTILOS_AG[F.estilo] || ESTILOS_PRO[F.estilo], lk, F.items))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-prompt">📋 Copiar prompt</button></div>
+    <div class="fg"><span class="flabel">Prompt para otra IA <small class="muted">(ChatGPT, Gemini…)</small></span><textarea class="fi" id="fl-prompt" rows="5" readonly aria-label="Prompt para IA">${esc(promptImagen(ESTILOS_AG[F.estilo] || ESTILOS_PRO[F.estilo], lk, F.items))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-prompt">Copiar prompt</button></div>
   </details>`;
 }
 on('fl-av', (d, el) => { F.av = !el.parentElement.open; });
@@ -287,19 +287,19 @@ on('fl-av', (d, el) => { F.av = !el.parentElement.open; });
 /* ---------- v2.37/v2.38 · foto con IA ---------- */
 function iaHtml() {
   const c = F.iaCfg, ocupado = F.iaEstado === 'creando';
-  if (F.items.length > 1) return c.foto ? `<div class="fl-iabox"><p class="hint">✨ La foto con IA se hace de a un producto: armá el flyer con uno solo.</p></div>` : '';
+  if (F.items.length > 1) return c.foto ? `<div class="fl-iabox"><p class="hint">La foto con IA se hace de a un producto: armá el flyer con uno solo.</p></div>` : '';
   const it0 = F.items[0];
   // v2.46: con una escena guardada se puede usar aunque el plan ya no incluya fotos IA (ya está hecha, no gasta nada)
-  if (!c.foto && !(it0 && it0.escena)) return `<div class="fl-iabox"><button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia">✨ Transformar foto con IA <span class="tag warn">🔒 Pro</span></button>${F.iaErr ? `<p class="hint">${esc(F.iaErr)}</p>` : ''}</div>`;
+  if (!c.foto && !(it0 && it0.escena)) return `<div class="fl-iabox"><button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia">Transformar foto con IA <span class="tag warn">Plan Pro</span></button>${F.iaErr ? `<p class="hint">${esc(F.iaErr)}</p>` : ''}</div>`;
   const it = F.items[0], guardada = !!(it && it.escena);
-  const subir = F.iaSubir ? `<label class="btn btn-s btn-sm fl-subir">📤 Subir foto para esta escena<input type="file" accept="image/*" hidden data-change="fl-ia-subir"></label>` : '';
+  const subir = F.iaSubir ? `<label class="btn btn-s btn-sm fl-subir">Subir foto para esta escena<input type="file" accept="image/*" hidden data-change="fl-ia-subir"></label>` : '';
   return `<div class="fl-iabox">
     ${F.ia && !ocupado ? `<p class="hint fl-iaok">${F.iaDe === 'guardada' ? '✓ Escena IA guardada de este producto: no gasta fotos IA.' : F.iaDe === 'nueva' && guardada ? '✓ Foto creada con IA y guardada en el producto: los próximos flyers y videos la usan sin gastar otra.' : '✓ Foto creada con IA. Tu precio, tu logo y tu enlace van encima.'}</p>
       ${F.iaGuardando ? '<p class="hint"><span class="spin"></span> Guardando la escena en el producto…</p>' : F.iaGuardaErr ? `<p class="hint">${esc(F.iaGuardaErr)}</p>` : ''}
-      <div class="fl-iabts"><button type="button" class="btn btn-p btn-sm" data-act="fl-tab" data-v="video">🎬 Hacer video con esta foto</button><button type="button" class="btn btn-s btn-sm" data-act="fl-ia-bajar">⬇️ Guardar solo la foto IA</button></div>
-      <div class="fl-iabts">${c.foto ? `<button type="button" class="btn btn-s btn-sm" data-act="fl-ia">🔄 Otra versión${guardada ? ' <small>(usa 1 foto IA)</small>' : ''}</button>` : ''}<button type="button" class="btn btn-s btn-sm" data-act="fl-ia-quitar">✕ Usar la foto original</button></div>`
-    : `${guardada && !ocupado ? `<button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia-guardada">✨ Usar la escena IA guardada</button><p class="hint">Ya la hiciste para este producto: no gasta fotos IA.</p>` : ''}
-      ${c.foto ? `<button type="button" class="btn ${guardada && !ocupado ? 'btn-s btn-sm' : 'btn-p'} fl-ia-main" data-act="fl-ia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Transformando la foto… (unos 20 s)' : guardada ? '🔄 Hacer una escena nueva' : '✨ Transformar foto con IA'}</button>
+      <div class="fl-iabts"><button type="button" class="btn btn-p btn-sm" data-act="fl-tab" data-v="video">Hacer video con esta foto</button><button type="button" class="btn btn-s btn-sm" data-act="fl-ia-bajar">Guardar solo la foto IA</button></div>
+      <div class="fl-iabts">${c.foto ? `<button type="button" class="btn btn-s btn-sm" data-act="fl-ia">Otra versión${guardada ? ' <small>(usa 1 foto IA)</small>' : ''}</button>` : ''}<button type="button" class="btn btn-s btn-sm" data-act="fl-ia-quitar">✕ Usar la foto original</button></div>`
+    : `${guardada && !ocupado ? `<button type="button" class="btn btn-p fl-ia-main" data-act="fl-ia-guardada">Usar la escena IA guardada</button><p class="hint">Ya la hiciste para este producto: no gasta fotos IA.</p>` : ''}
+      ${c.foto ? `<button type="button" class="btn ${guardada && !ocupado ? 'btn-s btn-sm' : 'btn-p'} fl-ia-main" data-act="fl-ia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Transformando la foto… (unos 20 s)' : guardada ? 'Hacer una escena nueva' : 'Transformar foto con IA'}</button>
       ${guardada && !ocupado ? '' : `<p class="hint">${F.fotoSubida ? 'Usa la foto que subiste' : 'Usa tu foto real'}, la estética <b>${esc(LOOKS[lookDe()].n)}</b> y el estilo elegido.</p>`}` : ''}`}
     ${F.iaErr ? `<div class="err-box" style="margin-top:6px">${esc(F.iaErr)}</div>${subir}` : ''}
   </div>`;
@@ -320,7 +320,7 @@ on('fl-ia', async () => {
   try {
     const d = await F.iaCfg.crear({ foto, prompt: promptImagen(ESTILOS_AG[F.estilo] || ESTILOS_PRO[F.estilo], lookDe(), F.items) });
     const nueva = await new Promise((ok, mal) => { const x = new Image(); x.onload = () => ok(x); x.onerror = () => mal(new Error('La imagen llegó dañada. Probá de nuevo.')); x.src = d.imagen; });
-    F.ia = nueva; F.iaUrl = d.imagen; F.iaDe = 'nueva'; toast('✨ Foto transformada');
+    F.ia = nueva; F.iaUrl = d.imagen; F.iaDe = 'nueva'; toast('Foto transformada');
     guardarEscena(it, nueva);
   } catch (e) { F.iaErr = e.message || 'No se pudo crear la foto.'; }
   F.iaEstado = ''; if (F.abierto) pintar();
@@ -335,7 +335,7 @@ async function guardarEscena(it, im) {
   if (!F.iaCfg || !F.iaCfg.guardar || !it || !it.id) return;
   F.iaGuardando = true; F.iaGuardaErr = '';
   try { const url = await F.iaCfg.guardar(it, await escenaBlob(im)); if (url) { it.escena = url; cache.set(url, Promise.resolve(im)); } }
-  catch (e) { F.iaGuardaErr = 'No se pudo guardar la escena en el producto: si la querés conservar, descargala con ⬇️.'; }
+  catch (e) { F.iaGuardaErr = 'No se pudo guardar la escena en el producto: si la querés conservar, descargala con el botón Guardar.'; }
   F.iaGuardando = false; if (F.abierto && F.items[0] === it) pintar();
 }
 async function usarGuardada() {
@@ -362,10 +362,10 @@ function fichaHtml() {
   const f = F.ficha, notas = F.fiTipo === 'notas', c = F.iaCfg || {}, ocupado = F.fiEstado === 'creando', sirve = CON_FICHA.includes(F.estilo);
   const tit = f ? `${f.tipo === 'notas' ? 'Notas del perfume' : 'Beneficios'} en el flyer (${f.L.length})` : 'Sumar notas o beneficios al flyer';
   const campos = [0, 1, 2].map(i => `<label class="fl-fi-c">${notas ? `<small>${ETQ_NOTAS[i]}</small>` : `<small>${i + 1}</small>`}<input class="fi" data-input="fl-fi" data-i="${i}" maxlength="60" value="${esc(F.fiVals[i] || '')}" placeholder="${notas ? ['bergamota, limón', 'jazmín, rosa', 'vainilla, ámbar'][i] : ['Hidrata 24 h', 'Textura liviana', 'Apto piel sensible'][i]}" aria-label="${notas ? 'Nota de ' + ETQ_NOTAS[i].toLowerCase() : 'Beneficio ' + (i + 1)}"></label>`).join('');
-  return `<details class="fl-fi"${F.fiAb ? ' open' : ''}><summary data-act="fl-fiab">📝 ${tit}</summary>
-    <div class="fl-chips">${[['beneficios', '✓ Beneficios'], ['notas', '🌸 Notas del perfume']].map(([v, t]) => `<button type="button" class="pill ${F.fiTipo === v ? 'on' : ''}" data-act="fl-fitipo" data-v="${v}" aria-pressed="${F.fiTipo === v}">${t}</button>`).join('')}</div>
+  return `<details class="fl-fi"${F.fiAb ? ' open' : ''}><summary data-act="fl-fiab">${tit}</summary>
+    <div class="fl-chips">${[['beneficios', 'Beneficios'], ['notas', 'Notas del perfume']].map(([v, t]) => `<button type="button" class="pill ${F.fiTipo === v ? 'on' : ''}" data-act="fl-fitipo" data-v="${v}" aria-pressed="${F.fiTipo === v}">${t}</button>`).join('')}</div>
     <div class="fl-fi-cs">${campos}</div>
-    ${!notas && c.sugerir ? `<button type="button" class="btn btn-s btn-sm" data-act="fl-fiia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Pensando…' : '✨ Sugerir 3 beneficios con IA'}</button>` : ''}
+    ${!notas && c.sugerir ? `<button type="button" class="btn btn-s btn-sm" data-act="fl-fiia" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Pensando…' : 'Sugerir 3 beneficios con IA'}</button>` : ''}
     ${F.fiErr ? `<div class="err-box" style="margin-top:6px">${esc(F.fiErr)}</div>` : ''}
     <p class="hint">${sirve ? (notas ? 'Salen de la descripción (o del catálogo). ' : '') + 'Dejalos vacíos y el flyer queda limpio, sin íconos.' : 'Se ven en los estilos Editorial, Lujo Oscuro y Catálogo Limpio.'}</p>
     <p class="hint" id="fl-fi-nota" role="status"></p>
@@ -399,9 +399,9 @@ on('fl-look', d => { F.look = d.v; store.set('fly:look', d.v); pintar(); });
 on('fl-tab', d => { F.tab = d.v === 'video' ? 'video' : 'img'; pintar(); });
 
 /* ---------- v2.37 · Shorts 9:16 (v2.50: de 8 s, animados o con IA) ---------- */
-const MOVS = { giro: { n: 'Giro lento', ico: '🔄', desc: 'La cámara rodea el producto con luz de estudio.' },
-  acerca: { n: 'Acercamiento', ico: '🎥', desc: 'La cámara se acerca despacio, con reflejos.' },
-  ambiente: { n: 'Ambiente', ico: '🌫️', desc: '' } };
+const MOVS = { giro: { n: 'Giro lento', ico: '', desc: 'La cámara rodea el producto con luz de estudio.' },
+  acerca: { n: 'Acercamiento', ico: '', desc: 'La cámara se acerca despacio, con reflejos.' },
+  ambiente: { n: 'Ambiente', ico: '', desc: '' } };
 const AMB = { lujo: 'bruma y pétalos', beauty: 'gotas de agua', moda: 'tela con brisa', urbano: 'neón y humo', tech: 'luces LED', gourmet: 'vapor y luz cálida',
   hogar: 'luz de mañana', industrial: 'chispas', kids: 'burbujas y confeti', natural: 'hojas y sol', creativo: 'papeles que flotan', estudio: 'luces suaves' };
 const puedeIA = () => !!(F.iaCfg && F.iaCfg.videoIA && F.items.length === 1 && F.items[0].id);
@@ -414,46 +414,46 @@ function cuposTxt() {
 function videoIAHtml() {
   const V = F.vid, it = F.items[0], look = lookDe(), ocupado = !!V.iaEst, seg = V.iaT0 ? Math.round((Date.now() - V.iaT0) / 1000) : 0;
   if (!it.img && !it.escena && !F.ia) return '<p class="hint">Para animarlo con IA, el producto necesita una foto.</p>';
-  return `<div class="fg"><span class="flabel">Movimiento</span><div class="fl-cards fl-cards-v">${Object.entries(MOVS).map(([k, m]) => `<button type="button" class="fl-card ${V.mov === k ? 'on' : ''}" data-act="fl-vmov" data-v="${k}" aria-pressed="${V.mov === k}" ${ocupado ? 'disabled' : ''}><b>${m.ico} ${esc(m.n)}</b><small>${esc(m.desc || `Efectos de ${LOOKS[look].n}: ${AMB[look] || AMB.estudio}.`)}</small></button>`).join('')}</div></div>
+  return `<div class="fg"><span class="flabel">Movimiento</span><div class="fl-cards fl-cards-v">${Object.entries(MOVS).map(([k, m]) => `<button type="button" class="fl-card ${V.mov === k ? 'on' : ''}" data-act="fl-vmov" data-v="${k}" aria-pressed="${V.mov === k}" ${ocupado ? 'disabled' : ''}><b>${esc(m.n)}</b><small>${esc(m.desc || `Efectos de ${LOOKS[look].n}: ${AMB[look] || AMB.estudio}.`)}</small></button>`).join('')}</div></div>
     <p class="hint">6 s de tu producto en movimiento + 2 s de cierre con tu precio y tu logo. Tarda 1 o 2 minutos.</p>
-    ${F.ia ? '<p class="hint fl-iaok">✨ Parte de tu escena IA: queda más profesional.</p>' : F.iaCfg.foto ? '<p class="hint">Tip: para que quede más profesional, primero transformá la foto con IA en la pestaña <b>Flyer</b> (usa 1 foto IA): el video parte de esa escena.</p>' : ''}
-    ${V.cupos ? `<p class="hint fl-cupo">✨ ${cuposTxt()}</p>` : ''}
+    ${F.ia ? '<p class="hint fl-iaok">Parte de tu escena IA: queda más profesional.</p>' : F.iaCfg.foto ? '<p class="hint">Tip: para que quede más profesional, primero transformá la foto con IA en la pestaña <b>Flyer</b> (usa 1 foto IA): el video parte de esa escena.</p>' : ''}
+    ${V.cupos ? `<p class="hint fl-cupo">${cuposTxt()}</p>` : ''}
     ${V.err ? `<div class="err-box">${esc(V.err)}</div>` : ''}
-    ${V.res ? `<div class="ok-box fl-vok">🎬 Video con IA listo (8 s, .${V.res.ext}).</div>` : ''}
+    ${V.res ? `<div class="ok-box fl-vok">Video con IA listo (8 s, .${V.res.ext}).</div>` : ''}
     <div class="stack">${V.iaEst === 'armando' ? '<button class="btn btn-p" disabled><span class="spin"></span> Armando el cierre…</button>'
       : ocupado ? `<button class="btn btn-p" disabled><span class="spin"></span> Creando tu video… <span id="fl-viat">${mmss(seg)}</span></button><small class="muted">Podés cerrar el estudio: sigue haciéndose y lo retomás al volver.</small>`
-      : V.res ? `<button class="btn btn-wa" data-act="fl-vcomp">📲 Compartir el video</button><button class="btn btn-s" data-act="fl-vbajar">⬇️ Descargar video</button><button class="btn btn-s" data-act="fl-viacrear">✨ Crear otro</button>`
-      : `<button class="btn btn-p" data-act="fl-viacrear">✨ Crear video con IA</button>`}
+      : V.res ? `<button class="btn btn-wa" data-act="fl-vcomp">Compartir el video</button><button class="btn btn-s" data-act="fl-vbajar">Descargar video</button><button class="btn btn-s" data-act="fl-viacrear">Crear otro</button>`
+      : `<button class="btn btn-p" data-act="fl-viacrear">Crear video con IA</button>`}
       <button class="btn btn-s" data-act="fl-cerrar">Cerrar</button></div>`;
 }
 function videoHtml(chips) {
   const V = F.vid, c = F.iaCfg, fmtOk = !!formatoVideo(), ocupado = V.prog > 0 && V.prog < 1, est = VIDEOS[V.estilo], ia = V.modo === 'ia' && puedeIA();
-  const modos = c && c.video ? `<div class="fl-modo" role="group" aria-label="Tipo de video">${[['anim', '🎞️ Animado', 'gratis, al instante'], ['ia', '✨ Con IA', 'movimiento real']].map(([k, t, s]) => `<button type="button" class="${(ia ? 'ia' : 'anim') === k ? 'on' : ''}" data-act="fl-vmodo" data-v="${k}" aria-pressed="${(ia ? 'ia' : 'anim') === k}" ${ocupado || V.iaEst ? 'disabled' : ''}><b>${t}</b><small>${s}</small></button>`).join('')}</div>` : '';
+  const modos = c && c.video ? `<div class="fl-modo" role="group" aria-label="Tipo de video">${[['anim', 'Animado', 'gratis, al instante'], ['ia', 'Con IA', 'movimiento real']].map(([k, t, s]) => `<button type="button" class="${(ia ? 'ia' : 'anim') === k ? 'on' : ''}" data-act="fl-vmodo" data-v="${k}" aria-pressed="${(ia ? 'ia' : 'anim') === k}" ${ocupado || V.iaEst ? 'disabled' : ''}><b>${t}</b><small>${s}</small></button>`).join('')}</div>` : '';
   const prev = ia ? `<div class="fl-prev">${V.res && V.url ? `<video class="fl-vres" src="${esc(V.url)}" autoplay loop muted playsinline controls aria-label="Video con IA"></video>`
-      : `<div class="fl-vstill">${V.cuadro ? `<img src="${esc(V.cuadro)}" alt="Foto de partida del video">` : '<div class="fl-vph" aria-hidden="true">🎬</div>'}${V.iaEst ? `<div class="fl-vover"><span class="spin"></span><b>${V.iaEst === 'armando' ? 'Armando el cierre…' : 'La IA está animando tu producto…'}</b></div>` : ''}</div>`}
+      : `<div class="fl-vstill">${V.cuadro ? `<img src="${esc(V.cuadro)}" alt="Foto de partida del video">` : '<div class="fl-vph" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg></div>'}${V.iaEst ? `<div class="fl-vover"><span class="spin"></span><b>${V.iaEst === 'armando' ? 'Armando el cierre…' : 'La IA está animando tu producto…'}</b></div>` : ''}</div>`}
       <p class="hint">${V.res ? 'Así queda: 8 s, listo para Estados, Reels y TikTok.' : 'Esta es la foto que la IA va a animar.'}</p>${V.iaEst === 'armando' ? `<div class="fl-barra"><i style="width:${Math.round((V.prog2 || 0) * 100)}%"></i></div>` : ''}</div>`
     : `<div class="fl-prev"><canvas id="fl-video" width="${VW}" height="${VH}" role="img" aria-label="Vista previa del video"></canvas>
       <p class="hint">${ocupado ? `<b>Grabando… ${Math.round(V.prog * V.seg)} de ${V.seg} s.</b> No cambies de pestaña.` : 'Vista previa en movimiento.'}</p>${ocupado ? `<div class="fl-barra"><i style="width:${Math.round(V.prog * 100)}%"></i></div>` : ''}</div>`;
   return `<div class="fl-grid">${prev}
     <div class="fl-ctrl">
       ${modos}
-      ${V.modo === 'ia' && !puedeIA() ? `<p class="hint">${c && c.videoIA ? 'El video con IA es de un producto por vez: abrí el estudio con uno solo.' : 'El video con IA es desde el plan <b>Pro</b>. <span class="tag warn">🔒</span>'}</p>` : ''}
+      ${V.modo === 'ia' && !puedeIA() ? `<p class="hint">${c && c.videoIA ? 'El video con IA es de un producto por vez: abrí el estudio con uno solo.' : 'El video con IA es desde el plan <b>Pro</b>.'}</p>` : ''}
       ${ia ? videoIAHtml() : `
-      <div class="fg"><span class="flabel">Elegí un estilo</span><div class="fl-cards fl-cards-v">${COD_VIDEO.map(k => `<button type="button" class="fl-card ${V.estilo === k ? 'on' : ''}" data-act="fl-vest" data-v="${k}" aria-pressed="${V.estilo === k}"><b>${VIDEOS[k].ico} ${esc(VIDEOS[k].n)}</b><small>${esc(VIDEOS[k].desc)}</small></button>`).join('')}</div></div>
+      <div class="fg"><span class="flabel">Elegí un estilo</span><div class="fl-cards fl-cards-v">${COD_VIDEO.map(k => `<button type="button" class="fl-card ${V.estilo === k ? 'on' : ''}" data-act="fl-vest" data-v="${k}" aria-pressed="${V.estilo === k}"><b>${esc(VIDEOS[k].n)}</b><small>${esc(VIDEOS[k].desc)}</small></button>`).join('')}</div></div>
       ${DURACIONES.length > 1 ? `<div class="fg"><span class="flabel">Duración</span><div class="fl-dur" role="group" aria-label="Duración">${DURACIONES.map(n => `<button type="button" class="${V.seg === n ? 'on' : ''}" data-act="fl-vseg" data-v="${n}" aria-pressed="${V.seg === n}">${n}s</button>`).join('')}</div></div>` : ''}
-      ${F.ia && F.items.length === 1 ? '<p class="hint fl-iaok">✨ Usa tu foto transformada con IA, a pantalla completa.</p>' : c.foto && F.items.length === 1 ? '<p class="hint">Tip: con <b>✨ Transformar foto con IA</b> (pestaña Flyer) el video usa la escena a pantalla completa.</p>' : ''}
+      ${F.ia && F.items.length === 1 ? '<p class="hint fl-iaok">Usa tu foto transformada con IA, a pantalla completa.</p>' : c.foto && F.items.length === 1 ? '<p class="hint">Tip: con <b>Transformar foto con IA</b> (pestaña Flyer) el video usa la escena a pantalla completa.</p>' : ''}
       ${V.err ? `<div class="err-box">${esc(V.err)}</div>` : ''}
-      ${V.res ? `<div class="ok-box fl-vok">🎬 Video listo (${V.seg} s, .${V.res.ext}).</div>` : ''}
-      <div class="stack">${!c.video ? `<p class="hint">Crear el video es desde el plan <b>Pro</b>. <span class="tag warn">🔒</span></p>`
+      ${V.res ? `<div class="ok-box fl-vok">Video listo (${V.seg} s, .${V.res.ext}).</div>` : ''}
+      <div class="stack">${!c.video ? `<p class="hint">Crear el video es desde el plan <b>Pro</b>.</p>`
         : !fmtOk ? '<p class="hint">Este navegador no puede crear videos. Probá con Chrome actualizado.</p>'
-        : V.res ? `<button class="btn btn-wa" data-act="fl-vcomp">📲 Compartir el video</button><button class="btn btn-s" data-act="fl-vbajar">⬇️ Descargar video</button><button class="btn btn-s" data-act="fl-vgrabar">🎬 Crear de nuevo</button>`
-        : `<button class="btn btn-p" data-act="fl-vgrabar" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Grabando…' : `🎬 Crear video (tarda ${V.seg} s)`}</button>`}
+        : V.res ? `<button class="btn btn-wa" data-act="fl-vcomp">Compartir el video</button><button class="btn btn-s" data-act="fl-vbajar">Descargar video</button><button class="btn btn-s" data-act="fl-vgrabar">Crear de nuevo</button>`
+        : `<button class="btn btn-p" data-act="fl-vgrabar" ${ocupado ? 'disabled' : ''}>${ocupado ? '<span class="spin"></span> Grabando…' : `Crear video (tarda ${V.seg} s)`}</button>`}
         <button class="btn btn-s" data-act="fl-cerrar">Cerrar</button></div>
-      <details class="fl-av"${F.avV ? ' open' : ''}><summary data-act="fl-avv">⚙️ Personalizar estética, etiqueta o código</summary>
-        <div class="fg"><span class="flabel">Estética</span><div class="fl-chips">${chips('fl-look', [['auto', '✨ Auto: ' + LOOKS[lookAuto(F.rubro, F.items)].n], ...Object.entries(LOOKS).map(([k, L]) => [k, L.ico + ' ' + L.n])], F.look)}</div></div>
+      <details class="fl-av"${F.avV ? ' open' : ''}><summary data-act="fl-avv">Personalizar estética, etiqueta o código</summary>
+        <div class="fg"><span class="flabel">Estética</span><div class="fl-chips">${chips('fl-look', [['auto', 'Auto: ' + LOOKS[lookAuto(F.rubro, F.items)].n], ...Object.entries(LOOKS).map(([k, L]) => [k, L.n])], F.look)}</div></div>
         <div class="fg"><span class="flabel">Etiqueta</span><div class="fl-chips">${chips('fl-badge', [...BADGES.map(b => [b, b]), ['', 'Sin etiqueta']], F.badge)}</div></div>
         <div class="fg"><span class="flabel">Código de video</span><input class="fi fl-cod" id="fl-vcod" placeholder="/detail-closeup, /retail-commercial, /tabletop-ad, /unboxing" data-input="fl-vcod" aria-label="Código de estilo de video" autocomplete="off" autocapitalize="none" value="${esc(V.cod)}"></div>
-        <div class="fg"><span class="flabel">🤖 Prompt para una IA de video <small class="muted">(Veo, Sora, Kling…)</small></span><textarea class="fi" id="fl-vprompt" rows="5" readonly aria-label="Prompt para IA de video">${esc(promptVideo(V.estilo, lookDe(), F.items, V.seg))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-vprompt">📋 Copiar prompt</button></div>
+        <div class="fg"><span class="flabel">Prompt para una IA de video <small class="muted">(Veo, Sora, Kling…)</small></span><textarea class="fi" id="fl-vprompt" rows="5" readonly aria-label="Prompt para IA de video">${esc(promptVideo(V.estilo, lookDe(), F.items, V.seg))}</textarea><button type="button" class="btn btn-s btn-sm" data-act="fl-vprompt">Copiar prompt</button></div>
       </details>`}
     </div></div>`;
 }
@@ -505,7 +505,7 @@ async function armarVideo(blob) {
     await fuentes(); const V = await datosVideo(), x = V.its[0]; let ult = 0;
     F.vid.res = await componer(blob, { nombre: x.nombre, precio: x.precio, pre: x.pre, antes: x.antes, logo: V.logo, marca: V.marca, color: V.color, badge: F.badge }, p => {
       F.vid.prog2 = p; if (p - ult > 0.08) { ult = p; const b = document.querySelector('.fl-prev .fl-barra i'); if (b) b.style.width = Math.round(p * 100) + '%'; } });
-    if (F.vid.url) URL.revokeObjectURL(F.vid.url); F.vid.url = URL.createObjectURL(F.vid.res.blob); toast('🎬 Video con IA listo');
+    if (F.vid.url) URL.revokeObjectURL(F.vid.url); F.vid.url = URL.createObjectURL(F.vid.res.blob); toast('Video con IA listo');
   } catch (e) { F.vid.err = e.message || 'No se pudo armar el video.'; }
   F.vid.iaEst = ''; F.vid.job = ''; if (F.abierto) pintar();
 }
@@ -530,7 +530,7 @@ on('fl-vgrabar', async () => {
   if (!F.iaCfg || !F.iaCfg.video || (F.vid.prog > 0 && F.vid.prog < 1)) return;
   await fuentes(); const V = await datosVideo(); F.vid.res = null; F.vid.err = ''; F.vid.prog = 0.001; pintar(); parar();
   const c = document.getElementById('fl-video'); let ult = 0;
-  try { F.vid.res = await grabar(c, V, p => { F.vid.prog = p; if (p - ult > 0.1) { ult = p; const h = c.parentElement.querySelector('.hint'); if (h) h.innerHTML = `<b>Grabando… ${Math.round(p * V.seg)} de ${V.seg} s.</b> No cambies de pestaña.`; const b = c.parentElement.querySelector('.fl-barra i'); if (b) b.style.width = Math.round(p * 100) + '%'; } }); toast('🎬 Video listo'); }
+  try { F.vid.res = await grabar(c, V, p => { F.vid.prog = p; if (p - ult > 0.1) { ult = p; const h = c.parentElement.querySelector('.hint'); if (h) h.innerHTML = `<b>Grabando… ${Math.round(p * V.seg)} de ${V.seg} s.</b> No cambies de pestaña.`; const b = c.parentElement.querySelector('.fl-barra i'); if (b) b.style.width = Math.round(p * 100) + '%'; } }); toast('Video listo'); }
   catch (e) { F.vid.err = e.message || 'No se pudo crear el video.'; }
   F.vid.prog = 0; if (F.abierto) pintar();
 });
