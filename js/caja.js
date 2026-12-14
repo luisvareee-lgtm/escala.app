@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { $, esc, fmt, on, toast, confirmar } from './util.js';
 import { P, can, bloqueo } from './state.js';
 import { cargarGastos, CATS_GASTO } from './resultado.js';
+import { animarCifras } from './charts.js';
 import { esUsd, sena, saldo } from './monto.js';
 import { fmtUsd } from './util.js';
 
@@ -49,13 +50,15 @@ const split = med => ['efectivo', 'transferencia', 'usd', 'usdt', 'sin'].filter(
 export function vistaCaja() {
   if (!can('caja')) return bloqueo('Caja diaria', 'Cuánto entró y salió hoy, en efectivo y por transferencia, y el cierre del día.', 'caja');
   const todos = movimientosCaja(), L = todos.filter(enRango), S = sumar(L), neto = S.ent - S.sal;
-  const sub = (k) => split(S.med).map(m => { const d = S.med[m] || { ent: 0, sal: 0 }; const v = k === 'ent' ? d.ent : k === 'sal' ? d.sal : d.ent - d.sal; return `<span>${MEDIOS[m][0]} ${k === 'net' ? fmtS(v) : fmt(v)}</span>`; }).join('');
+  const MED_C = { efectivo: 'var(--viz-green)', transferencia: 'var(--viz-blue)', usd: 'var(--viz-teal)', usdt: 'var(--viz-indigo)', sin: 'var(--viz-slate)' };
+  const sub = (k) => split(S.med).map(m => { const d = S.med[m] || { ent: 0, sal: 0 }; const v = k === 'ent' ? d.ent : k === 'sal' ? d.sal : d.ent - d.sal; return `<span><i class="cj-mdot" style="background:${MED_C[m] || 'var(--t3)'}" aria-hidden="true"></i>${MEDIOS[m][0]} ${k === 'net' ? fmtS(v) : fmt(v)}</span>`; }).join('');
   const pc = (P.pedidos || []).filter(o => o.estado === 'pendiente'), pcT = pc.reduce((s, o) => s + saldo(o), 0);
   const nav = C.modo === 'dia'
     ? `<button class="btn btn-s btn-sm" data-act="cj-mov" data-d="-1" aria-label="Día anterior">‹</button><input class="fi cj-fecha" id="cj-dia" type="date" value="${C.dia}" max="${hoyStr()}" data-change="cj-dia" aria-label="Día"><button class="btn btn-s btn-sm" data-act="cj-mov" data-d="1" aria-label="Día siguiente" ${C.dia >= hoyStr() ? 'disabled' : ''}>›</button>${C.dia !== hoyStr() ? '<button class="btn btn-s btn-sm" data-act="cj-hoy">Hoy</button>' : ''}`
     : `<button class="btn btn-s btn-sm" data-act="cj-mov" data-d="-1" aria-label="Mes anterior">‹</button><input class="fi cj-fecha" id="cj-mes" type="month" value="${C.mes}" max="${hoyStr().slice(0, 7)}" data-change="cj-mes" aria-label="Mes"><button class="btn btn-s btn-sm" data-act="cj-mov" data-d="1" aria-label="Mes siguiente" ${C.mes >= hoyStr().slice(0, 7) ? 'disabled' : ''}>›</button>${C.mes !== hoyStr().slice(0, 7) ? '<button class="btn btn-s btn-sm" data-act="cj-hoy">Este mes</button>' : ''}`;
-  const tabla = `<table class="cj-tabla"><thead><tr><th></th><th>Entró</th><th>Salió</th><th>Quedó</th></tr></thead><tbody>${split(S.med).map(m => { const d = S.med[m] || { ent: 0, sal: 0 }, n = d.ent - d.sal; return `<tr><th scope="row">${MEDIOS[m][1]}</th><td>${fmt(d.ent)}</td><td>${fmt(d.sal)}</td><td class="${n < 0 ? 'neg' : 'pos'}"><b>${fmtS(n)}</b></td></tr>`; }).join('')}
-    <tr class="tot"><th scope="row">Total</th><td>${fmt(S.ent)}</td><td>${fmt(S.sal)}</td><td class="${neto < 0 ? 'neg' : 'pos'}"><b>${fmtS(neto)}</b></td></tr></tbody></table>
+  const clsVal = n => n > 0 ? 'pos' : n < 0 ? 'neg' : '';
+  const tabla = `<table class="cj-tabla"><thead><tr><th></th><th>Entró</th><th>Salió</th><th>Quedó</th></tr></thead><tbody>${split(S.med).map(m => { const d = S.med[m] || { ent: 0, sal: 0 }, n = d.ent - d.sal; return `<tr><th scope="row"><span class="cj-mth"><i class="cj-mdot" style="background:${MED_C[m] || 'var(--t3)'}" aria-hidden="true"></i>${MEDIOS[m][1]}</span></th><td>${fmt(d.ent)}</td><td>${fmt(d.sal)}</td><td class="${clsVal(n)}"><b>${fmtS(n)}</b></td></tr>`; }).join('')}
+    <tr class="tot"><th scope="row">Total</th><td>${fmt(S.ent)}</td><td>${fmt(S.sal)}</td><td class="${clsVal(neto)}"><b>${fmtS(neto)}</b></td></tr></tbody></table>
     ${S.med.sin ? '<p class="hint" style="margin-top:6px">“Sin indicar”: gastos cargados antes de la Caja. Elegí el medio en cada uno (abajo) y pasan a su columna.</p>' : ''}`;
   let dias = '';
   if (C.modo === 'mes') {
@@ -66,18 +69,28 @@ export function vistaCaja() {
   const movs = L.slice(0, C.lim).map(x => `<div class="srow cj-m"><span class="cj-i ${x.monto < 0 ? 'neg' : 'pos'}" aria-hidden="true">${x.monto < 0 ? CJ_OUT : CJ_IN}</span><span class="cj-t">${x.k === 'ped' || x.k === 'sena' ? `<button class="linkb" data-act="cj-ped" data-id="${x.id}">${esc(x.txt)}</button>` : esc(x.txt)}<small class="muted">${C.modo === 'mes' ? esc(new Date(x.fecha + 'T12:00:00').toLocaleDateString('es-AR')) + ' · ' : ''}${esc(x.cat || '')}</small></span>
     <select class="fi cj-med" data-change="cj-medio" data-k="${x.k}" data-id="${x.id}" aria-label="Medio de ${esc(x.txt)}">${x.medio === 'sin' ? '<option value="" selected>Sin indicar</option>' : ''}${opt(x.medio, x)}</select>
     <b class="cj-v ${x.monto < 0 ? 'neg' : 'pos'}">${x.monto < 0 ? '−' : '+'}${fmt(Math.abs(x.monto))}</b>${x.k === 'g' ? `<button class="btn btn-s btn-sm" data-act="cj-del" data-id="${x.id}" aria-label="Borrar ${esc(x.txt)}">✕</button>` : '<span class="cj-x"></span>'}</div>`).join('');
-  return `<div class="cj-top"><div class="seg" role="group" aria-label="Período"><button class="${C.modo === 'dia' ? 'on' : ''}" data-act="cj-modo" data-m="dia" aria-pressed="${C.modo === 'dia'}">Día</button><button class="${C.modo === 'mes' ? 'on' : ''}" data-act="cj-modo" data-m="mes" aria-pressed="${C.modo === 'mes'}">Mes</button></div><div class="cj-nav">${nav}</div></div>
-  <h2 class="cj-tit">${esc(C.modo === 'dia' ? etiquetaDia(C.dia) : etiquetaMes(C.mes))}</h2>
-  <div class="kpis kpis3 cj-kpis"><div class="kpi"><small>Entró</small><b>${fmt(S.ent)}</b><i class="cj-sub">${sub('ent')}</i></div>
-    <div class="kpi"><small>Salió</small><b>${fmt(S.sal)}</b><i class="cj-sub">${sub('sal')}</i></div>
-    <div class="kpi"><small>Quedó</small><b class="${neto < 0 ? 'neg' : 'pos'}">${fmtS(neto)}</b><i class="cj-sub">${sub('net')}</i></div></div>
-  <div class="cj-acc"><button class="btn btn-p btn-sm" data-act="cj-form" data-t="ingreso">+ Ingreso</button><button class="btn btn-s btn-sm" data-act="cj-form" data-t="gasto">Gasto</button><button class="btn btn-s btn-sm" data-act="cj-form" data-t="compra">Compra de mercadería</button></div>
+  const flujoTot = S.ent + S.sal;
+  const flujoBar = flujoTot > 0 ? `<div class="cj-flow an-in" style="--st:1" aria-hidden="true"><i class="cj-f-in" style="width:${Math.round(S.ent / flujoTot * 100)}%"></i><i class="cj-f-out" style="width:${Math.round(S.sal / flujoTot * 100)}%"></i></div>` : '';
+  animarCifras(`caja:${P.t.id}:${C.modo}:${C.dia}:${C.mes}:${L.length}`, '.ps-page');
+  return `<div class="cj-top an-in" style="--st:0"><div class="seg" role="group" aria-label="Período"><button class="${C.modo === 'dia' ? 'on' : ''}" data-act="cj-modo" data-m="dia" aria-pressed="${C.modo === 'dia'}">Día</button><button class="${C.modo === 'mes' ? 'on' : ''}" data-act="cj-modo" data-m="mes" aria-pressed="${C.modo === 'mes'}">Mes</button></div><div class="cj-nav">${nav}</div></div>
+  <h2 class="cj-tit an-in" style="--st:0">${esc(C.modo === 'dia' ? etiquetaDia(C.dia) : etiquetaMes(C.mes))}</h2>
+  <div class="kpis kpis3 cj-kpis an-in" style="--st:1">
+    <div class="kpi" data-tone="green"><small>Entró</small><b class="${S.ent > 0 ? 'val-pos' : ''}" data-num="${Math.round(S.ent)}" data-fmt="ars">${fmt(S.ent)}</b><i class="cj-sub">${sub('ent')}</i></div>
+    <div class="kpi" data-tone="rose"><small>Salió</small><b class="${S.sal > 0 ? 'val-neg' : ''}" data-num="${Math.round(S.sal)}" data-fmt="ars">${fmt(S.sal)}</b><i class="cj-sub">${sub('sal')}</i></div>
+    <div class="kpi" data-tone="${neto < 0 ? 'rose' : neto > 0 ? 'blue' : 'slate'}"><small>Quedó</small><b class="${neto < 0 ? 'val-neg' : neto > 0 ? 'val-pos' : ''}" data-num="${Math.round(neto)}" data-fmt="ars">${fmtS(neto)}</b><i class="cj-sub">${sub('net')}</i></div>
+  </div>
+  ${flujoBar}
+  <div class="cj-acc an-in" style="--st:2">
+    <button class="btn btn-p btn-sm cj-act-in${C.form === 'ingreso' ? ' on' : ''}" data-act="cj-form" data-t="ingreso"><i class="cj-adot cj-adot-in" aria-hidden="true"></i>Ingreso</button>
+    <button class="btn btn-s btn-sm${C.form === 'gasto' ? ' on' : ''}" data-act="cj-form" data-t="gasto"><i class="cj-adot cj-adot-out" aria-hidden="true"></i>Gasto</button>
+    <button class="btn btn-s btn-sm${C.form === 'compra' ? ' on' : ''}" data-act="cj-form" data-t="compra"><i class="cj-adot cj-adot-buy" aria-hidden="true"></i>Compra de mercadería</button>
+  </div>
   ${C.form ? formHtml() : ''}
-  <div class="grid2"><div class="cc"><h3>Por medio de pago</h3>${tabla}</div>
-  <div class="cc"><h3>Movimientos (${L.length})</h3>${movs || `<p class="muted">${C.modo === 'dia' ? 'Hoy no hubo movimientos' : 'Sin movimientos'}. Los pedidos que marcás “cobrado” entran solos.</p>`}
+  <div class="grid2 an-in" style="--st:3"><div class="cc"><h3>Por medio de pago</h3>${tabla}</div>
+  <div class="cc"><h3>Movimientos (${L.length})</h3>${movs || `<div class="cj-empty">${C.modo === 'dia' ? 'Hoy no hubo movimientos.' : 'Sin movimientos en este mes.'}<small>Los pedidos que marcás “cobrado” entran solos a la caja.</small></div>`}
     ${L.length > C.lim ? `<button class="btn btn-s btn-sm" data-act="cj-mas">Ver más (${L.length - C.lim})</button>` : ''}</div></div>
   ${dias}
-  ${pc.length ? `<div class="cc cj-pend"><span>Tenés <b>${pc.length} ${pc.length === 1 ? 'pedido' : 'pedidos'} por cobrar</b> (${fmt(pcT)}). Cuando los marcás “cobrado” entran solos a la caja.</span><button class="btn btn-s btn-sm" data-act="p-tab" data-k="pedidos">Ver pedidos</button></div>` : ''}
+  ${pc.length ? `<div class="cc cj-pend cj-pend-warn an-in" style="--st:4"><span>Tenés <b>${pc.length} ${pc.length === 1 ? 'pedido' : 'pedidos'} por cobrar</b> (<strong class="val-warn">${fmt(pcT)}</strong>). Cuando los marcás “cobrado” entran solos a la caja.</span><button class="btn btn-s btn-sm" data-act="p-tab" data-k="pedidos">Ver pedidos</button></div>` : ''}
   <p class="hint">La caja muestra la plata que se movió. La ganancia (ventas menos el costo de lo vendido) está en <button class="linkb" data-act="p-tab" data-k="resultado">Resultado</button>.</p>`;
 }
 function formHtml() {
@@ -128,3 +141,4 @@ on('cj-del', async (d, b) => {
   if (!confirmar(b, '¿Borrar?')) return;
   try { await api.borrarGasto(d.id); P.gastos = P.gastos.filter(g => g.id !== d.id); P.repintar(); } catch (e) { toast(e.message); }
 });
+Optimizing catalogue metrics and quote conversion layouts
