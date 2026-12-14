@@ -39,7 +39,7 @@ import { seMuestra, vistaSimple, vistaCard, tipVistaHtml, escondidas } from './v
 import { initTalles, tallesHtml, tallesDatos, presetsHtml, parseVars, resumenTalles, guiaCardHtml, campoVar } from './talles.js';
 import { RUBROS, rubroDe } from './rubro.js';
 
-const Q = { q: '', lim: 60, filtro: 'todos', pq: '', stop: null, fly: null, sbq: '', sbMob: false };
+const Q = { q: '', lim: 60, filtro: 'todos', pq: '', stop: null, fly: null, sbq: '', sbMob: false, prevTab: '' };
 let salirFn = () => { };
 export const setSalir = f => { salirFn = f; };
 const urlTienda = () => urlTiendaDe(P.t.slug);
@@ -75,7 +75,9 @@ const PICO = {
   book: pSvg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>', 14),
   spark: pSvg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>', 14),
   layers: pSvg('<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>', 14),
-  close: pSvg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 15)
+  close: pSvg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 15),
+  chev: pSvg('<polyline points="6 9 12 15 18 9"/>', 13),
+  work: pSvg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>', 15)
 };
 
 const TABS_BASE = [
@@ -100,11 +102,13 @@ const TAB_SUB = {
   ajustes: 'Cotización, escalas de precio, equipo e integraciones.',
   admin: 'Tiendas, pruebas, fundadores y catálogo maestro.'
 };
-const SB_GRUPOS = [
-  ['Operación', ['resumen', 'pedidos', 'productos', 'presupuestos', 'caja']],
-  ['Comercial', ['tienda', 'carritos', 'precios', 'equipo', 'asistente']],
-  ['Espacio de trabajo', ['resultado', 'ajustes', 'admin']]
-];
+const SB_OPER = ['resumen', 'pedidos', 'productos', 'tienda'];
+const SB_WORK = ['presupuestos', 'caja', 'asistente', 'resultado', 'precios', 'equipo', 'carritos'];
+const SB_SYS = ['ajustes', 'admin'];
+const wsAbierto = () => {
+  const g = store.get('ps:ws', null);
+  return g === null ? !vistaSimple() : g === true;
+};
 // v2.35 · alguien del equipo ve solo las secciones de su rol (sin vista simple ni "Más herramientas")
 const tabs = () => P.miembro ? TABS_BASE.filter(([k]) => deRol(k)) : (P.esAdmin ? TABS_BASE.concat(TABS_ADMIN) : TABS_BASE).filter(([k]) => seMuestra(k));
 const todasTabs = () => P.miembro ? TABS_BASE.filter(([k]) => deRol(k)) : P.esAdmin ? TABS_BASE.concat(TABS_ADMIN) : TABS_BASE;
@@ -181,22 +185,61 @@ function tabLabel(k) {
 }
 
 function sidebarNavHtml() {
-  const vis = new Map(tabs()), q = String(Q.sbq || '').toLowerCase().trim();
+  const all = new Map(todasTabs()), q = String(Q.sbq || '').toLowerCase().trim();
   const nPed = nuevosCount(), nCar = Array.isArray(P.carritos) ? P.carritos.filter(c => !c.recontactado).length : 0;
+  const coincide = k => !q || (all.get(k) || '').toLowerCase().includes(q) || (TAB_SUB[k] || '').toLowerCase().includes(q);
+  const btnItem = (k, extraCls = '', idx = null) => {
+    const nom = all.get(k), on_ = P.tab === k;
+    const cnt = k === 'pedidos' && nPed ? nPed : k === 'carritos' && nCar ? nCar : 0;
+    const st = idx != null ? ` style="--i:${idx}"` : '';
+    return `<button type="button" class="ps-it${on_ ? ' on' : ''}${extraCls ? ' ' + extraCls : ''}"${st} role="tab" aria-selected="${on_}" data-act="p-tab" data-k="${k}" data-sbtip="${esc(nom)}" title="${esc(nom)}">${PICO[k] || ''}<span class="ps-it-tx">${esc(nom)}</span>${cnt ? `<span class="ps-cnt${k === 'pedidos' ? ' ps-cnt-live' : ''}" aria-label="${cnt} pendientes">${cnt}</span>` : ''}</button>`;
+  };
   let html = '';
-  SB_GRUPOS.forEach(([grp, keys]) => {
-    const items = keys.filter(k => vis.has(k) && (!q || vis.get(k).toLowerCase().includes(q) || (TAB_SUB[k] || '').toLowerCase().includes(q)));
-    if (!items.length) return;
-    html += `<div class="ps-grp"><div class="ps-glbl">${esc(grp)}</div>${items.map(k => {
-      const nom = vis.get(k), on_ = P.tab === k;
-      const cnt = k === 'pedidos' && nPed ? nPed : k === 'carritos' && nCar ? nCar : 0;
-      return `<button type="button" class="ps-it${on_ ? ' on' : ''}" role="tab" aria-selected="${on_}" data-act="p-tab" data-k="${k}" data-tip="${esc(nom)}" title="${esc(nom)}">${PICO[k] || ''}<span class="ps-it-tx">${esc(nom)}</span>${cnt ? `<span class="ps-cnt" aria-label="${cnt} pendientes">${cnt}</span>` : ''}</button>`;
-    }).join('')}</div>`;
-  });
-  if (!P.miembro && escondidas().length && (!q || 'mas herramientas'.includes(q))) {
-    html += `<div class="ps-grp"><button type="button" class="ps-it ps-it-more" data-act="p-herr" id="p-herr" data-tip="Más herramientas" title="Más herramientas">${PICO.plus}<span class="ps-it-tx">Más herramientas</span></button></div>`;
+  const oper = SB_OPER.filter(k => all.has(k) && coincide(k));
+  if (oper.length) {
+    html += `<div class="ps-grp"><div class="ps-glbl">Operación</div>${oper.map(k => btnItem(k)).join('')}</div>`;
+  }
+  const workAll = SB_WORK.filter(k => all.has(k));
+  const work = workAll.filter(coincide);
+  if (work.length) {
+    const enWork = workAll.includes(P.tab);
+    const abierto = !!q || enWork || wsAbierto();
+    const ocultas = !P.miembro && escondidas().length > 0;
+    html += `<div class="ps-grp ps-drop${abierto ? ' open' : ''}" id="ps-work-drop">
+      <button type="button" class="ps-drop-hd${enWork && !abierto ? ' on' : ''}" data-act="ps-ws-toggle" aria-expanded="${abierto}" aria-controls="ps-work-list" data-sbtip="Espacio de trabajo" title="Espacio de trabajo">
+        <span class="ps-drop-ico">${PICO.work}</span>
+        <span class="ps-drop-tx">Espacio de trabajo</span>
+        <span class="ps-drop-n">${work.length}</span>
+        <span class="ps-drop-ch">${PICO.chev}</span>
+      </button>
+      <div class="ps-drop-body" id="ps-work-list">
+        <div class="ps-drop-in">
+          ${work.map((k, idx) => btnItem(k, 'ps-it-sub', idx)).join('')}
+          ${ocultas && !q ? `<button type="button" class="ps-it ps-it-sub ps-it-pin" style="--i:${work.length}" data-act="vista-set" data-v="completa" title="Mantener abierto siempre">${PICO.layers}<span class="ps-it-tx">Fijar siempre abierto</span></button>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }
+  if (q) {
+    const sysQ = SB_SYS.filter(k => all.has(k) && coincide(k));
+    if (sysQ.length) {
+      html += `<div class="ps-grp"><div class="ps-glbl">Sistema</div>${sysQ.map(k => btnItem(k)).join('')}</div>`;
+    }
   }
   return html || '<p class="ps-empty">Sin secciones con ese nombre.</p>';
+}
+
+function sidebarSysHtml() {
+  const all = new Map(todasTabs());
+  const sys = SB_SYS.filter(k => all.has(k));
+  if (!sys.length) return '';
+  return `<div class="ps-sys" aria-label="Configuración y sistema">
+    <div class="ps-glbl ps-glbl-sys">Sistema</div>
+    ${sys.map(k => {
+      const nom = all.get(k), on_ = P.tab === k;
+      return `<button type="button" class="ps-it ps-it-sys${on_ ? ' on' : ''}" role="tab" aria-selected="${on_}" data-act="p-tab" data-k="${k}" data-sbtip="${esc(nom)}" title="${esc(nom)}">${PICO[k] || ''}<span class="ps-it-tx">${esc(nom)}</span></button>`;
+    }).join('')}
+  </div>`;
 }
 
 function sidebarHtml(t) {
@@ -213,12 +256,13 @@ function sidebarHtml(t) {
     </div>
     <div class="ps-srch-w">${PICO.search}<input class="ps-srch" id="ps-sbq" type="search" value="${esc(Q.sbq || '')}" placeholder="Ir a sección…" data-input="ps-sbq" aria-label="Filtrar secciones" autocomplete="off"></div>
     <nav class="ps-nav" id="ps-nav" role="tablist" aria-orientation="vertical">${sidebarNavHtml()}</nav>
+    ${sidebarSysHtml()}
     <div class="ps-foot">
       ${P.miembro
         ? `<div class="ps-plan ps-plan-ro" title="Tu rol en el equipo">${PICO.equipo}<span class="ps-it-tx">${esc(rolNombre(P.miembro.rol))}</span></div>`
-        : `<button type="button" class="ps-it ps-plan" data-act="p-planes" data-tip="${esc(chipPlan(t))}" title="Ver planes">${PICO.spark}<span class="ps-it-tx">${esc(chipPlan(t))}</span></button>`}
-      <button type="button" class="ps-it" data-act="p-ayuda" data-tip="Ayuda" title="Ayuda">${PICO.help}<span class="ps-it-tx">Ayuda</span></button>
-      <button type="button" class="ps-it ps-it-out" data-act="p-salir" data-tip="Salir" title="Cerrar sesión">${PICO.logout}<span class="ps-it-tx">Salir</span></button>
+        : `<button type="button" class="ps-it ps-plan" data-act="p-planes" data-sbtip="${esc(chipPlan(t))}" title="Ver planes">${PICO.spark}<span class="ps-it-tx">${esc(chipPlan(t))}</span></button>`}
+      <button type="button" class="ps-it" data-act="p-ayuda" data-sbtip="Ayuda" title="Ayuda">${PICO.help}<span class="ps-it-tx">Ayuda</span></button>
+      <button type="button" class="ps-it ps-it-out" data-act="p-salir" data-sbtip="Salir" title="Cerrar sesión">${PICO.logout}<span class="ps-it-tx">Salir</span></button>
     </div>
   </aside><div class="ps-bd" data-act="ps-mob-cerrar" aria-hidden="true"></div>`;
 }
@@ -229,6 +273,7 @@ function pintar() {
   if (P.tab === 'presupuestos' && !presusCargados()) cargarPresupuestos().then(pintar);
   if (P.miembro && !deRol(P.tab)) { P.tab = todasTabs()[0][0]; P.modal = null; }
   const t = P.t, col = sbCol(), tema = panelTema(), nomTab = tabLabel(P.tab), subTab = TAB_SUB[P.tab] || '';
+  const tabCambio = Q.prevTab && Q.prevTab !== P.tab; Q.prevTab = P.tab;
   const cuerpo = P.miembro && P.tab === 'resumen' ? vistaResumen(urlTienda()) : P.miembro && P.tab === 'productos' && P.miembro.rol !== 'admin' ? catalogoEquipo() : { resumen: () => tipVistaHtml() + demoPendienteHtml() + arranqueHtml(urlTienda()) + guiaHtml(urlTienda()) + avisosInteligentes() + vistaResumen(urlTienda()), asistente: vistaInteligente, productos, pedidos: () => avisosHtml('pedidos') + vistaPedidos(), resultado: vistaResultado, caja: vistaCaja, presupuestos: vistaPresupuestos, precios: vistaPrecios, equipo: vistaEquipo, carritos, tienda: vistaTiendaTab, ajustes: () => vistaCard() + vistaAjustes() + usuariosHtml() + guiaCardHtml() + avisosHtml('ajustes') + instalarHtml(), admin: () => P.esAdmin ? vistaAdmin() : vistaResumen(urlTienda()) }[P.tab]();
   const foco = document.activeElement && document.activeElement.id;
   $('#root').innerHTML = `<div id="app" class="panel-shell${col ? ' sb-col' : ''}${Q.sbMob ? ' sb-mob-open' : ''}" data-panel-theme="${tema}">
@@ -245,7 +290,7 @@ function pintar() {
         </div>
       </header>
       <main class="ps-main">
-        <div class="page wide ps-page">
+        <div class="page wide ps-page${tabCambio ? ' ps-view-in' : ''}">
           <header class="ps-head">
             <h1>${esc(nomTab)}</h1>
             ${subTab ? `<p>${esc(subTab)}</p>` : ''}
@@ -291,6 +336,37 @@ on('ps-tema', (d, b) => {
   if (b) { b.innerHTML = nuevo === 'dark' ? PICO.sun : PICO.moon; b.title = nuevo === 'dark' ? 'Tema claro' : 'Tema oscuro'; b.setAttribute('aria-label', nuevo === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'); }
 });
 on('ps-sbq', (d, el) => { Q.sbq = el.value; const nav = $('#ps-nav'); if (nav) nav.innerHTML = sidebarNavHtml(); });
+on('ps-ws-toggle', () => {
+  const app = $('#app.panel-shell');
+  // Si el sidebar está retraído en desktop, abrir el modal de herramientas para acceso inmediato sin desacomodar el ancho
+  if (app && (app.classList.contains('sb-col') || document.body.classList.contains('vp-dock')) && window.innerWidth >= 760) {
+    P.modal = { tipo: 'herr' }; pintar(); return;
+  }
+  const box = document.getElementById('ps-work-drop');
+  if (!box) return;
+  const open = !box.classList.contains('open');
+  box.classList.toggle('open', open);
+  const hd = box.querySelector('.ps-drop-hd');
+  if (hd) hd.setAttribute('aria-expanded', String(open));
+  store.set('ps:ws', open);
+});
+// Efecto spotlight sutil (solo escritorio con mouse y sin reduced-motion) sobre tarjetas y KPIs del panel
+if (typeof matchMedia === 'function' && matchMedia('(hover:hover) and (pointer:fine)').matches) {
+  let spRaf = 0, spEv = null;
+  document.addEventListener('pointermove', e => {
+    const el = e.target && e.target.closest && e.target.closest('#app.panel-shell :is(.cc,.kpi,.ia-aviso,.plan-aviso,.m-stat)');
+    if (!el) return;
+    spEv = [el, e.clientX, e.clientY];
+    if (spRaf) return;
+    spRaf = requestAnimationFrame(() => {
+      spRaf = 0;
+      if (!spEv) return;
+      const [t, cx, cy] = spEv, r = t.getBoundingClientRect();
+      t.style.setProperty('--mx', Math.round(cx - r.left) + 'px');
+      t.style.setProperty('--my', Math.round(cy - r.top) + 'px');
+    });
+  }, { passive: true });
+}
 document.addEventListener('keydown', e => {
   const app = document.getElementById('app'); if (!app || !app.classList.contains('panel-shell')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) {
@@ -300,9 +376,10 @@ document.addEventListener('keydown', e => {
 });
 // v2.33 · "Más herramientas": abre una herramienta escondida (queda en la barra mientras la usás) o pasa a la vista completa
 function menuHerr() {
-  const L = MAS.filter(([k]) => escondidas().includes(k));
-  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Más herramientas"><div class="view-title">Más herramientas</div><p class="hint" style="margin:-4px 0 10px">Están todas activas; las dejamos a un toque para que el panel se mantenga limpio.</p><div class="menu-list" id="herr-list">${L.map(([k, ic, n, d]) => `<button data-act="p-tab" data-k="${k}"><span class="i">${PICO[ic]}</span><span>${n}<small>${d}</small></span></button>`).join('')}
-    <button data-act="vista-set" data-v="completa" id="herr-completa"><span class="i">${PICO.layers}</span><span>Usar la vista completa<small>Mostrar todas las secciones en la barra lateral</small></span></button></div>
+  const esc_ = escondidas();
+  const L = MAS.filter(([k]) => SB_WORK.includes(k) && (!P.miembro || deRol(k)));
+  return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Espacio de trabajo"><div class="view-title">Espacio de trabajo</div><p class="hint" style="margin:-4px 0 10px">Todas tus herramientas operativas y de análisis en un solo lugar.</p><div class="menu-list" id="herr-list">${L.map(([k, ic, n, d]) => `<button class="${P.tab === k ? 'on' : ''}" data-act="p-tab" data-k="${k}"><span class="i">${PICO[ic]}</span><span>${n}<small>${d}</small></span></button>`).join('')}
+    ${esc_.length ? `<button data-act="vista-set" data-v="completa" id="herr-completa"><span class="i">${PICO.layers}</span><span>Mantener siempre desplegado<small>Mostrar el espacio de trabajo abierto en la barra lateral</small></span></button>` : ''}</div>
     <button class="btn btn-s" style="margin-top:12px" data-act="p-cerrar">Cerrar</button></div></div>`;
 }
 on('p-herr', () => { Q.sbMob = false; P.modal = { tipo: 'herr' }; pintar(); });
