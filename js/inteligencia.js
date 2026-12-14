@@ -3,7 +3,7 @@
 import { api } from './api.js';
 import { esc, fmt, on, toast, copiar, normWsp, waLink, store } from './util.js';
 import { P, can, aviso, bloqueo } from './state.js';
-import { linea } from './charts.js';
+import { linea, animarCifras } from './charts.js';
 import { esUsd, sena, saldo, enMoneda, datosPago } from './monto.js';
 import { fmtUsd } from './util.js';
 import { vistaCompras, calcCompra } from './compras.js';
@@ -62,11 +62,13 @@ function cobranzas() {
   const D = deudas();
   if (!D.L.length) return `<div class="cc"><h3>Cobranzas</h3><p class="ok-box">No tenés pedidos pendientes de cobro.</p></div>`;
   const hoy = new Date().toDateString();
-  return `<div class="kpis cob-kpis"><div class="kpi"><small>Te deben</small><b>${fmt(D.total)}</b><i>${D.L.length} ${D.L.length === 1 ? 'pedido' : 'pedidos'} · ${D.clientes.length} ${D.clientes.length === 1 ? 'cliente' : 'clientes'}</i></div>
-    ${D.tramos.map(t => `<div class="kpi cob-${t.cl || 'ok'}"><small>${t.n}</small><b>${fmt(t.total)}</b><i>${t.cant} ${t.cant === 1 ? 'pedido' : 'pedidos'}</i></div>`).join('')}</div>
-  <div class="cc"><h3>Quién te debe</h3><p class="hint" style="margin-bottom:8px">Ordenado por el pedido más viejo. El botón abre WhatsApp con el mensaje armado (pedidos, total y tu alias) y anota la fecha del recordatorio.</p>
-  ${D.clientes.map(c => { const rh = c.rec && new Date(c.rec).toDateString() === hoy; const cls = c.max > 30 ? 'bad' : c.max > 7 ? 'warn' : '';
-    return `<div class="cob-row"><div class="cob-inf"><b>${esc(c.nombre)}</b> <span class="sem sem-${cls === 'bad' ? 'r' : cls === 'warn' ? 'a' : 'v'}" title="Antigüedad de la deuda"><i aria-hidden="true"></i>${c.max === 0 ? 'hoy' : 'hace ' + c.max + (c.max === 1 ? ' día' : ' días')}</span>
+  animarCifras(`cob:${P.t.id}:${D.L.length}:${Math.round(D.total)}`, '.ps-page');
+  const tTone = cl => cl === 'bad' ? 'rose' : cl === 'warn' ? 'amber' : 'green';
+  return `<div class="kpis cob-kpis an-in" style="--st:0"><div class="kpi" data-tone="${D.tramos[3].total > 0 ? 'rose' : 'blue'}"><small>Te deben</small><b data-num="${Math.round(D.total)}" data-fmt="ars">${fmt(D.total)}</b><i>${D.L.length} ${D.L.length === 1 ? 'pedido' : 'pedidos'} · ${D.clientes.length} ${D.clientes.length === 1 ? 'cliente' : 'clientes'}</i></div>
+    ${D.tramos.map(t => `<div class="kpi cob-${t.cl || 'ok'}" data-tone="${t.total > 0 ? tTone(t.cl) : 'slate'}"><small>${t.n}</small><b class="${t.total > 0 ? (t.cl === 'bad' ? 'val-neg' : t.cl === 'warn' ? 'val-warn' : 'val-pos') : ''}" data-num="${Math.round(t.total)}" data-fmt="ars">${fmt(t.total)}</b><i>${t.cant} ${t.cant === 1 ? 'pedido' : 'pedidos'}</i></div>`).join('')}</div>
+  <div class="cc an-in" style="--st:1"><h3>Quién te debe</h3><p class="hint" style="margin-bottom:8px">Ordenado por el pedido más viejo. El botón abre WhatsApp con el mensaje armado (pedidos, total y tu alias) y anota la fecha del recordatorio.</p>
+  ${D.clientes.map(c => { const rh = c.rec && new Date(c.rec).toDateString() === hoy; const cls = c.max > 30 ? 'bad' : c.max > 7 ? 'warn' : ''; const sv = cls === 'bad' ? 'r' : cls === 'warn' ? 'a' : 'v'; const ini = esc(String(c.nombre || '?').trim().charAt(0).toUpperCase());
+    return `<div class="cob-row"><span class="cli-av cli-av-${sv}" aria-hidden="true">${ini}</span><div class="cob-inf"><b>${esc(c.nombre)}</b> <span class="sem sem-${sv}" title="Antigüedad de la deuda"><i aria-hidden="true"></i>${c.max === 0 ? 'hoy' : 'hace ' + c.max + (c.max === 1 ? ' día' : ' días')}</span>
       <div class="muted" style="font-size:.78rem">${c.pedidos.map(o => `<button class="linkb" data-act="p-pedido" data-id="${o.id}">#${o.numero}</button> ${enMoneda(o, saldo(o))}${sena(o) > 0 ? ' (con seña)' : ''}`).join(' · ')}${c.rec ? ` · último recordatorio: ${rh ? 'hoy' : new Date(c.rec).toLocaleDateString('es-AR')}` : ''}</div></div>
       <div class="cob-acc"><b>${fmt(c.total)}</b><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-act="ia-recordar" data-w="${esc(c.wsp)}" href="${esc(waLink(normWsp(c.wsp), msgCobro(c)))}">${rh ? 'Recordar otra vez' : 'Recordar pago'}</a></div></div>`; }).join('')}</div>`;
 }
@@ -111,8 +113,8 @@ function reposicion() {
   const sel = (k, v, ops) => `<select class="fi" data-change="ia-cfg" data-k="${k}" aria-label="${k}">${ops.map(o => `<option value="${o}" ${+v === o ? 'selected' : ''}>${o} días</option>`).join('')}</select>`;
   return `<div class="cc"><h3>Parámetros de cálculo</h3><div class="rep-cfg"><label>Mirar las ventas de los últimos ${sel('periodo', c.periodo, [30, 60, 90])}</label><label>Tu proveedor tarda ${sel('demora', c.demora, [1, 2, 3, 5, 7, 10, 15, 21, 30])}</label><label>Comprar para cubrir ${sel('cubrir', c.cubrir, [7, 15, 30, 45, 60, 90])}</label></div>
     <p class="hint">Días que te quedan = stock disponible (sin lo reservado en pedidos por cobrar) ÷ lo que vendés por día. Sugerido = lo que vas a vender mientras llega y en los días a cubrir, menos lo que tenés.${R.sinControl ? ` ${R.sinControl} productos no tienen stock cargado y no entran en el cálculo.` : ''}</p></div>
-  <div class="kpis"><div class="kpi cob-bad"><small>Pedir ya o agotados</small><b>${R.filas.filter(f => f.est === 'ya' || f.est === 'agotado').length}</b><i>se acaban antes de que llegue la compra</i></div><div class="kpi cob-warn"><small>Pedir pronto</small><b>${R.filas.filter(f => f.est === 'pronto').length}</b><i>alcanzan para menos de ${c.demora + 7} días</i></div>
-    <div class="kpi"><small>Compra sugerida</small><b>${fmt(R.grupos.reduce((s, g) => s + g.total, 0))}</b><i>${R.grupos.length} ${R.grupos.length === 1 ? 'proveedor' : 'proveedores'}</i></div><div class="kpi"><small>Sin ventas en ${c.periodo} días</small><b>${R.parado.length}</b><i>${fmt(R.parado.reduce((s, f) => s + f.disp * Number(f.p.costo_usd) * Number(P.t.cotizacion_usd), 0))} parados al costo</i></div></div>
+  <div class="kpis an-in" style="--st:1"><div class="kpi cob-bad" data-tone="rose"><small>Pedir ya o agotados</small><b class="${R.filas.filter(f => f.est === 'ya' || f.est === 'agotado').length ? 'val-neg' : ''}">${R.filas.filter(f => f.est === 'ya' || f.est === 'agotado').length}</b><i>se acaban antes de que llegue la compra</i></div><div class="kpi cob-warn" data-tone="amber"><small>Pedir pronto</small><b class="${R.filas.filter(f => f.est === 'pronto').length ? 'val-warn' : ''}">${R.filas.filter(f => f.est === 'pronto').length}</b><i>alcanzan para menos de ${c.demora + 7} días</i></div>
+    <div class="kpi" data-tone="blue"><small>Compra sugerida</small><b>${fmt(R.grupos.reduce((s, g) => s + g.total, 0))}</b><i>${R.grupos.length} ${R.grupos.length === 1 ? 'proveedor' : 'proveedores'}</i></div><div class="kpi" data-tone="slate"><small>Sin ventas en ${c.periodo} días</small><b>${R.parado.length}</b><i>${fmt(R.parado.reduce((s, f) => s + f.disp * Number(f.p.costo_usd) * Number(P.t.cotizacion_usd), 0))} parados al costo</i></div></div>
   ${R.grupos.length ? `<div class="cc"><h3>Qué comprar por proveedor</h3>${R.grupos.map((g, i) => `<details class="rep-g" ${i === 0 ? 'open' : ''}><summary><b>${esc(g.prov)}</b> · ${g.filas.length} ${g.filas.length === 1 ? 'producto' : 'productos'} · <b>${fmt(g.total)}</b></summary>
       ${g.filas.map(f => `<div class="srow"><span>${f.sug} × ${esc(f.p.nombre)}<br><small class="muted">quedan ${f.disp} · vendés ${f.diario.toFixed(1).replace('.', ',')}/día · US$ ${f.cu.toFixed(2).replace('.', ',')} c/u</small></span><span class="v">${fmt(f.costo)}</span></div>`).join('')}
       <button class="btn btn-s btn-sm" style="margin-top:8px" data-act="ia-copiar-ped" data-i="${i}">Copiar pedido</button></details>`).join('')}
@@ -150,12 +152,12 @@ function dolares() {
   const vArs = ant2 && ant2.ars ? (ant.ars / ant2.ars - 1) * 100 : null, vUsd = ant2 && ant2.usd ? (ant.usd / ant2.usd - 1) * 100 : null;
   const lectura = vArs == null || vUsd == null ? '' : vArs > 0 && vUsd < 0 ? `En pesos vendiste ${pct(vArs)}, pero en dólares ${pct(vUsd)}: ese aumento es inflación o dólar, no más ventas.` : vUsd > 0 ? `Creciste de verdad: ${pct(vUsd)} en dólares (en pesos ${pct(vArs)}).` : `Bajaste en dólares (${pct(vUsd)}) y en pesos (${pct(vArs)}).`;
   const desdeMes = Date.now() - new Date(act.a).getTime(), diasMes = Math.max(1, Math.round(desdeMes / DIA)), totalDias = Math.round((act.b - act.a) / DIA);
-  return `<div class="kpis"><div class="kpi"><small>Este mes (${diasMes} de ${totalDias} días)</small><b>${usd(act.usd)}</b><i>${fmt(act.ars)} · proyectado ${usd(act.usd / diasMes * totalDias)}</i></div>
-    <div class="kpi"><small>Ganancia del mes en dólares</small><b class="${act.gan < 0 ? 'neg' : ''}">${usd(act.gan)}</b><i>${act.ars ? Math.round(act.ganArs / act.ars * 100) + '% de margen' : 'sin ventas'}</i></div>
-    <div class="kpi"><small>Mes pasado vs. anterior · pesos</small><b>${pct(vArs)}</b><i>${fmt(ant.ars)}</i></div>
-    <div class="kpi"><small>Mes pasado vs. anterior · dólares</small><b class="${vUsd != null && vUsd < 0 ? 'neg' : vUsd > 0 ? 'pos' : ''}">${pct(vUsd)}</b><i>${usd(ant.usd)}</i></div></div>
+  return `<div class="kpis an-in" style="--st:0"><div class="kpi" data-tone="teal"><small>Este mes (${diasMes} de ${totalDias} días)</small><b class="val-teal">${usd(act.usd)}</b><i>${fmt(act.ars)} · proyectado ${usd(act.usd / diasMes * totalDias)}</i></div>
+    <div class="kpi" data-tone="${act.gan < 0 ? 'rose' : 'green'}"><small>Ganancia del mes en dólares</small><b class="${act.gan < 0 ? 'val-neg' : act.gan > 0 ? 'val-pos' : ''}">${usd(act.gan)}</b><i>${act.ars ? Math.round(act.ganArs / act.ars * 100) + '% de margen' : 'sin ventas'}</i></div>
+    <div class="kpi" data-tone="slate"><small>Mes pasado vs. anterior · pesos</small><b>${pct(vArs)}</b><i>${fmt(ant.ars)}</i></div>
+    <div class="kpi" data-tone="${vUsd != null && vUsd < 0 ? 'rose' : vUsd > 0 ? 'green' : 'blue'}"><small>Mes pasado vs. anterior · dólares</small><b class="${vUsd != null && vUsd < 0 ? 'val-neg' : vUsd > 0 ? 'val-pos' : ''}">${pct(vUsd)}</b><i>${usd(ant.usd)}</i></div></div>
   ${lectura ? `<div class="${vUsd < 0 ? 'err-box' : 'ok-box'}" style="margin-bottom:12px">${esc(lectura)}</div>` : ''}
-  <div class="cc"><h3>Ventas en dólares, últimos 12 meses</h3>${linea(M.map(m => ({ x: m.nombre, v: Math.round(m.usd), tip: m.nombre + ' · ' + usd(m.usd) + ' · ' + fmt(m.ars) })), { fmt: n => 'US$' + n.toLocaleString('es-AR'), label: 'Ventas en dólares por mes' })}</div>
+  <div class="cc an-in" style="--st:1"><h3>Ventas en dólares, últimos 12 meses</h3>${linea(M.map(m => ({ x: m.nombre, v: Math.round(m.usd), tip: m.nombre + ' · ' + usd(m.usd) + ' · ' + fmt(m.ars) })), { fmt: n => 'US$' + n.toLocaleString('es-AR'), label: 'Ventas en dólares por mes', color: 'teal' })}</div>
   <div class="cc"><h3>Mes por mes</h3><div class="tblw"><table class="tbl"><thead><tr><th>Mes</th><th class="r">Pedidos</th><th class="r">En pesos</th><th class="r">Var. $</th><th class="r">En dólares</th><th class="r">Var. US$</th><th class="r">Ganancia US$</th><th class="r">Dólar prom.</th></tr></thead><tbody>
     ${M.slice().reverse().filter(m => m.n).map(m => `<tr><td>${m.nombre}</td><td class="r">${m.n}</td><td class="r">${fmt(m.ars)}</td><td class="r">${pct(m.varArs)}</td><td class="r"><b>${usd(m.usd)}</b></td><td class="r ${m.varUsd < 0 ? 'neg' : m.varUsd > 0 ? 'pos' : ''}">${pct(m.varUsd)}</td><td class="r">${usd(m.gan)}</td><td class="r">${m.cot ? fmt(m.cot) : '—'}</td></tr>`).join('')}</tbody></table></div>
   <p class="hint" style="margin-top:6px">Cada pedido se pasa a dólares con la cotización que tenías cargada el día de la venta. Los envíos no cuentan como venta. Pedidos anteriores a esta versión usan la cotización actual.</p></div>`;
@@ -182,3 +184,4 @@ export function avisosInteligentes() {
 }
 on('ia-ir', d => { I.vista = d.k; P.tab = 'asistente'; P.modal = null; P.repintar(); window.scrollTo(0, 0); });
 on('ped-ir', d => { filtrarPedidos(d.k); P.tab = 'pedidos'; P.modal = null; P.repintar(); window.scrollTo(0, 0); });
+Optimizing catalogue metrics and quote conversion layouts
