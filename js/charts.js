@@ -9,6 +9,54 @@ const nice = m => {
 };
 let gid = 0;
 
+// Paleta semántica para visualización de datos (separada del cromo neutro del panel)
+const TONO = {
+  blue: 'var(--viz-blue, var(--c1))',
+  indigo: 'var(--viz-indigo, var(--c5))',
+  teal: 'var(--viz-teal, var(--c2))',
+  pos: 'var(--viz-green, var(--green))',
+  green: 'var(--viz-green, var(--green))',
+  neg: 'var(--viz-rose, var(--red))',
+  rose: 'var(--viz-rose, var(--red))',
+  amber: 'var(--viz-amber, var(--amber))',
+  slate: 'var(--viz-slate, var(--c6))'
+};
+const colorTono = t => !t ? TONO.blue : (TONO[t] || t);
+
+// Reveal sincronizado con el viewport: las barras y curvas se animan justo cuando el usuario las ve
+let vizObs = null, vizRaf = 0;
+const sinMov = () => { try { return matchMedia('(prefers-reduced-motion:reduce)').matches; } catch (e) { return false; } };
+function activarEl(el) {
+  el.classList.remove('viz-pending');
+  el.classList.add('viz-go');
+}
+export function observarGraficos() {
+  const pend = document.querySelectorAll('.viz-pending');
+  if (!pend.length) return;
+  if (sinMov() || typeof IntersectionObserver === 'undefined') {
+    pend.forEach(activarEl);
+    return;
+  }
+  if (!vizObs) {
+    vizObs = new IntersectionObserver(entries => {
+      entries.forEach(e => {
+        if (!e.isIntersecting) return;
+        vizObs.unobserve(e.target);
+        requestAnimationFrame(() => activarEl(e.target));
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -18px 0px' });
+  }
+  pend.forEach(el => {
+    if (el.dataset.vizObs) return;
+    el.dataset.vizObs = '1';
+    vizObs.observe(el);
+  });
+}
+function programarReveal() {
+  if (vizRaf || typeof requestAnimationFrame === 'undefined') return;
+  vizRaf = requestAnimationFrame(() => { vizRaf = 0; observarGraficos(); });
+}
+
 // Curva suave monótona (Catmull-Rom acotada para no generar rebotes falsos por debajo de 0 ni sobre el máximo)
 function curva(coords, minY, maxY) {
   const n = coords.length;
@@ -28,8 +76,10 @@ function curva(coords, minY, maxY) {
   return d;
 }
 
-export function linea(pts, o = {}) {   // pts: [{x:'12/10', v:123, tip:'...'}], o.ref?: {v, label}
+export function linea(pts, o = {}) {   // pts: [{x:'12/10', v:123, tip:'...'}], o.ref?: {v, label}, o.color?: string
+  programarReveal();
   const W = 520, H = o.h || 180, L = 8, R = 8, T = 14, B = 24, n = pts.length;
+  const col = colorTono(o.color || o.tono || 'blue');
   const refV = o.ref && o.ref.v > 0 ? o.ref.v : 0;
   const max = nice(Math.max(...pts.map(p => p.v), refV, 1));
   const X = i => L + (n < 2 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1));
@@ -45,25 +95,28 @@ export function linea(pts, o = {}) {   // pts: [{x:'12/10', v:123, tip:'...'}], 
   let refHtml = '';
   if (refV > 0 && refV <= max) {
     const ry = Y(refV).toFixed(1);
-    refHtml = `<line class="ln-ref" x1="${L}" x2="${W - R}" y1="${ry}" y2="${ry}" stroke="var(--amber)" stroke-width="1.2" stroke-dasharray="4 3"/><text class="ln-ref-t" x="${W - R}" y="${(Number(ry) - 3).toFixed(1)}" text-anchor="end">${esc(o.ref.label || 'Referencia')}</text>`;
+    refHtml = `<line class="ln-ref" x1="${L}" x2="${W - R}" y1="${ry}" y2="${ry}" stroke="var(--viz-amber, var(--amber))" stroke-width="1.2" stroke-dasharray="4 3"/><text class="ln-ref-t" x="${W - R}" y="${(Number(ry) - 3).toFixed(1)}" text-anchor="end">${esc(o.ref.label || 'Referencia')}</text>`;
   }
   const paso = Math.max(1, Math.ceil(n / 6));
   const lab = pts.map((p, i) => i % paso === 0 || (i === n - 1 && (n - 1) % paso >= paso / 2) ? `<text x="${X(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(p.x)}</text>` : '').join('');
-  const rDot = n > 45 ? 2.4 : 3.6;
+  const rDot = n > 45 ? 2.4 : 3.5;
   const dots = pts.map((p, i) => {
     const cx = X(i).toFixed(1), cy = Y(p.v).toFixed(1);
-    return `<g class="pt-g"><line class="pt-guide" x1="${cx}" x2="${cx}" y1="${T}" y2="${H - B}"/><circle class="pt-hit" cx="${cx}" cy="${cy}" r="10" fill="transparent" data-tip="${esc(p.tip)}"/><circle class="pt" tabindex="0" cx="${cx}" cy="${cy}" r="${rDot}" fill="var(--bg2)" stroke="var(--ac)" stroke-width="2" data-tip="${esc(p.tip)}"/></g>`;
+    return `<g class="pt-g"><line class="pt-guide" x1="${cx}" x2="${cx}" y1="${T}" y2="${H - B}"/><circle class="pt-halo" cx="${cx}" cy="${cy}" r="8" fill="var(--ln-c)"/><circle class="pt-hit" cx="${cx}" cy="${cy}" r="11" fill="transparent" data-tip="${esc(p.tip)}"/><circle class="pt" tabindex="0" cx="${cx}" cy="${cy}" r="${rDot}" fill="var(--bg2)" stroke="var(--ln-c)" stroke-width="2" data-tip="${esc(p.tip)}"/></g>`;
   }).join('');
-  return `<svg class="chart ln" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || 'Gráfico de línea')}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--ac)" stop-opacity=".22"/><stop offset="100%" stop-color="var(--ac)" stop-opacity="0"/></linearGradient></defs>${grid}${refHtml}<path class="ln-area" d="${area}" fill="url(#${id})"/><path class="ln-line" d="${path}" pathLength="1" fill="none" stroke="var(--ac)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>${dots}${lab}</svg>`;
+  return `<svg class="chart ln viz-pending" style="--ln-c:${col}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || 'Gráfico de línea')}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${col}" stop-opacity=".20"/><stop offset="100%" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>${grid}${refHtml}<path class="ln-area" d="${area}" fill="url(#${id})"/><path class="ln-line" d="${path}" pathLength="1" fill="none" stroke="var(--ln-c)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>${dots}${lab}</svg>`;
 }
 
-export function barras(items, fmt) {  // items: [{label, v, tip, sub?, color?}]
+export function barras(items, fmt, opt) {  // items: [{label, v, tip, sub?, color?}], opt?: 'blue'|'indigo'|'teal'|'pos'|'neg'|{tono}
+  programarReveal();
   const max = Math.max(...items.map(i => i.v), 1);
+  const defCol = colorTono(typeof opt === 'string' ? opt : opt && (opt.tono || opt.color));
   return items.length
-    ? `<div class="hbar-list">${items.map((i, idx) => {
-      const w = Math.max(2, Math.round(i.v / max * 100));
-      const bg = i.color ? `background:${i.color};` : '';
-      return `<div class="hbar" style="--i:${idx}" data-tip="${esc(i.tip || i.label)}"><span class="n" title="${esc(i.label)}">${esc(i.label)}</span><span class="tr"><i style="${bg}--w:${w}%;width:${w}%"></i></span><span class="hbar-v"><b>${esc(fmt(i.v))}</b>${i.sub ? `<small class="sub">${esc(i.sub)}</small>` : ''}</span></div>`;
+    ? `<div class="hbar-list viz-pending" style="--bar-c:${defCol}">${items.map((i, idx) => {
+      const cero = !(Number(i.v) > 0);
+      const w = cero ? 0 : Math.max(3, Math.round(i.v / max * 100));
+      const rowCol = i.color ? `--bar-c:${colorTono(i.color)};` : '';
+      return `<div class="hbar${cero ? ' hbar-zero' : ''}" style="${rowCol}--i:${idx}" data-tip="${esc(i.tip || i.label)}"><span class="n" title="${esc(i.label)}">${esc(i.label)}</span><span class="tr"><i style="--w:${w}%;width:${w}%"></i></span><span class="hbar-v"><b>${esc(fmt(i.v))}</b>${i.sub ? `<small class="sub">${esc(i.sub)}</small>` : ''}</span></div>`;
     }).join('')}</div>`
     : '<p class="muted">Sin datos en este período.</p>';
 }
@@ -86,10 +139,11 @@ export function dona(items, fmt, sel, clic = true) {  // items: [{label, v}]
 
 // Cascada visual (Waterfall) para el Estado de resultado: muestra cómo se achica el 100% de las ventas hasta la ganancia neta
 export function cascada(pasos, fmt) {  // pasos: [{label, v, tipo:'base'|'menos'|'sub'|'tot', pct?, tip?}]
+  programarReveal();
   if (!pasos || !pasos.length) return '';
   const max = Math.max(...pasos.map(p => Math.abs(p.v)), 1);
   let acum = 0;
-  return `<div class="wf">${pasos.map((p, idx) => {
+  return `<div class="wf viz-pending">${pasos.map((p, idx) => {
     const val = Number(p.v) || 0;
     let left = 0, width = 0, cls = p.tipo || 'base';
     if (p.tipo === 'base' || p.tipo === 'sub' || p.tipo === 'tot') {
@@ -127,9 +181,10 @@ const formCifra = (v, tipo) => {
   return s + '$' + Math.round(Math.abs(v)).toLocaleString('es-AR');
 };
 export function animarCifras(key, scope) {
+  programarReveal();
   if (key && key === ultKey) return;
   ultKey = key || '';
-  try { if (matchMedia('(prefers-reduced-motion:reduce)').matches) return; } catch (e) { }
+  if (sinMov()) return;
   requestAnimationFrame(() => {
     const root = typeof scope === 'string' ? document.querySelector(scope) : (scope || document);
     if (!root) return;
