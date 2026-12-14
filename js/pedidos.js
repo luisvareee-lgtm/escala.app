@@ -215,4 +215,4 @@ on('pd-sena-x', async (d, b) => {
   try { await api.actualizarPedido(d.id, { sena_ars: 0, sena_medio: null }); await refrescar(d.id); toast('Seña quitada'); } catch (e) { mm(e.message); }
 });
 on('pd-remito', () => { const m = P.modal; if (m && m.tipo === 'ped') imprimir(remito(m.o, m.items || [])); });
-Optimizing catalogue metrics and quote conversion layouts
+Investigating trailing text causing script execution errors
