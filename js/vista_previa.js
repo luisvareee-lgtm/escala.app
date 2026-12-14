@@ -9,14 +9,14 @@ const V = { host: null, lista: false, cola: {}, disp: 'cel', abierta: false, ult
 export const docked = () => window.innerWidth >= 1280;
 let fuente = () => null;   // la pone la pestaña Tienda: { tienda: {...borrador}, sucio: bool }
 export const usarBorrador = fn => { fuente = fn; };
-const IR = [['inicio', '🏠 Inicio'], ['categoria', '🏷️ Categoría'], ['producto', '👟 Producto'], ['carrito', '🛒 Carrito'], ['checkout', '💳 Pagar']];
+const IR = [['inicio', 'Inicio'], ['categoria', 'Categoría'], ['producto', 'Producto'], ['carrito', 'Carrito'], ['checkout', 'Pagar']];
 
 function crear() {
   if (V.host) return V.host;
   const h = document.createElement('aside'); h.id = 'vp'; h.className = 'vp'; h.hidden = true; h.setAttribute('aria-label', 'Vista previa de tu tienda');
-  h.innerHTML = `<div class="vp-bar"><b>👁 Cómo lo ve tu cliente</b><span class="vp-sin" id="vp-sin" hidden>con cambios sin guardar</span><button type="button" class="vp-x" data-act="vp-cerrar" aria-label="Cerrar la vista previa">✕</button></div>
+  h.innerHTML = `<div class="vp-bar"><b>Cómo lo ve tu cliente</b><span class="vp-sin" id="vp-sin" hidden>con cambios sin guardar</span><button type="button" class="vp-x" data-act="vp-cerrar" aria-label="Cerrar la vista previa">✕</button></div>
     <div class="vp-nav" role="group" aria-label="Ir a una pantalla de tu tienda">${IR.map(([k, n]) => `<button type="button" data-act="vp-ir" data-v="${k}">${n}</button>`).join('')}</div>
-    <div class="vp-herr"><div class="seg" role="group" aria-label="Dispositivo"><button type="button" data-act="vp-disp" data-v="cel" class="on" aria-pressed="true">📱 Celular</button><button type="button" data-act="vp-disp" data-v="pc" aria-pressed="false">💻 Compu</button></div><button type="button" class="btn btn-s btn-sm" data-act="vp-recargar" title="Volver a cargar">↻ Recargar</button></div>
+    <div class="vp-herr"><div class="seg" role="group" aria-label="Dispositivo"><button type="button" data-act="vp-disp" data-v="cel" class="on" aria-pressed="true">Celular</button><button type="button" data-act="vp-disp" data-v="pc" aria-pressed="false">Compu</button></div><button type="button" class="btn btn-s btn-sm" data-act="vp-recargar" title="Volver a cargar">Recargar</button></div>
     <div class="vp-marco cel" id="vp-marco"><iframe id="vp-if" title="Vista previa de tu tienda"></iframe></div>`;
   document.body.appendChild(h);
   window.addEventListener('message', e => {
