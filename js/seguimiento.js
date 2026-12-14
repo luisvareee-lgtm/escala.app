@@ -5,6 +5,7 @@ import { esc, fmt, on, toast, normWsp, waLink, store, soloDigitos } from './util
 import { P, can } from './state.js';
 import { aCsv, bajar } from './planes.js';
 import { urlTiendaDe } from './marca.js';
+import { animarCifras } from './charts.js';
 
 const DIA = 864e5;
 const UMBRALES = [7, 15, 30, 60, 90];
@@ -69,17 +70,19 @@ export function vistaSeguimiento() {
     .sort(S.orden === 'dias' ? (a, b) => b.dias - a.dias || b.total - a.total : (a, b) => b.total - a.total || b.dias - a.dias);
   const sem = c => { const u = S.umbral === 'atr' ? 30 : S.umbral; return c.dias < u ? 'v' : c.dias < u * 2 ? 'a' : 'r'; };
   const fila = c => {
-    const k = ct[c.wsp];
-    return `<div class="cob-row seg-row"><div class="cob-inf"><b>${esc(c.nombre)}</b> <span class="sem sem-${sem(c)}" title="Último pedido"><i aria-hidden="true"></i>${hace(c.dias)}</span>${c.atrasado ? ' <span class="tag warn">Atrasado</span>' : ''}
+    const k = ct[c.wsp], ini = esc(String(c.nombre || '?').trim().charAt(0).toUpperCase()), sv = sem(c);
+    return `<div class="cob-row seg-row"><span class="cli-av cli-av-${sv}" aria-hidden="true">${ini}</span><div class="cob-inf"><b>${esc(c.nombre)}</b> <span class="sem sem-${sv}" title="Último pedido"><i aria-hidden="true"></i>${hace(c.dias)}</span>${c.atrasado ? ' <span class="tag warn">Atrasado</span>' : ''}
       <div class="muted" style="font-size:.78rem">${c.pedidos} ${c.pedidos === 1 ? 'pedido' : 'pedidos'} · ${fmt(c.total)} en total · ${fmt(c.ticket)} por pedido${c.cada ? ` · suele comprar cada ${c.cada} ${c.cada === 1 ? 'día' : 'días'}` : ''}
       · <button class="linkb" data-act="p-pedido" data-id="${c.ultimoId}">Ver último pedido</button>${k ? ` · <span class="seg-ok">✓ le escribiste ${desde(k.contactado_at)}</span>` : ''}</div></div>
       <div class="cob-acc"><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-act="sg-wsp" data-w="${esc(c.wsp)}" href="${esc(waLink(c.wsp, mensajeCliente(c)))}">${k ? 'Escribir otra vez' : 'Escribirle'}</a></div></div>`;
   };
   const tpl = plantilla();
-  return `<div class="kpis seg-kpis an-in" style="--st:0"><div class="kpi"><small>Clientes</small><b>${C.length}</b><i>${rec} ${rec === 1 ? 'volvió' : 'volvieron'} a comprar</i></div>
-    <div class="kpi"><small>Activos</small><b>${activos}</b><i>compraron en los últimos 30 días</i></div>
-    <div class="kpi seg-k-rec"><small>Para recuperar</small><b>${base.length}</b><i>${S.umbral === 'atr' ? 'compran menos seguido que antes' : `sin comprar hace ${S.umbral} días o más`}</i></div>
-    <div class="kpi"><small>En juego</small><b>${fmt(enJuego)}</b><i>si cada uno hace un pedido como los suyos</i></div></div>
+  animarCifras(`seg:${P.t.id}:${S.umbral}:${C.length}:${base.length}`, '.ps-page');
+  return `<div class="kpis seg-kpis an-in" style="--st:0">
+    <div class="kpi" data-tone="blue"><small>Clientes</small><b data-num="${C.length}" data-fmt="int">${C.length}</b><i>${rec} ${rec === 1 ? 'volvió' : 'volvieron'} a comprar</i></div>
+    <div class="kpi" data-tone="green"><small>Activos</small><b class="${activos > 0 ? 'val-pos' : ''}" data-num="${activos}" data-fmt="int">${activos}</b><i>compraron en los últimos 30 días</i></div>
+    <div class="kpi seg-k-rec" data-tone="${base.length > 0 ? 'amber' : 'slate'}"><small>Para recuperar</small><b class="${base.length > 0 ? 'val-warn' : ''}" data-num="${base.length}" data-fmt="int">${base.length}</b><i>${S.umbral === 'atr' ? 'compran menos seguido que antes' : `sin comprar hace ${S.umbral} días o más`}</i></div>
+    <div class="kpi" data-tone="${enJuego > 0 ? 'indigo' : 'slate'}"><small>En juego</small><b class="${enJuego > 0 ? 'val-indigo' : ''}" data-num="${Math.round(enJuego)}" data-fmt="ars">${fmt(enJuego)}</b><i>si cada uno hace un pedido como los suyos</i></div></div>
   <div class="cc an-in" style="--st:1"><h3>Seguimiento de clientes</h3>
     <p class="hint" style="margin-bottom:8px">Armado con tus pedidos (un cliente = un WhatsApp). El botón abre WhatsApp con el mensaje listo y anota que le escribiste.</p>
     <div class="ped-filtros seg-filtros" role="group" aria-label="Sin comprar hace"><span class="seg-lbl">Sin comprar hace más de</span>${UMBRALES.map(u => `<button class="chipf ${S.umbral === u ? 'on' : ''}" data-act="sg-umbral" data-u="${u}" aria-pressed="${S.umbral === u}">${u} días <b>${paraRecuperar(C, u).length}</b></button>`).join('')}${atr.length ? `<button class="chipf ${S.umbral === 'atr' ? 'on' : ''}" data-act="sg-umbral" data-u="atr" aria-pressed="${S.umbral === 'atr'}">Atrasados <b>${atr.length}</b></button>` : ''}</div>
@@ -113,3 +116,4 @@ on('sg-csv', () => {
     C.map(c => [c.nombre, c.wsp, c.pedidos, Math.round(c.total), Math.round(c.ticket), fe(c.primero), fe(c.ultimo), c.dias, c.cada == null ? '' : c.cada, c.atrasado ? 'sí' : '', ct[c.wsp] ? fe(ct[c.wsp].contactado_at) : ''])));
   toast('Descargando…');
 });
+Optimizing catalogue metrics and quote conversion layouts
