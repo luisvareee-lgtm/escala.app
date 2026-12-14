@@ -212,6 +212,7 @@ function minimoDe(T) {
   const pm = c.m ? T.total / c.m * 100 : 0, pu = c.u ? T.n / c.u * 100 : 0;
   return { ok, req: dos ? `${fmt(c.m)} ${c.ambos ? 'y' : 'o'} ${uTxt(c.u)}` : c.m ? fmt(c.m) : uTxt(c.u),
     falta: [fm ? fmt(fm) : '', fu ? uTxt(fu) : ''].filter(Boolean).join(c.ambos ? ' y ' : ' o '),
+    sing: !fm && fu === 1,
     pct: Math.min(100, Math.round(dos ? (c.ambos ? Math.min(pm, pu) : Math.max(pm, pu)) : pm || pu)) };
 }
 const minimoChip = () => { const c = minimoCfg(); return !c ? '' : c.m && c.u ? `mínimo ${fmt(c.m)} ${c.ambos ? 'y' : 'o'} ${uTxt(c.u)}` : c.m ? 'mínimo ' + fmt(c.m) : 'mínimo ' + uTxt(c.u); };
@@ -1152,16 +1153,17 @@ function pintarGami(cb, T) {
     const fromPct = prevG && prevG.k === k ? prevG.pct : pct;
     nivel = nivelDe(e); subio = nivel > antes && nivel >= 1; esMax = nivel >= k2; S.niveles[k] = nivel;
     avanzo = !!prevG && prevG.k === k && pct > prevG.pct;
-    const nomAct = String((N[nivel] && N[nivel][1]) || '').replace(/^🏆\s*/u, '').trim();
+    const limNom = s => String(s || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    const nomAct = limNom(N[nivel] && N[nivel][1]);
     if (subio) pillTxt = esMax ? `Mejor precio ${nomAct} activo` : `Precio ${nomAct} desbloqueado`;
-    msg = e.nx ? `Sumá <b>${e.falta} u.</b> más ${esc(deGrupo(p))} y desbloqueá el precio ${esc(N[nivel + 1][1])}${f.soloTicketAlto ? '' : ' · <b>' + e.pnTxt + ' c/u</b>'}${e.sn.u && !S.usd ? ' <small>· en dólares</small>' : ''}`
-      : `${ICO.check} Precio ${esc(N[k2][1].replace(/^🏆\s*/u, ''))} activo${e.ahorro > 0 ? ` · ahorrás <b>${fmt(e.ahorro)}</b>` : ''} ${esc(deGrupo(p).replace(/^de /, 'en '))}`;
-    track = `<div class="gb-track" aria-hidden="true"><div class="gb-rail"><i style="--from:${fromPct}%;--to:${pct}%;width:${pct}%"></i></div>${N.map(([n, nm, nv], i) => `<span class="gb-cp${e.q >= n ? ' ok' : ''}${subio && i === nivel ? ' pop' : ''}" style="left:${(i / k2 * 100).toFixed(2)}%"><b>${subio && i === nivel ? CHISPAS : ''}</b><small>${n}u${i === k2 ? '+' : ''}${corto ? (nv.u ? ' US$' : '') : ' · ' + esc(nm)}</small></span>`).join('')}</div>`;
-  } else msg = me && !me.ok ? `Te faltan <b>${me.falta}</b> para la compra mínima` : 'Tu pedido está listo para enviar';
+    msg = e.nx ? `Sumá <b>${e.falta} u.</b> más ${esc(deGrupo(p))} y desbloqueá el precio ${esc(limNom(N[nivel + 1][1]))}${f.soloTicketAlto ? '' : ' · <b>' + e.pnTxt + ' c/u</b>'}${e.sn.u && !S.usd ? ' <small>· en dólares</small>' : ''}`
+      : `${ICO.check} Precio ${esc(limNom(N[k2][1]))} activo${e.ahorro > 0 ? ` · ahorrás <b>${fmt(e.ahorro)}</b>` : ''} ${esc(deGrupo(p).replace(/^de /, 'en '))}`;
+    track = `<div class="gb-track" aria-hidden="true"><div class="gb-rail"><i style="--from:${fromPct}%;--to:${pct}%;width:${pct}%"></i></div>${N.map(([n, nm, nv], i) => `<span class="gb-cp${e.q >= n ? ' ok' : ''}${subio && i === nivel ? ' pop' : ''}" style="left:${(i / k2 * 100).toFixed(2)}%"><b>${subio && i === nivel ? CHISPAS : ''}</b><small>${n}u${i === k2 ? '+' : ''}${corto ? (nv.u ? ' US$' : '') : ' · ' + esc(limNom(nm))}</small></span>`).join('')}</div>`;
+  } else msg = me && !me.ok ? `Te ${me.sing ? 'falta' : 'faltan'} <b>${me.falta}</b> para la compra mínima` : 'Tu pedido está listo para enviar';
   if (!subio && minOkNuevo) pillTxt = 'Compra mínima cubierta';
   S.gamiPrev = { k: grpKey, pct, minOk: me ? !!me.ok : null };
   const objetivo = subio || minOkNuevo;
-  const mcTxt = me ? (me.ok ? `${ICO.check} Mínimo cubierto` : `Faltan ${me.falta} para el mínimo`) : '';
+  const mcTxt = me ? (me.ok ? `${ICO.check} Mínimo cubierto` : `${me.sing ? 'Falta' : 'Faltan'} ${me.falta} para el mínimo`) : '';
   cb.className = `gami lvl${f ? f.e.nivel : 0}${mini ? ' mini' : ''}${!objetivo && avanzo ? ' gb-step' : ''}`;
   cb.innerHTML = `<div class="gb-top"><div class="gb-msg" role="status">${msg}</div><button type="button" class="gb-tg" data-act="gb-min" aria-expanded="${!mini}">${mini ? '▴ Ver escala' : '▾ Minimizar'}</button></div>${track}
     <div class="gb-foot"><span class="gb-tot"><b>${T.n} u.</b> · ${fmt(T.total)}</span>${mcTxt ? `<span class="gb-mc${me.ok ? ' ok' : ''}${minOkNuevo ? ' pop' : ''}">${mcTxt}</span>` : ''}<span class="gb-go">Ver pedido →</span></div>${objetivo ? `<span class="gb-pill" role="status">${ICO.check}<span>${esc(pillTxt)}</span></span>` : ''}`;
@@ -1180,7 +1182,7 @@ function pintarBarra() {
   cb.setAttribute('data-act', 'st-ir'); cb.dataset.v = 'cart';
   if (gami) return pintarGami(cb, T);
   cb.className = '';
-  cb.innerHTML = `<div class="cb-main"><div class="cb-t">${T.n} u. · ${fmt(T.total)}</div><div class="cb-h">${h ? `Sumá ${h.falta} u. más${grupoModo() === 'producto' ? '' : ' ' + esc(h.de)} y ahorrá ${fmt(h.ahorro)}` : (me && !me.ok ? `Faltan ${me.falta} para el mínimo` : 'Listo para finalizar')}</div></div><div class="cb-go">Ver carrito →</div>`;
+  cb.innerHTML = `<div class="cb-main"><div class="cb-t">${T.n} u. · ${fmt(T.total)}</div><div class="cb-h">${h ? `Sumá ${h.falta} u. más${grupoModo() === 'producto' ? '' : ' ' + esc(h.de)} y ahorrá ${fmt(h.ahorro)}` : (me && !me.ok ? `${me.sing ? 'Falta' : 'Faltan'} ${me.falta} para el mínimo` : 'Listo para finalizar')}</div></div><div class="cb-go">Ver carrito →</div>`;
 }
 function pintarFlybar() {
   const fb = $('#flybar'); if (!fb) return;
@@ -1230,7 +1232,7 @@ function barrasDesc(T) {
 function bloquesProgreso(T) {
   let h = barrasDesc(T); const th = pista(), me = minimoDe(T);
   if (th) { const base = th.prevQ || 0, pct = Math.max(0, Math.min(100, Math.round((th.q - base) / Math.max(1, th.nx - base) * 100))); h += progItem('th', '', `Sumá <span>${th.falta} u. más</span> ${esc(th.de)} y ahorrá <span>${fmt(th.ahorro)}</span>`, pct, false); }
-  if (me) h += progItem('min', 'prog-min ' + (me.ok ? 'ok' : 'warn'), me.ok ? `${ICO.check} Superaste la compra mínima (${me.req})` : 'Te faltan <span>' + me.falta + '</span> para llegar al mínimo de ' + me.req, me.pct, me.ok);
+  if (me) h += progItem('min', 'prog-min ' + (me.ok ? 'ok' : 'warn'), me.ok ? `${ICO.check} Superaste la compra mínima (${me.req})` : `Te ${me.sing ? 'falta' : 'faltan'} <span>${me.falta}</span> para llegar al mínimo de ${me.req}`, me.pct, me.ok);
   return h;
 }
 function pantallaCarrito() {
@@ -1248,7 +1250,7 @@ function pantallaCarrito() {
     ${L.map((l, k) => `${extra(l)}<div class="citem">${l.p.imagen_url ? `<img class="citem-img" src="${esc(l.p.imagen_url)}" alt="" loading="lazy" decoding="async">` : `<div class="citem-em">${esc(l.p.emoji || '📦')}</div>`}<div class="citem-inf"><div class="citem-nm">${esc(l.p.nombre)}${l.vr ? ' · ' + esc(l.vr) : ''}</div><div class="citem-pr">${fmt(l.pu)} c/u · <b>${fmt(l.sub)}</b></div></div><div class="citem-ctrl"><button class="qbtn" data-act="st-lq" data-i="${l.i}" data-d="-1" aria-label="Quitar uno">−</button><span class="qnum">${l.qty}</span><button class="qbtn" data-act="st-lq" data-i="${l.i}" data-d="1" aria-label="Agregar uno">+</button><button type="button" class="cdel" data-act="st-lx" data-i="${l.i}" aria-label="Sacar ${esc(l.p.nombre)} del pedido" title="Sacar del pedido">${ICO.trash}</button></div></div>${prRow(l, k)}`).join('')}
     <button type="button" class="c-mas" data-act="st-ir" data-v="cat">＋ Agregar más productos</button>
     <div class="card"><div class="srow"><span>Unidades</span><span class="v">${T.n}</span></div>${T.ahorro > 0 ? `<div class="srow"><span>Ahorro por volumen</span><span class="v save">-${fmt(T.ahorro)}</span></div>` : ''}${T.promo > 0 ? `<div class="srow"><span>Promos</span><span class="v save">-${fmt(T.promo)}</span></div>` : ''}${descRows(T)}<div class="srow tot"><span>Total productos</span><span class="v">${fmt(T.final)}</span></div>${envios().length ? '<div class="hint" style="margin-top:6px">El envío lo elegís en el próximo paso.</div>' : ''}</div>${ganCarrito()}
-    <button class="btn btn-p" ${bloq || pau ? 'disabled' : ''} data-act="st-ir" data-v="co">${pau ? `${ICO.lock} Pedidos cerrados por ahora` : fm.length ? `${esc(fm[0].nombre)}: desde ${minP(fm[0])} u.` : bloq ? 'Faltan ' + me.falta + ' para el mínimo' : 'Continuar →'}</button></div>`;
+    <button class="btn btn-p" ${bloq || pau ? 'disabled' : ''} data-act="st-ir" data-v="co">${pau ? `${ICO.lock} Pedidos cerrados por ahora` : fm.length ? `${esc(fm[0].nombre)}: desde ${minP(fm[0])} u.` : bloq ? (me.sing ? 'Falta ' : 'Faltan ') + me.falta + ' para el mínimo' : 'Continuar →'}</button></div>`;
 }
 // "¿Tenés un cupón?" (v2.26): se valida al tocar Aplicar y de nuevo al confirmar el pedido
 function cuponMsg(T) {
@@ -1458,7 +1460,8 @@ function pintarVitrina() { document.querySelectorAll('section.vt .vt-card').forE
 const UNI_MAY = ['docena', 'par', 'pack', 'caja', 'bulto', 'display'];   // se nombran en el precio: "la docena llevando…"
 function precioMay(p, t, qe, tach) {
   if (!hayEsc(t) || !S.tienda.escalas_activas) return null;
-  const hoy = qe >= t.L[1].q && unidad(p, qe) < t[1] ? `<div class="desde-hoy">${ICO.check}<span>En tu pedido: <b>${fmtN(nivelEn(t, qe))}</b> c/u</span></div>` : '';
+  const enPed = qtyDe(p.id) > 0;
+  const hoy = qe >= t.L[1].q && unidad(p, qe) < t[1] ? `<div class="desde-hoy">${ICO.check}<span>${enPed ? 'En tu pedido' : 'Con tu escala'}: <b>${fmtN(nivelEn(t, qe))}</b> c/u</span></div>` : '';
   const u = UNI_MAY.includes(p.unidad) ? p.unidad : '', ue = u ? (/[aeiou]$/.test(u) ? u + 's' : u + 'es') : '', art = /^(docena|caja)$/.test(u) ? 'la' : 'el';   // v2.44: "la docena llevando 10 docenas o más"
   return `<div class="pmay"><span class="retail-price">${fmtN(t.top)}</span><span class="pmay-q">${u ? art + ' ' + u : 'c/u'} llevando ${t.top.q}${u ? ' ' + ue : ''} o más</span></div><div class="desde-may">Por ${u || 'unidad'}: <b>${fmt(t[1])}</b>${tach ? tachado(p, t[1]) : ''}</div>${hoy}`;
 }
