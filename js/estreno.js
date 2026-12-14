@@ -32,12 +32,12 @@ export function textosKit(url, t = P.t) {
 const K = { bienvenida: null, lista: null };
 export function kitHtml(url, abierto) {
   const d = textosKit(url), v = k => K[k] != null ? K[k] : d[k];
-  const caja = (k, tit, donde) => `<div class="kit-c"><div class="kit-h"><b>${tit}</b><button type="button" class="btn btn-s btn-sm" data-act="kit-copiar" data-k="${k}">📋 Copiar</button></div>
+  const caja = (k, tit, donde) => `<div class="kit-c"><div class="kit-h"><b>${tit}</b><button type="button" class="btn btn-s btn-sm" data-act="kit-copiar" data-k="${k}">Copiar</button></div>
     <textarea class="fi" rows="4" maxlength="500" data-input="kit-txt" data-k="${k}" aria-label="${esc(tit)}">${esc(v(k))}</textarea><small class="muted">${donde}</small></div>`;
-  return `<details class="kit"${abierto ? ' open' : ''}><summary>📲 Kit para tu WhatsApp Business</summary>
+  return `<details class="kit"${abierto ? ' open' : ''}><summary>Kit para tu WhatsApp Business</summary>
     <p class="hint">Dos textos para que tus clientes lleguen a la tienda solos. Cambialos si querés y copialos.</p>
-    ${caja('bienvenida', '👋 Mensaje de bienvenida (y de ausencia)', 'En WhatsApp Business: Herramientas para la empresa → Mensaje de bienvenida (y Mensaje de ausencia).')}
-    ${caja('lista', '⚡ Respuesta rápida /lista', 'En WhatsApp Business: Herramientas para la empresa → Respuestas rápidas → atajo “lista”. Cuando te pregunten precios, escribís /lista.')}
+    ${caja('bienvenida', 'Mensaje de bienvenida (y de ausencia)', 'En WhatsApp Business: Herramientas para la empresa → Mensaje de bienvenida (y Mensaje de ausencia).')}
+    ${caja('lista', 'Respuesta rápida /lista', 'En WhatsApp Business: Herramientas para la empresa → Respuestas rápidas → atajo “lista”. Cuando te pregunten precios, escribís /lista.')}
   </details>`;
 }
 on('kit-txt', (d, el) => { K[d.k] = el.value; });
@@ -50,16 +50,16 @@ export function estrenoHtml(url) {
   const reales = P.prods.filter(p => !esEjemplo(p)).length, ej = P.prods.filter(esEjemplo);
   const previa = `/t/${encodeURIComponent(t.slug)}?vista=previa`;
   return `<div class="modal-bg" data-act="p-cerrar-bg"><div class="modal estreno" role="dialog" aria-modal="true" aria-label="Tu tienda está online">
-    <div class="est-top"><div class="est-conf" aria-hidden="true">🎉</div><h2>¡Tu tienda está online${dur ? ` en ${dur}` : ''}!</h2>
+    <div class="est-top"><div class="est-conf" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div><h2>¡Tu tienda está online${dur ? ` en ${dur}` : ''}!</h2>
     <p>${reales} ${reales === 1 ? 'producto' : 'productos'} con precio, foto y carrito. Los pedidos te llegan a tu WhatsApp.</p></div>
     <div class="est-grid">
       <div class="est-cel" aria-label="Así la ven tus clientes"><div class="est-marco"><iframe src="${esc(previa)}" title="Tu tienda, como la ven tus clientes" loading="lazy"></iframe></div></div>
       <div class="est-acc">
         <div class="flabel">Tu enlace</div>
-        <div class="est-link"><span>${esc(url)}</span><button type="button" class="btn btn-s btn-sm" data-act="p-copiar" data-v="${esc(url)}">📋 Copiar</button></div>
-        <a class="btn btn-wa" target="_blank" rel="noopener" data-act="g-compartir" href="${esc(waLink('', '¡Mirá mi tienda online! Hacé tu pedido acá: ' + url))}">📲 Compartir por WhatsApp</a>
-        <a class="btn btn-s" href="${esc(url)}" target="_blank" rel="noopener">👀 Ver mi tienda</a>
-        ${ej.length ? `<div class="est-ej"><span>Quedaron ${ej.length} productos de ejemplo.</span><button type="button" class="btn btn-s btn-sm" data-act="est-ej">🧹 Sacarlos</button></div>` : ''}
+        <div class="est-link"><span>${esc(url)}</span><button type="button" class="btn btn-s btn-sm" data-act="p-copiar" data-v="${esc(url)}">Copiar</button></div>
+        <a class="btn btn-wa" target="_blank" rel="noopener" data-act="g-compartir" href="${esc(waLink('', '¡Mirá mi tienda online! Hacé tu pedido acá: ' + url))}">Compartir por WhatsApp</a>
+        <a class="btn btn-s" href="${esc(url)}" target="_blank" rel="noopener">Ver mi tienda</a>
+        ${ej.length ? `<div class="est-ej"><span>Quedaron ${ej.length} productos de ejemplo.</span><button type="button" class="btn btn-s btn-sm" data-act="est-ej">Sacarlos</button></div>` : ''}
         ${kitHtml(url, true)}
       </div>
     </div>
