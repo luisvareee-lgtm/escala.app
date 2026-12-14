@@ -3389,3 +3389,12 @@ body:has(#app.panel-shell) .vp-nav button{border-radius:var(--rs);font-size:12px
   .dona-svg,
   .wf-tr i{animation:none!important;transition:none!important;stroke-dashoffset:0!important;opacity:1!important;transform:none!important}
 }
+/* v2.58.1 · mensaje de barra de progreso móvil: sin truncado con puntos suspensivos y precio destacado legible */
+#app[data-m] #cartbar.gami .gb-top{gap:8px;align-items:flex-start}
+#app[data-m] #cartbar.gami .gb-msg{display:block;-webkit-line-clamp:unset;-webkit-box-orient:unset;overflow:visible;font-size:.79rem;line-height:1.35}
+#app[data-m] #cartbar.gami .gb-pr{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--ac) 11%,var(--bg2));border:1px solid color-mix(in srgb,var(--ac) 28%,var(--bd));color:var(--ac);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media (max-width:440px){
+  #app[data-m] #cartbar.gami{padding:9px 11px}
+  #app[data-m] #cartbar.gami .gb-msg{font-size:.76rem;line-height:1.32}
+  #app[data-m] #cartbar.gami .gb-tg{padding:3px 7px;font-size:.67rem}
+}
