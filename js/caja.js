@@ -141,4 +141,3 @@ on('cj-del', async (d, b) => {
   if (!confirmar(b, '¿Borrar?')) return;
   try { await api.borrarGasto(d.id); P.gastos = P.gastos.filter(g => g.id !== d.id); P.repintar(); } catch (e) { toast(e.message); }
 });
-Compiling the updated code packages
