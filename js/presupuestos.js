@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { $, esc, fmt, on, toast, confirmar, normWsp, waLink, copiar } from './util.js';
 import { P, can, bloqueo } from './state.js';
 import { htmlPresupuesto, imprimir } from './catalogo.js';
+import { animarCifras } from './charts.js';
 
 const Q = { ed: null, busca: '', filtro: 'activos', conv: null, cargado: false };
 export const resetPresu = () => Object.assign(Q, { ed: null, busca: '', filtro: 'activos', conv: null, cargado: false });
@@ -40,22 +41,42 @@ export function vistaPresupuestos() {
   if (!can('presupuestos')) return bloqueo('Presupuestos por WhatsApp', 'Armá presupuestos con tus precios, mandalos por WhatsApp y convertilos en pedido con un toque.', 'presupuestos');
   if (P.presus === null) return '<div class="cc"><h3>Presupuestos</h3><p>Falta actualizar la base: corré la <b>migración 23</b> (23-migracion_v2.30.sql) en Supabase → SQL Editor y recargá.</p></div>';
   if (Q.ed) return editorHtml();
-  const L = (P.presus || []).filter(r => Q.filtro === 'todos' || (Q.filtro === 'activos' ? !['convertido', 'anulado'].includes(r.estado) : Q.filtro === 'aceptados' ? r.estado === 'aceptado' : r.estado === 'convertido'));
-  const nAc = (P.presus || []).filter(r => r.estado === 'aceptado').length;
-  return `<div class="pr-top"><button class="btn btn-p btn-sm" data-act="pr-nuevo">+ Nuevo presupuesto</button>
+  const todos = P.presus || [];
+  const L = todos.filter(r => Q.filtro === 'todos' || (Q.filtro === 'activos' ? !['convertido', 'anulado'].includes(r.estado) : Q.filtro === 'aceptados' ? r.estado === 'aceptado' : r.estado === 'convertido'));
+  const sum = a => a.reduce((s, r) => s + (Number(r.total_ars) || 0), 0);
+  const ab = todos.filter(r => ['borrador', 'enviado'].includes(r.estado) && !vencido(r));
+  const ac = todos.filter(r => r.estado === 'aceptado');
+  const cv = todos.filter(r => r.estado === 'convertido');
+  const pr2 = masDias(2), al = todos.filter(r => vencido(r) || (['borrador', 'enviado'].includes(r.estado) && r.vence && r.vence <= pr2));
+  const envBase = todos.filter(r => r.estado !== 'borrador' && r.estado !== 'anulado').length;
+  const tasa = envBase > 0 ? Math.round(cv.length / envBase * 100) : null;
+  const nAc = ac.length;
+  let kpis = '';
+  if (todos.length) {
+    animarCifras(`presu:${P.t.id}:${todos.length}:${ab.length}:${nAc}:${cv.length}`, '.ps-page');
+    kpis = `<div class="kpis pr-kpis an-in" style="--st:0">
+      <div class="kpi" data-tone="blue"><small>Abiertos vigentes</small><b data-num="${Math.round(sum(ab))}" data-fmt="ars">${fmt(sum(ab))}</b><i>${ab.length} ${ab.length === 1 ? 'cotización activa' : 'cotizaciones activas'}</i></div>
+      <div class="kpi" data-tone="${nAc ? 'green' : 'slate'}"><small>Aceptados</small><b class="${nAc ? 'val-pos' : ''}" data-num="${Math.round(sum(ac))}" data-fmt="ars">${fmt(sum(ac))}</b><i>${nAc ? `${nAc} ${nAc === 1 ? 'listo' : 'listos'} para pasar a pedido` : 'ninguno pendiente'}</i></div>
+      <div class="kpi" data-tone="${cv.length ? 'teal' : 'slate'}"><small>Pasados a pedido</small><b class="${cv.length ? 'val-teal' : ''}" data-num="${Math.round(sum(cv))}" data-fmt="ars">${fmt(sum(cv))}</b><i>${cv.length} ${cv.length === 1 ? 'convertido' : 'convertidos'}${tasa != null ? ` · ${tasa}% cierre` : ''}</i></div>
+      <div class="kpi" data-tone="${al.length ? 'amber' : 'slate'}"><small>Por vencer / vencidos</small><b class="${al.length ? 'val-warn' : ''}" data-num="${al.length}" data-fmt="int">${al.length}</b><i>${al.length ? 'revisá o reenviá por WhatsApp' : 'todos dentro de fecha'}</i></div>
+    </div>`;
+  }
+  return `${kpis}<div class="pr-top an-in" style="--st:1"><button class="btn btn-p btn-sm" data-act="pr-nuevo">+ Nuevo presupuesto</button>
     <div class="seg" role="group" aria-label="Filtro">${[['activos', 'Abiertos'], ['aceptados', `Aceptados${nAc ? ' (' + nAc + ')' : ''}`], ['convertidos', 'Pasados a pedido'], ['todos', 'Todos']].map(([k, n]) => `<button class="${Q.filtro === k ? 'on' : ''}" data-act="pr-filtro" data-k="${k}">${n}</button>`).join('')}</div></div>
-  ${nAc ? `<div class="cc pr-aviso"><b>${nAc === 1 ? 'Un cliente aceptó' : nAc + ' clientes aceptaron'} un presupuesto.</b> Pasalo a pedido con “Pasar a pedido”.</div>` : ''}
-  ${L.map(cardHtml).join('') || `<div class="cc empty-cc"><p><b>Armá un presupuesto en un minuto.</b></p><p class="muted">Elegís el cliente y los productos (el precio por volumen se pone solo), lo mandás por WhatsApp con un enlace que vence y, cuando te dice que sí, lo pasás a pedido con un toque.</p></div>`}
+  ${nAc ? `<div class="cc pr-aviso an-in" style="--st:1"><span><b>${nAc === 1 ? 'Un cliente aceptó' : nAc + ' clientes aceptaron'} un presupuesto.</b> Pasalo a pedido con “Pasar a pedido”.</span>${Q.filtro !== 'aceptados' ? '<button class="btn btn-s btn-sm" data-act="pr-filtro" data-k="aceptados">Ver aceptados</button>' : ''}</div>` : ''}
+  <div class="pr-list an-in" style="--st:2">${L.map((r, i) => cardHtml(r, i)).join('') || `<div class="cc pr-empty"><div class="cj-empty">${todos.length ? 'No hay presupuestos en esta vista.' : 'Armá un presupuesto en un minuto.'}<small>${todos.length ? 'Cambiá el filtro de arriba para ver otros estados.' : 'Elegís el cliente y los productos (el precio por volumen se pone solo), lo mandás por WhatsApp con un enlace que vence y, cuando te dice que sí, lo pasás a pedido con un toque.'}</small></div></div>`}</div>
   ${Q.conv ? convHtml() : ''}`;
 }
-function cardHtml(r) {
+function cardHtml(r, idx = 0) {
   const [cls, txt] = ESTADO(r), o = r.order_id && (P.pedidos || []).find(x => x.id === r.order_id), n = (r.items || []).reduce((s, x) => s + (+x.cantidad || 0), 0);
   const abierto = !['convertido', 'anulado'].includes(r.estado);
-  return `<div class="cc pr-card" data-id="${r.id}"><div class="pr-c1"><div><b>N° ${r.numero} · ${esc(r.cliente_nombre)}</b><small class="muted">${fechaAr(r.created_at)} · ${(r.items || []).length} ${(r.items || []).length === 1 ? 'producto' : 'productos'} · ${n} u.${r.vence ? ` · vence el ${fechaAr(r.vence)}` : ''}</small></div><div class="pr-tot"><b>${fmt(r.total_ars)}</b><span class="pr-est ${cls}">${txt}</span></div></div>
+  const ini = esc(String(r.cliente_nombre || '?').trim().charAt(0).toUpperCase());
+  const avCls = cls === 'ok' ? 'cli-av-v' : cls === 'venc' ? 'cli-av-a' : cls === 'anu' ? 'cli-av-r' : '';
+  return `<div class="cc pr-card" data-id="${r.id}" data-est="${cls}" style="--i:${idx}"><div class="pr-c1"><div class="pr-cli"><span class="cli-av ${avCls}" aria-hidden="true">${ini}</span><div class="pr-cli-t"><div class="pr-cli-h"><span class="kb-num">N° ${r.numero}</span><b>${esc(r.cliente_nombre)}</b></div><small class="muted">${fechaAr(r.created_at)} · ${(r.items || []).length} ${(r.items || []).length === 1 ? 'producto' : 'productos'} · ${n} u.${r.vence ? ` · vence el ${fechaAr(r.vence)}` : ''}</small></div></div><div class="pr-tot"><b>${fmt(r.total_ars)}</b><span class="pr-est ${cls}"><i aria-hidden="true"></i>${txt}</span></div></div>
     <div class="pr-acc">${abierto ? `<button class="btn btn-wa btn-sm" data-act="pr-wsp" data-id="${r.id}">Mandar</button><button class="btn btn-p btn-sm" data-act="pr-conv" data-id="${r.id}">Pasar a pedido</button><button class="btn btn-s btn-sm" data-act="pr-editar" data-id="${r.id}">Editar</button>` : ''}
       ${o ? `<button class="btn btn-s btn-sm" data-act="pr-ver-ped" data-id="${o.id}">Ver pedido #${o.numero}</button>` : ''}
       <button class="btn btn-s btn-sm" data-act="pr-pdf" data-id="${r.id}">PDF</button>${r.estado !== 'anulado' ? `<button class="btn btn-s btn-sm" data-act="pr-link" data-id="${r.id}">Copiar enlace</button>` : ''}
-      <button class="btn btn-s btn-sm" data-act="pr-dup" data-id="${r.id}">Duplicar</button>${abierto ? `<button class="btn btn-s btn-sm" data-act="pr-anular" data-id="${r.id}">Anular</button>` : r.estado === 'anulado' ? `<button class="btn btn-s btn-sm" data-act="pr-borrar" data-id="${r.id}">Borrar</button>` : ''}</div></div>`;
+      <button class="btn btn-s btn-sm" data-act="pr-dup" data-id="${r.id}">Duplicar</button>${abierto ? `<button class="btn btn-s btn-sm pr-btn-anu" data-act="pr-anular" data-id="${r.id}">Anular</button>` : r.estado === 'anulado' ? `<button class="btn btn-s btn-sm pq-del" data-act="pr-borrar" data-id="${r.id}">Borrar</button>` : ''}</div></div>`;
 }
 function convHtml() {
   const r = (P.presus || []).find(x => x.id === Q.conv); if (!r) return '';
@@ -175,3 +196,4 @@ on('pr-conv-ok', async (d, b) => {
 });
 on('pr-ver-ped', d => { const o = P.pedidos.find(x => x.id === d.id); if (!o) return; P.tab = 'pedidos'; P.modal = { tipo: 'ped', o, items: P.items.filter(i => i.order_id === o.id) }; repintar(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && Q.conv) { Q.conv = null; repintar(); } });
+Optimizing catalogue metrics and quote conversion layouts
