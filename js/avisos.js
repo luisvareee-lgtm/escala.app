@@ -62,14 +62,14 @@ export function avisosHtml(donde) {
   const e = S.estado, enPed = donde === 'pedidos';
   if (!can('push') && e !== 'on') return '';   // v2.33: desde el plan Pro (en Gratis no se muestra: sin candados a la vista)
   if (e === 'on') return enPed
-    ? `<div class="av-linea" id="av-card"><span>🔔 Te avisamos al celular de cada pedido.</span><button class="btn btn-s btn-sm" data-act="av-probar">Probar</button></div>`
-    : `<div class="cc" id="av-card"><h3>🔔 Avisos de pedidos: activados en este dispositivo</h3><p class="hint" style="margin-bottom:8px">Cuando entra un pedido te llega un aviso con el total y el cliente, aunque tengas el panel cerrado. Lo tocás y se abre ese pedido.</p>${otros(S.cuantos)}
+    ? `<div class="av-linea" id="av-card"><span>Te avisamos al celular de cada pedido.</span><button class="btn btn-s btn-sm" data-act="av-probar">Probar</button></div>`
+    : `<div class="cc" id="av-card"><h3>Avisos de pedidos: activados en este dispositivo</h3><p class="hint" style="margin-bottom:8px">Cuando entra un pedido te llega un aviso con el total y el cliente, aunque tengas el panel cerrado. Lo tocás y se abre ese pedido.</p>${otros(S.cuantos)}
       <div class="av-bts"><button class="btn btn-p btn-sm" data-act="av-probar">Mandar un aviso de prueba</button><button class="btn btn-s btn-sm" data-act="av-off">Desactivar en este dispositivo</button></div></div>`;
   if (enPed && (oculto() || e === 'no')) return '';
-  const cab = `<div class="cc av-card" id="av-card"><h3>🔔 Enterate al instante de cada pedido</h3><p class="hint" style="margin-bottom:8px">Te llega un aviso al celular, como un mensaje, con el total y el nombre del cliente. Aunque tengas el panel cerrado.</p>`;
+  const cab = `<div class="cc av-card" id="av-card"><h3>Enterate al instante de cada pedido</h3><p class="hint" style="margin-bottom:8px">Te llega un aviso al celular, como un mensaje, con el total y el nombre del cliente. Aunque tengas el panel cerrado.</p>`;
   const pie = enPed ? `<button class="av-x" data-act="av-ahora-no" aria-label="Ocultar por ahora">Ahora no</button>` : '';
-  if (e === 'off') return cab + `${otros(S.cuantos)}<div class="av-bts"><button class="btn btn-p btn-sm" data-act="av-on">🔔 Activar avisos en este dispositivo</button></div>${pie}</div>`;
-  if (e === 'bloq') return cab + `<p class="av-alerta">Los avisos están <b>bloqueados</b> en este navegador.</p><p class="hint"><b>Android (Chrome):</b> tocá el candado 🔒 al lado de la dirección → Permisos → Notificaciones → Permitir. Después recargá la página.<br><b>Compu:</b> clic en el candado 🔒 → Notificaciones → Permitir.</p>${pie}</div>`;
+  if (e === 'off') return cab + `${otros(S.cuantos)}<div class="av-bts"><button class="btn btn-p btn-sm" data-act="av-on">Activar avisos en este dispositivo</button></div>${pie}</div>`;
+  if (e === 'bloq') return cab + `<p class="av-alerta">Los avisos están <b>bloqueados</b> en este navegador.</p><p class="hint"><b>Android (Chrome):</b> tocá el candado al lado de la dirección → Permisos → Notificaciones → Permitir. Después recargá la página.<br><b>Compu:</b> clic en el candado → Notificaciones → Permitir.</p>${pie}</div>`;
   if (e === 'ios') return cab + `<p class="hint"><b>En iPhone o iPad</b> los avisos funcionan con el panel como app:<br>1. En Safari tocá <b>Compartir</b> (el cuadrado con la flecha) → <b>Agregar a inicio</b>.<br>2. Abrí el panel desde ese ícono nuevo.<br>3. Volvé a esta sección y tocá <b>Activar</b>.</p><p class="hint">Hace falta iOS 16.4 o más nuevo.</p>${pie}</div>`;
   return cab + `<p class="hint">Este navegador no permite avisos. Probá con Chrome en Android o en la compu, o con Safari en Mac.</p></div>`;
 }
@@ -93,7 +93,7 @@ on('av-on', async (d, b) => {
     const x = datosSub(sub);
     S.cuantos = await api.pushSuscribir(x.endpoint, x.p256dh, x.auth, dispositivo());
     S.estado = 'on'; store.set(AHORA_NO, '');
-    toast('🔔 ¡Listo! Te vamos a avisar de cada pedido nuevo');
+    toast('Listo: te vamos a avisar de cada pedido nuevo');
     try { await api.pushPrueba(); } catch (e) { }
   } catch (e) {
     toast(/function|schema cache|push_suscribir/i.test(e.message) ? 'Falta actualizar la base: corré la migración v2.23 en Supabase.' : e.message);
@@ -109,7 +109,7 @@ on('av-off', async (d, b) => {
 });
 on('av-probar', async (d, b) => {
   if (b) b.disabled = true;
-  try { const r = await api.pushPrueba(); toast(r.ok ? '📨 Aviso enviado: en unos segundos te llega' : 'No se pudo enviar el aviso de prueba.'); }
+  try { const r = await api.pushPrueba(); toast(r.ok ? 'Aviso enviado: en unos segundos te llega' : 'No se pudo enviar el aviso de prueba.'); }
   catch (e) { toast(e.message); } finally { if (b) b.disabled = false; }
 });
 on('av-ahora-no', () => { store.set(AHORA_NO, String(Date.now())); repintar(); });
