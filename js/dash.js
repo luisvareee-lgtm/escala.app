@@ -109,15 +109,16 @@ function statsProHtml(s, urlTienda) {
   const e = s.embudo || {}, base = Number(e.visitas) || 0, carr = Number(e.carrito) || 0, ped = Number(e.pedido) || 0;
   const conv = base > 0 ? Math.round(ped / base * 1000) / 10 : null;
   const aband = carr > 0 ? Math.max(0, Math.round((carr - ped) / carr * 100)) : null;
-  const emb = `<div class="hbar-list">${PASOS.map(([k, t], idx) => { const v = Number(e[k]) || 0, pct = base ? Math.round(v / base * 100) : 0;
-    const w = Math.max(2, pct);
-    return `<div class="hbar emb-paso" style="--i:${idx}" data-tip="${t} · ${nn(v)}${base ? ' · ' + pct + '% de las visitas' : ''}"><span class="n">${t}</span><span class="tr"><i style="--w:${w}%;width:${w}%"></i></span><span class="hbar-v"><b>${nn(v)}</b>${base && k !== 'visitas' ? `<small class="sub">${pct}%</small>` : ''}</span></div>`; }).join('')}</div>`;
+  const embCols = ['var(--viz-slate)', 'var(--viz-blue)', 'var(--viz-teal)', 'var(--viz-green)'];
+  const emb = `<div class="hbar-list viz-pending">${PASOS.map(([k, t], idx) => { const v = Number(e[k]) || 0, pct = base ? Math.round(v / base * 100) : 0;
+    const cero = !(v > 0), w = cero ? 0 : Math.max(3, pct);
+    return `<div class="hbar emb-paso${cero ? ' hbar-zero' : ''}" style="--i:${idx};--bar-c:${embCols[idx] || 'var(--viz-blue)'}" data-tip="${t} · ${nn(v)}${base ? ' · ' + pct + '% de las visitas' : ''}"><span class="n">${t}</span><span class="tr"><i style="--w:${w}%;width:${w}%"></i></span><span class="hbar-v"><b>${nn(v)}</b>${base && k !== 'visitas' ? `<small class="sub">${pct}%</small>` : ''}</span></div>`; }).join('')}</div>`;
   const org = (s.origen || []).map(o => ({ label: ORIGEN_NOMBRE[o.origen] || o.origen, v: Number(o.visitas) || 0, sub: o.pedidos ? `${nn(o.pedidos)} ped.` : '', tip: `${ORIGEN_NOMBRE[o.origen] || o.origen} · ${nn(o.visitas)} visitas · ${nn(o.pedidos)} ${plural(o.pedidos, 'pedido', 'pedidos')}` }));
   const con = (o, n) => `<button class="linkb" data-act="p-copiar" data-v="${esc(urlTienda + (urlTienda.includes('?') ? '&' : '?') + 'o=' + o)}">${n}</button>`;
   const pills = base ? `<div class="m-pills">${conv != null ? `<span class="m-pill">Conversión <b>${dec1(conv)}%</b></span>` : ''}${aband != null ? `<span class="m-pill${aband >= 70 ? ' warn' : ''}">Abandono carrito <b>${aband}%</b></span>` : ''}</div>` : '';
   return `<div class="grid2 est-pro an-in" style="--st:3"><div class="cc" id="est-origen"><h3>Origen de visitas (${s.dias} d)</h3>
       <p class="est-frase"><b>${nn(s.visitas)}</b> visitas · <b>${nn(s.vistas_producto)}</b> productos mirados</p>
-      ${org.length ? barras(org, nn) : '<p class="muted">Todavía no hay visitas en este período. Compartí tu enlace para empezar.</p>'}
+      ${org.length ? barras(org, nn, 'indigo') : '<p class="muted">Todavía no hay visitas en este período. Compartí tu enlace para empezar.</p>'}
       <p class="hint">Para saberlo exacto, copiá tu enlace para ${con('ig', 'Instagram')} · ${con('wa', 'WhatsApp')} · ${con('fb', 'Facebook')}. ${desdeTxt(s)}No cuentan tus propias visitas.</p></div>
     <div class="cc" id="est-embudo"><h3>Embudo de conversión</h3>${pills}${base ? emb : '<p class="muted">Cuando entren visitas vas a ver cuántas miran productos, cuántas llegan al carrito y cuántas te mandan el pedido.</p>'}
       ${(s.top || []).length ? `<h4 class="est-h4">Productos más vistos</h4><ol class="est-top">${s.top.map(x => `<li><span>${esc(x.nombre)}</span><b>${nn(x.vistas)}</b></li>`).join('')}</ol>` : ''}</div></div>`;
@@ -213,17 +214,17 @@ export function vistaResumen(urlTienda) {
     if (mp > 0) {
       const need = Number(t.gastos_fijos) / mp, pct = Math.min(100, Math.round(mesRitmo / need * 100));
       if (D.metrica === 'ventas') refDia = { v: need / 30, label: `Equilibrio/día · ${fmt(need / 30)}` };
-      eq = `<div class="cc an-in" style="--st:6"><h3>Punto de equilibrio</h3><p class="muted" style="font-size:.82rem">Con gastos fijos de ${fmt(t.gastos_fijos)}/mes y un margen de ${M.margenPct}%, necesitás vender <b>${fmt(need)}</b> por mes. Proyección a ritmo actual: <b>${fmt(mesRitmo)}</b>/mes.</p><div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div><div class="hint">${pct}% del equilibrio${mesRitmo >= need ? ' · cubierto' : ` · faltan ${fmt(need - mesRitmo)}/mes`}</div></div>`;
+      eq = `<div class="cc an-in" style="--st:6"><h3>Punto de equilibrio</h3><p class="muted" style="font-size:.82rem">Con gastos fijos de ${fmt(t.gastos_fijos)}/mes y un margen de ${M.margenPct}%, necesitás vender <b>${fmt(need)}</b> por mes. Proyección a ritmo actual: <b>${fmt(mesRitmo)}</b>/mes.</p><div class="bar eq-bar" style="margin-top:8px;--bar-c:${mesRitmo >= need ? 'var(--viz-green)' : 'var(--viz-blue)'}"><i style="width:${pct}%"></i></div><div class="hint">${pct}% del equilibrio${mesRitmo >= need ? ' · cubierto' : ` · faltan ${fmt(need - mesRitmo)}/mes`}</div></div>`;
     } else eq = `<div class="cc an-in" style="--st:6"><h3>Punto de equilibrio</h3><p class="muted">Todavía no hay ventas con costo cargado para calcularlo.</p></div>`;
   } else eq = `<div class="cc an-in" style="--st:6"><h3>Punto de equilibrio</h3><p class="muted" style="font-size:.82rem">Cargá tus gastos fijos mensuales en <b>Ajustes</b> y te mostramos cuánto necesitás vender y la línea objetivo en el gráfico.</p></div>`;
   const crit = P.prods.filter(p => p.activo && p.stock != null && p.stock <= 3).sort((a, b) => a.stock - b.stock).slice(0, 6);
   const cartV = P.carritos.reduce((s, c) => s + Number(c.total_ars), 0);
   const evSub = D.metrica === 'ventas' && M.ventas > 0 ? `<small class="muted">Ritmo proyectado: <b>${fmt(mesRitmo)}</b>/mes · Promedio diario: <b>${fmt(M.ventas / D.rango)}</b></small>` : '';
-  return enlace + ctl + kp + criolloHtml(true) + (st ? statsProHtml(st, urlTienda) : '') + `<div class="cc an-in" style="--st:4"><div class="cc-h"><h3>Evolución</h3>${evSub}</div>${sinDatos ? '<p class="muted">Todavía no hay pedidos en este período. Compartí tu enlace para empezar.</p>' : linea(pts, { fmt: f, label: 'Evolución de ' + D.metrica, ref: refDia })}</div>
-  <div class="grid2 an-in" style="--st:5"><div class="cc"><h3>Top productos${D.cat ? ' · ' + esc(D.cat) + ' <button class="tag" data-act="d-cat" data-c="">✕</button>' : ''}</h3>${barras(M.topP.map(x => ({ label: x.label, v: x.v, sub: `${x.u} u.`, tip: x.label + ' · ' + x.u + ' u. · ' + fmt(x.v) })), fmt)}</div>
+  return enlace + ctl + kp + criolloHtml(true) + (st ? statsProHtml(st, urlTienda) : '') + `<div class="cc an-in" style="--st:4"><div class="cc-h"><h3>Evolución</h3>${evSub}</div>${sinDatos ? '<p class="muted">Todavía no hay pedidos en este período. Compartí tu enlace para empezar.</p>' : linea(pts, { fmt: f, label: 'Evolución de ' + D.metrica, ref: refDia, color: D.metrica === 'pedidos' ? 'indigo' : D.metrica === 'unidades' ? 'teal' : 'blue' })}</div>
+  <div class="grid2 an-in" style="--st:5"><div class="cc"><h3>Top productos${D.cat ? ' · ' + esc(D.cat) + ' <button class="tag" data-act="d-cat" data-c="">✕</button>' : ''}</h3>${barras(M.topP.map(x => ({ label: x.label, v: x.v, sub: `${x.u} u.`, tip: x.label + ' · ' + x.u + ' u. · ' + fmt(x.v) })), fmt, 'blue')}</div>
   <div class="cc"><h3>Ventas por categoría</h3>${dona(M.cats, fmt, D.cat)}<p class="hint" style="margin-top:6px">Tocá una categoría para filtrar el ranking.</p></div>
   <div class="cc"><h3>Minorista vs. mayorista</h3>${dona(M.mod, fmt, null, false)}</div>
-  <div class="cc"><h3>Mejores clientes</h3>${barras(M.topC.map(c => ({ label: c.n, v: c.v, sub: `${c.p} ped.`, tip: c.n + ' · ' + c.p + ' pedidos · ' + fmt(c.v) })), fmt)}</div></div>
+  <div class="cc"><h3>Mejores clientes</h3>${barras(M.topC.map(c => ({ label: c.n, v: c.v, sub: `${c.p} ped.`, tip: c.n + ' · ' + c.p + ' pedidos · ' + fmt(c.v) })), fmt, 'indigo')}</div></div>
   ${saludComercialHtml(M)}
   ${eq}
   <div class="grid2 an-in" style="--st:7"><div class="cc"><h3>Stock crítico</h3>${crit.length ? crit.map(p => `<div class="srow"><span>${esc(p.nombre)}</span><span class="v">${p.stock}</span></div>`).join('') : '<p class="muted">Sin alertas (o sin control de stock activado).</p>'}</div>
