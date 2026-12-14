@@ -52,7 +52,25 @@ const semHtml = o => { const u = urgencia(o); return u ? `<span class="sem sem-$
 const esperando = () => P.pedidos.filter(o => o.estado !== 'cancelado' && ['nuevo', 'confirmado', 'en_espera'].includes(etapaDe(o)) && (etapaDe(o) === 'en_espera' || o.comprado_at));
 function tablero(L) {
   const cols = ['nuevo', 'confirmado', 'en_espera', 'listo', 'despachado'].filter(k => k !== 'en_espera' || L.some(o => etapaDe(o) === k) || (P.t.modo_stock || 'stock') !== 'stock');
-  return `<div class="kb" role="list">${cols.map(k => { const os = L.filter(o => etapaDe(o) === k); return `<section class="kb-col" role="listitem" aria-label="${ETAPA[k][1]}"><h4>${ETAPA[k][1]} <b>${os.length}</b></h4>${os.slice(0, 40).map(o => `<button class="kb-card" data-act="p-pedido" data-id="${o.id}"><span class="kb-n">#${o.numero} · ${esc(o.cliente_nombre)}</span><span class="kb-m">${totalTxt(o)} ${badgeCobro(o)}</span>${semHtml(o)}</button>`).join('') || '<p class="muted">—</p>'}${os.length > 40 ? `<p class="muted">y ${os.length - 40} más (usá la lista)</p>` : ''}</section>`; }).join('')}</div>`;
+  const uPor = new Map();
+  (P.items || []).forEach(i => uPor.set(i.order_id, (uPor.get(i.order_id) || 0) + (Number(i.cantidad) || 0)));
+  return `<div class="kb an-in" style="--st:1" role="list">${cols.map(k => {
+    const os = L.filter(o => etapaDe(o) === k);
+    const sum = os.reduce((s, o) => s + (Number(o.total_ars) || 0), 0);
+    const cards = os.slice(0, 40).map((o, idx) => {
+      const u = urgencia(o), un = uPor.get(o.id) || 0, sr = sinResponder(o);
+      const meta = [un ? `${un} u.` : '', o.envio_nombre || (o.modalidad_precio === 'mayorista' ? 'Mayorista' : 'Minorista')].filter(Boolean).join(' · ');
+      return `<button type="button" class="kb-card" data-act="p-pedido" data-id="${o.id}" data-urg="${u ? u.n : ''}" style="--i:${idx}">
+        <span class="kb-top"><span class="kb-num">#${o.numero}</span><span class="kb-n">${esc(o.cliente_nombre)}</span>${semHtml(o)}</span>
+        <span class="kb-mid"><strong class="kb-tot">${totalTxt(o)}</strong>${badgeCobro(o)}</span>
+        <span class="kb-foot"><span class="kb-meta">${esc(meta)}${sr ? ' · <em class="kb-sr">Sin responder</em>' : ''}${o.proxima_tanda && ABIERTAS.includes(k) ? ' · <em class="kb-sr">Próx. tanda</em>' : ''}</span><span class="kb-go" aria-hidden="true">→</span></span>
+      </button>`;
+    }).join('');
+    return `<section class="kb-col" data-etapa="${k}" role="listitem" aria-label="${ETAPA[k][1]}">
+      <header class="kb-hd"><div class="kb-ht"><span class="kb-dot" aria-hidden="true"></span><h4>${ETAPA[k][1]}</h4><b class="kb-cnt">${os.length}</b></div>${sum > 0 ? `<div class="kb-sum">${fmt(sum)}</div>` : ''}</header>
+      <div class="kb-body">${cards || '<div class="kb-empty">Sin pedidos</div>'}${os.length > 40 ? `<p class="muted" style="margin-top:4px">y ${os.length - 40} más (usá la lista)</p>` : ''}</div>
+    </section>`;
+  }).join('')}</div>`;
 }
 on('pd-vista', d => { F.vista = d.v === 'tablero' ? 'tablero' : 'lista'; store.set('ped:vista', F.vista); P.repintar(); });
 
@@ -67,7 +85,7 @@ export function vistaPedidos() {
   if (tab) return cab + `<input class="fi" id="oq" placeholder="Buscar por cliente, N° de pedido o seguimiento…" data-input="pd-q" value="${esc(F.q)}" aria-label="Buscar pedido" style="margin-bottom:10px">` + tablero(P.pedidos.filter(o => pasa(o, 'todos') && (!q || o.cliente_nombre.toLowerCase().includes(q) || String(o.numero) === q.replace('#', ''))));
   return cab + `<div class="ped-filtros" role="tablist" aria-label="Filtrar pedidos">${FILTROS.map(([k, t]) => { const c = n(k); return (k === 'todos' || c) ? `<button class="chipf ${F.filtro === k ? 'on' : ''}" data-act="pd-filtro" data-k="${k}">${t}${k !== 'todos' ? ` <b>${c}</b>` : ''}</button>` : ''; }).join('')}</div>
   <input class="fi" id="oq" placeholder="Buscar por cliente, N° de pedido o seguimiento…" data-input="pd-q" value="${esc(F.q)}" aria-label="Buscar pedido" style="margin-bottom:10px">
-  <div class="card">${L.slice(0, F.lim).map(o => `<div class="srow" style="cursor:pointer" data-act="p-pedido" data-id="${o.id}" role="button" tabindex="0"><span>#${o.numero} · ${esc(o.cliente_nombre)}${o.sub_revendedor_id ? ` <span class="tag">${esc(rv.get(o.sub_revendedor_id) || 'revendedor')}</span>` : ''}<br><span class="ped-tags">${badgeEtapa(o)} ${badgeCobro(o)}${sinResponder(o) ? ' <span class="tag warn">Sin responder</span>' : ''}${o.proxima_tanda && ABIERTAS.includes(etapaDe(o)) ? ' <span class="tag warn">Próxima tanda</span>' : ''} ${semHtml(o)}${o.envio_nombre ? ` <small class="muted">· ${esc(o.envio_nombre)}</small>` : ''}</span><small class="muted"> · ${fecha(o.created_at)}${o.nota ? ' · con nota' : ''}</small></span><span class="v">${totalTxt(o)}${waMini(o)}</span></div>`).join('') || '<p class="muted">Sin pedidos para mostrar.</p>'}${L.length > F.lim ? `<button class="btn btn-s btn-sm" data-act="pd-mas">Ver más (${L.length - F.lim})</button>` : ''}</div>`;
+  <div class="card ped-list an-in" style="--st:1">${L.slice(0, F.lim).map(o => `<div class="srow ped-row" data-etapa="${etapaDe(o)}" style="cursor:pointer" data-act="p-pedido" data-id="${o.id}" role="button" tabindex="0"><span>#${o.numero} · ${esc(o.cliente_nombre)}${o.sub_revendedor_id ? ` <span class="tag">${esc(rv.get(o.sub_revendedor_id) || 'revendedor')}</span>` : ''}<br><span class="ped-tags">${badgeEtapa(o)} ${badgeCobro(o)}${sinResponder(o) ? ' <span class="tag warn">Sin responder</span>' : ''}${o.proxima_tanda && ABIERTAS.includes(etapaDe(o)) ? ' <span class="tag warn">Próxima tanda</span>' : ''} ${semHtml(o)}${o.envio_nombre ? ` <small class="muted">· ${esc(o.envio_nombre)}</small>` : ''}</span><small class="muted"> · ${fecha(o.created_at)}${o.nota ? ' · con nota' : ''}</small></span><span class="v">${totalTxt(o)}${waMini(o)}</span></div>`).join('') || '<p class="muted">Sin pedidos para mostrar.</p>'}${L.length > F.lim ? `<button class="btn btn-s btn-sm" data-act="pd-mas">Ver más (${L.length - F.lim})</button>` : ''}</div>`;
 }
 
 // ---- mensajes de WhatsApp por etapa (v2.47: los textos viven en mensajes.js y el comercio los puede cambiar) ----
@@ -197,3 +215,4 @@ on('pd-sena-x', async (d, b) => {
   try { await api.actualizarPedido(d.id, { sena_ars: 0, sena_medio: null }); await refrescar(d.id); toast('Seña quitada'); } catch (e) { mm(e.message); }
 });
 on('pd-remito', () => { const m = P.modal; if (m && m.tipo === 'ped') imprimir(remito(m.o, m.items || [])); });
+Optimizing catalogue metrics and quote conversion layouts
