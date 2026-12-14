@@ -3561,3 +3561,188 @@ body:has(#app.panel-shell) .menu-list button.on{border-color:var(--ac);backgroun
   body:has(#app.panel-shell) .modal{animation:none!important;transition:none!important;transform:none!important}
   #app.panel-shell .ps-drop.open .ps-it-sub{opacity:1!important}
 }
+/* ===================== v2.60 · paleta semántica de datos (claro/oscuro) y transiciones táctiles en barras y gráficos ===================== */
+/* Principio editorial (Stripe / Mercury / Linear): cromo neutro (tinta/papel) + color calibrado exclusivamente en datos y estados. */
+
+#app.panel-shell,
+body:has(#app.panel-shell[data-panel-theme="dark"]){
+  --viz-blue:#5B9BFF;
+  --viz-indigo:#8B90FF;
+  --viz-teal:#2DD4BF;
+  --viz-green:#34D399;
+  --viz-rose:#FB7185;
+  --viz-amber:#FBBF24;
+  --viz-slate:#94A3B8;
+  --c1:#5B9BFF;--c2:#2DD4BF;--c3:#FBBF24;--c4:#FB7185;--c5:#8B90FF;--c6:#94A3B8;
+}
+#app.panel-shell[data-panel-theme="light"],
+body:has(#app.panel-shell[data-panel-theme="light"]){
+  --viz-blue:#2563EB;
+  --viz-indigo:#4F46E5;
+  --viz-teal:#0D9488;
+  --viz-green:#059669;
+  --viz-rose:#E11D48;
+  --viz-amber:#D97706;
+  --viz-slate:#64748B;
+  --c1:#2563EB;--c2:#0D9488;--c3:#D97706;--c4:#E11D48;--c5:#4F46E5;--c6:#64748B;
+}
+
+/* 1. Barras horizontales: tonalidad semántica, pista ligera 8px, crecimiento en viewport y respuesta táctil al hover */
+#app.panel-shell .hbar-list{display:flex;flex-direction:column;gap:3px}
+#app.panel-shell .hbar{
+  --bar-c:var(--viz-blue);
+  margin:0 -8px;
+  padding:5px 8px;
+  border-radius:7px;
+  grid-template-columns:minmax(96px,36%) 1fr auto;
+  gap:10px;
+  transition:background-color .16s ease,opacity .16s ease;
+}
+#app.panel-shell .hbar .n{
+  color:var(--t2);
+  font-weight:400;
+  transition:color .16s ease,transform .18s cubic-bezier(.22,1,.36,1);
+}
+#app.panel-shell .hbar .tr{
+  height:8px;
+  border-radius:99px;
+  background:color-mix(in srgb,var(--bar-c) 11%,var(--bg3));
+  overflow:hidden;
+  position:relative;
+  transition:background-color .18s ease;
+}
+#app.panel-shell .hbar .tr i{
+  position:relative;
+  display:block;
+  height:100%;
+  border-radius:99px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--bar-c) 72%,var(--bg2)) 0%,var(--bar-c) 100%);
+  transform-origin:left center;
+  animation:none;
+  transition:filter .18s ease,box-shadow .18s ease;
+  overflow:hidden;
+}
+#app.panel-shell .hbar .tr i::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(105deg,transparent 20%,rgba(255,255,255,.42) 50%,transparent 80%);
+  transform:translateX(-140%);opacity:0;
+}
+#app.panel-shell .hbar.hbar-zero .tr i{opacity:0}
+#app.panel-shell .hbar .hbar-v b{transition:color .16s ease}
+
+/* Animación controlada por viewport (viz-pending → viz-go): solo corre cuando entra en pantalla */
+#app.panel-shell .hbar-list.viz-pending .hbar .tr i{
+  transform:scaleX(0);
+  opacity:.35;
+}
+#app.panel-shell .hbar-list.viz-go .hbar .tr i{
+  animation:viz-bar-in .64s cubic-bezier(.16,1,.3,1) both;
+  animation-delay:calc(var(--i,0) * 52ms);
+}
+@keyframes viz-bar-in{
+  from{transform:scaleX(0);opacity:.35}
+  to{transform:scaleX(1);opacity:1}
+}
+
+/* Interacción táctil en hover (funciona tanto con muchas barras como con una sola) */
+#app.panel-shell .hbar:hover{
+  background:color-mix(in srgb,var(--bar-c) 7%,transparent);
+}
+#app.panel-shell .hbar:hover .n{color:var(--t1);transform:translateX(2px)}
+#app.panel-shell .hbar:hover .tr{background:color-mix(in srgb,var(--bar-c) 18%,var(--bg3))}
+#app.panel-shell .hbar:hover .tr i{
+  filter:brightness(1.06);
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--bar-c) 24%,transparent);
+}
+#app.panel-shell .hbar:hover .tr i::after{
+  animation:viz-sheen .62s cubic-bezier(.22,1,.36,1) forwards;
+}
+#app.panel-shell .hbar:hover .hbar-v b{color:var(--bar-c)}
+#app.panel-shell .hbar-list:hover .hbar:not(:hover){opacity:.58}
+@keyframes viz-sheen{
+  0%{transform:translateX(-140%);opacity:0}
+  25%{opacity:1}
+  100%{transform:translateX(140%);opacity:0}
+}
+
+/* 2. Gráfico de línea SVG: color semántico, draw-on al entrar en pantalla y punto con halo */
+#app.panel-shell .chart.ln{--ln-c:var(--viz-blue)}
+#app.panel-shell .chart.ln .ln-line{animation:none}
+#app.panel-shell .chart.ln .ln-area{animation:none}
+#app.panel-shell .chart.ln.viz-pending .ln-line{stroke-dashoffset:1}
+#app.panel-shell .chart.ln.viz-pending .ln-area{opacity:0}
+#app.panel-shell .chart.ln.viz-go .ln-line{
+  stroke-dasharray:1;
+  stroke-dashoffset:1;
+  animation:ch-draw .86s cubic-bezier(.22,1,.36,1) forwards;
+}
+#app.panel-shell .chart.ln.viz-go .ln-area{
+  opacity:0;
+  animation:ch-fade .55s .24s ease forwards;
+}
+#app.panel-shell .chart.ln .pt-halo{
+  opacity:0;
+  transform-box:fill-box;
+  transform-origin:center;
+  transform:scale(.5);
+  transition:opacity .16s ease,transform .22s cubic-bezier(.22,1.2,.36,1);
+  pointer-events:none;
+}
+#app.panel-shell .chart.ln .pt-g:hover .pt-halo,
+#app.panel-shell .chart.ln .pt-g:focus-within .pt-halo{
+  opacity:.18;
+  transform:scale(1);
+}
+#app.panel-shell .chart.ln .pt-g:hover .pt,
+#app.panel-shell .chart.ln .pt-g:focus-within .pt{
+  r:5;
+  fill:var(--ln-c);
+  stroke:var(--bg2);
+  stroke-width:2;
+}
+#app.panel-shell .chart.ln .ln-ref-t{fill:var(--viz-amber)}
+
+/* 3. Cascada visual (Waterfall) y barra de Punto de equilibrio armonizadas */
+#app.panel-shell .wf-row{
+  margin:0 -8px;padding:4px 8px;border-radius:7px;
+  transition:background-color .16s ease,opacity .16s ease;
+}
+#app.panel-shell .wf-row:hover{background:var(--acs)}
+#app.panel-shell .wf-tr{height:10px;border-radius:99px}
+#app.panel-shell .wf-tr i{border-radius:99px;animation:none}
+#app.panel-shell .wf-base .wf-tr i{background:linear-gradient(90deg,color-mix(in srgb,var(--viz-blue) 74%,var(--bg2)),var(--viz-blue))}
+#app.panel-shell .wf-menos .wf-tr i{background:linear-gradient(90deg,color-mix(in srgb,var(--viz-rose) 74%,var(--bg2)),var(--viz-rose))}
+#app.panel-shell .wf-sub .wf-tr i{background:var(--viz-slate)}
+#app.panel-shell .wf-tot .wf-tr i{background:linear-gradient(90deg,color-mix(in srgb,var(--viz-green) 74%,var(--bg2)),var(--viz-green))}
+#app.panel-shell .wf-tot.wf-neg .wf-tr i{background:linear-gradient(90deg,color-mix(in srgb,var(--viz-rose) 74%,var(--bg2)),var(--viz-rose))}
+#app.panel-shell .wf.viz-pending .wf-tr i{transform:scaleX(0);opacity:.35}
+#app.panel-shell .wf.viz-go .wf-tr i{
+  animation:viz-bar-in .64s cubic-bezier(.16,1,.3,1) both;
+  animation-delay:calc(var(--i,0) * 65ms);
+}
+
+#app.panel-shell .bar.eq-bar{height:8px;border-radius:99px;background:color-mix(in srgb,var(--bar-c,var(--viz-blue)) 12%,var(--bg3))}
+#app.panel-shell .bar.eq-bar i{
+  border-radius:99px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--bar-c,var(--viz-blue)) 74%,var(--bg2)),var(--bar-c,var(--viz-blue)));
+}
+#app.panel-shell .est-top li::before{
+  background:color-mix(in srgb,var(--viz-indigo) 12%,var(--bg3));
+  color:var(--viz-indigo);
+}
+
+/* 4. Tooltip flotante pulido (sin aspecto genérico) */
+#tip{
+  background:var(--t1);color:var(--bg);
+  border-radius:7px;padding:6px 10px;
+  font-size:12px;font-weight:500;line-height:1.35;
+  box-shadow:0 8px 24px rgba(0,0,0,.22);
+}
+
+@media (prefers-reduced-motion:reduce){
+  #app.panel-shell .hbar-list.viz-pending .hbar .tr i,
+  #app.panel-shell .wf.viz-pending .wf-tr i{transform:none!important;opacity:1!important}
+  #app.panel-shell .chart.ln.viz-pending .ln-line{stroke-dashoffset:0!important}
+  #app.panel-shell .chart.ln.viz-pending .ln-area{opacity:1!important}
+  #app.panel-shell .hbar .tr i::after{display:none!important}
+}
