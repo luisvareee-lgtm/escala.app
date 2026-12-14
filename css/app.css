@@ -3398,3 +3398,166 @@ body:has(#app.panel-shell) .vp-nav button{border-radius:var(--rs);font-size:12px
   #app[data-m] #cartbar.gami .gb-msg{font-size:.76rem;line-height:1.32}
   #app[data-m] #cartbar.gami .gb-tg{padding:3px 7px;font-size:.67rem}
 }
+/* ===================== v2.59 · sidebar jerárquico (Espacio de trabajo desplegable + Sistema al pie) y micro-efectos tendencia ===================== */
+/* Alcance estricto: #app.panel-shell y modales del panel. Cero impacto en la tienda pública ni en la portada comercial. */
+
+/* 1. Desplegable discreto de "Espacio de trabajo" con acordeón fluido (grid-template-rows 0fr → 1fr) y guía vertical */
+#app.panel-shell .ps-drop{gap:0}
+#app.panel-shell .ps-drop-hd{
+  width:100%;height:32px;padding:0 9px;
+  border:0;border-radius:6px;background:transparent;
+  color:var(--t3);font-family:inherit;font-size:12px;font-weight:500;
+  display:flex;align-items:center;gap:7px;cursor:pointer;text-align:left;
+  transition:background-color .15s ease,color .15s ease;
+}
+#app.panel-shell .ps-drop-hd:hover{background:var(--acs);color:var(--t1)}
+#app.panel-shell .ps-drop.open .ps-drop-hd{color:var(--t2)}
+#app.panel-shell .ps-drop-hd.on{background:var(--acs);color:var(--t1)}
+#app.panel-shell .ps-drop-ico{display:none;align-items:center;justify-content:center;flex:none}
+#app.panel-shell .ps-drop-tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.01em}
+#app.panel-shell .ps-drop-n{
+  font-size:10.5px;font-weight:500;font-variant-numeric:tabular-nums;
+  padding:1px 6px;border-radius:99px;background:var(--bg3);color:var(--t3);
+  transition:background-color .15s ease,color .15s ease;
+}
+#app.panel-shell .ps-drop.open .ps-drop-n{background:var(--acs);color:var(--t2)}
+#app.panel-shell .ps-drop-ch{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  color:var(--t3);transition:transform .26s cubic-bezier(.22,1,.36,1),color .15s ease;
+}
+#app.panel-shell .ps-drop.open .ps-drop-ch{transform:rotate(180deg);color:var(--t1)}
+
+#app.panel-shell .ps-drop-body{
+  display:grid;
+  grid-template-rows:0fr;
+  opacity:0;
+  transition:grid-template-rows .26s cubic-bezier(.22,1,.36,1),opacity .2s ease;
+}
+#app.panel-shell .ps-drop.open .ps-drop-body{
+  grid-template-rows:1fr;
+  opacity:1;
+}
+#app.panel-shell .ps-drop-in{
+  overflow:hidden;
+  display:flex;flex-direction:column;gap:2px;
+  padding:4px 0 2px 10px;
+  margin-left:9px;
+  border-left:1px solid var(--bd);
+}
+
+/* Revelación escalonada de ítems dentro del desplegable */
+#app.panel-shell .ps-it-sub{
+  height:31px;font-size:12.5px;
+  transform:translateY(-4px);opacity:0;
+  transition:transform .22s cubic-bezier(.22,1,.36,1),opacity .18s ease,background-color .14s ease,color .14s ease;
+  transition-delay:0ms;
+}
+#app.panel-shell .ps-drop.open .ps-it-sub{
+  transform:none;opacity:1;
+  transition-delay:calc(var(--i,0) * 22ms);
+}
+#app.panel-shell .ps-it-pin{
+  margin-top:4px;padding-top:4px;
+  border-top:1px dashed var(--bd);border-radius:0 0 6px 6px;
+  color:var(--t3);font-size:12px;
+}
+#app.panel-shell .ps-it-pin:hover{color:var(--t1)}
+
+/* 2. Bloque inferior de baja prioridad: Sistema (Ajustes y Admin) anclado arriba del pie */
+#app.panel-shell .ps-sys{
+  flex:none;
+  padding:8px 8px 6px;
+  border-top:1px solid var(--bd);
+  display:flex;flex-direction:column;gap:2px;
+}
+#app.panel-shell .ps-glbl-sys{padding:0 9px 3px;font-size:11px;color:var(--t3);opacity:.85}
+#app.panel-shell .ps-it-sys{height:31px;font-size:12.5px;color:var(--t3)}
+#app.panel-shell .ps-it-sys:hover{color:var(--t1)}
+#app.panel-shell .ps-it-sys.on{color:var(--on-ac)}
+
+/* Modo colapsado (desktop): Espacio de trabajo muestra su ícono limpio y Sistema queda compacto */
+@media (min-width:760px){
+  #app.panel-shell.sb-col .ps-drop-hd,
+  body.vp-dock #app.panel-shell .ps-drop-hd{
+    justify-content:center;padding:0;width:40px;height:34px;margin:0 auto;color:var(--t2);
+  }
+  #app.panel-shell.sb-col .ps-drop-ico,
+  body.vp-dock #app.panel-shell .ps-drop-ico{display:inline-flex}
+  #app.panel-shell.sb-col .ps-drop-tx,
+  body.vp-dock #app.panel-shell .ps-drop-tx,
+  #app.panel-shell.sb-col .ps-drop-n,
+  body.vp-dock #app.panel-shell .ps-drop-n,
+  #app.panel-shell.sb-col .ps-drop-ch,
+  body.vp-dock #app.panel-shell .ps-drop-ch,
+  #app.panel-shell.sb-col .ps-drop-body,
+  body.vp-dock #app.panel-shell .ps-drop-body{display:none}
+  #app.panel-shell.sb-col .ps-sys,
+  body.vp-dock #app.panel-shell .ps-sys{padding:6px 8px}
+}
+
+/* 3. Micro-interacciones tendencia en ítems del sidebar y pulso en pedidos nuevos */
+#app.panel-shell .ps-it{transition:background-color .14s ease,color .14s ease,transform .12s ease}
+#app.panel-shell .ps-it .ps-ico{transition:transform .16s cubic-bezier(.22,1,.36,1)}
+#app.panel-shell .ps-it:hover .ps-ico{transform:translateX(1.5px)}
+#app.panel-shell .ps-it:active,
+#app.panel-shell .btn:active{transform:scale(.985)}
+#app.panel-shell .ps-cnt-live{
+  position:relative;
+  background:color-mix(in srgb,var(--amber) 18%,var(--bg3));
+  color:var(--amber);
+}
+#app.panel-shell .ps-it.on .ps-cnt-live{background:rgba(0,0,0,.18);color:var(--on-ac)}
+
+/* 4. Transición suave de vista al cambiar de sección + entrada moderna de modales */
+#app.panel-shell .ps-page.ps-view-in{
+  animation:ps-view-enter .24s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes ps-view-enter{
+  from{opacity:0;transform:translateY(6px)}
+  to{opacity:1;transform:none}
+}
+body:has(#app.panel-shell) .modal-bg{animation:ps-bg-in .18s ease-out both}
+body:has(#app.panel-shell) .modal{animation:ps-mod-in .22s cubic-bezier(.22,1,.36,1) both}
+@keyframes ps-bg-in{from{opacity:0}to{opacity:1}}
+@keyframes ps-mod-in{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+
+/* 5. Efecto Spotlight sutil (estilo Linear / Raycast) en tarjetas, KPIs y avisos del panel */
+@media (hover:hover) and (pointer:fine){
+  #app.panel-shell :is(.cc,.kpi,.ia-aviso,.plan-aviso,.m-stat){
+    position:relative;
+    transition:border-color .18s ease,background-color .18s ease;
+  }
+  #app.panel-shell :is(.cc,.kpi,.ia-aviso,.plan-aviso,.m-stat)::before{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    opacity:0;transition:opacity .24s ease;
+    background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.045),transparent 72%);
+  }
+  #app.panel-shell[data-panel-theme="light"] :is(.cc,.kpi,.ia-aviso,.plan-aviso,.m-stat)::before{
+    background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),rgba(16,23,42,.03),transparent 72%);
+  }
+  #app.panel-shell :is(.cc,.kpi,.ia-aviso,.plan-aviso,.m-stat):hover::before{opacity:1}
+  #app.panel-shell :is(.cc,.ia-aviso,.plan-aviso,.m-stat):hover{border-color:var(--bd2)}
+}
+
+/* Destaque en modal Espacio de trabajo */
+body:has(#app.panel-shell) .menu-list button.on{border-color:var(--ac);background:var(--acs)}
+
+/* Drawer móvil: restaurar visibilidad completa del desplegable aunque desktop estuviera colapsado */
+@media (max-width:759px){
+  #app.panel-shell.sb-col .ps-drop-hd{justify-content:flex-start;padding:0 9px;width:100%;margin:0}
+  #app.panel-shell.sb-col .ps-drop-ico{display:none}
+  #app.panel-shell.sb-col .ps-drop-tx,
+  #app.panel-shell.sb-col .ps-drop-n,
+  #app.panel-shell.sb-col .ps-drop-ch{display:inline-flex}
+  #app.panel-shell.sb-col .ps-drop-body{display:grid}
+}
+
+@media (prefers-reduced-motion:reduce){
+  #app.panel-shell .ps-drop-body,
+  #app.panel-shell .ps-drop-ch,
+  #app.panel-shell .ps-it-sub,
+  #app.panel-shell .ps-page.ps-view-in,
+  body:has(#app.panel-shell) .modal-bg,
+  body:has(#app.panel-shell) .modal{animation:none!important;transition:none!important;transform:none!important}
+  #app.panel-shell .ps-drop.open .ps-it-sub{opacity:1!important}
+}
