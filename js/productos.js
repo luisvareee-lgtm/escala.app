@@ -10,6 +10,7 @@ import { $, esc, fmt, on, toast } from './util.js';
 import { P } from './state.js';
 import { hayPromo, camposPromo, promoDe, promoChip } from './promo_ui.js';
 import { campoVar, palTienda, sumanTxt } from './talles.js';
+import { animarCifras } from './charts.js';
 
 const PQ = { q: '', cat: '', ver: 'todos', orden: 'nuevos', dias: 30, pag: 0, por: 50, sel: new Set(), vistas: null, vistasDias: null, cargando: false, sinVistas: false, desde: null };
 let H = { precioDe: () => 0, flyerDe: () => { }, fila: () => '', abrirCombo: () => { } };
@@ -73,14 +74,30 @@ function filtrados() {
 /* ---------- vista ---------- */
 const opt = (L, v) => L.map(([k, n]) => `<option value="${esc(String(k))}" ${String(k) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const usaNumeros = () => ['vendidos', 'populares', 'visitas'].includes(PQ.orden) || ['sin_ventas', 'sin_visitas'].includes(PQ.ver);
+const enOferta = p => Number(p.oferta_pct) > 0 && (!p.oferta_hasta || new Date(p.oferta_hasta) > new Date());
+const estadoFila = p => !p.activo ? 'off' : sinStock(p) ? 'out' : enOferta(p) ? 'of' : 'ok';
 export function vistaProductos(fly) {
   cargarVistas();
-  const L = filtrados(), paginas = Math.max(1, Math.ceil(L.length / PQ.por)); if (PQ.pag >= paginas) PQ.pag = paginas - 1;
-  const pag = L.slice(PQ.pag * PQ.por, PQ.pag * PQ.por + PQ.por), cats = [...new Set((P.prods || []).map(p => p.categoria))].sort((a, b) => a.localeCompare(b, 'es'));
+  const todos = P.prods || [], L = filtrados(), paginas = Math.max(1, Math.ceil(L.length / PQ.por)); if (PQ.pag >= paginas) PQ.pag = paginas - 1;
+  const pag = L.slice(PQ.pag * PQ.por, PQ.pag * PQ.por + PQ.por), cats = [...new Set(todos.map(p => p.categoria))].sort((a, b) => a.localeCompare(b, 'es'));
   const enPag = pag.length && pag.every(p => PQ.sel.has(p.id)), algunoPag = pag.some(p => PQ.sel.has(p.id));
   const filtrando = PQ.q || PQ.cat || PQ.ver !== 'todos';
   const medido = PQ.sinVistas ? ' · las visitas se empiezan a medir cuando actualizás la base (v2.16)' : PQ.desde ? ` · visitas medidas desde el ${new Date(PQ.desde + 'T12:00:00').toLocaleDateString('es-AR')}` : '';
-  const head = `<div class="pq-bar">
+  let kpis = '';
+  if (!fly && todos.length) {
+    const pub = todos.filter(p => p.activo).length, oc = todos.length - pub;
+    const agot = todos.filter(sinStock).length, sinFoto = todos.filter(p => !p.imagen_url).length;
+    const prom = todos.filter(p => enOferta(p) || !!promoChip(p)).length;
+    animarCifras(`prod:${P.t.id}:${todos.length}:${pub}:${agot}:${prom}:${sinFoto}`, '.ps-page');
+    const kpBtn = (ver, tone, tit, num, sub, valCls = '') => `<button type="button" class="kpi kpi-btn${PQ.ver === ver ? ' on' : ''}" data-tone="${tone}" data-act="pq-quick" data-v="${ver}" aria-pressed="${PQ.ver === ver}"><small>${tit}</small><b class="${valCls}" data-num="${num}" data-fmt="int">${num}</b><i>${sub}</i></button>`;
+    kpis = `<div class="kpis pq-kpis an-in" style="--st:0">
+      ${kpBtn('visibles', 'blue', 'Publicados', pub, oc ? `${oc} ${oc === 1 ? 'oculto' : 'ocultos'}` : `de ${todos.length} en catálogo`)}
+      ${kpBtn('sin_stock', agot ? 'rose' : 'green', 'Sin stock', agot, agot ? 'tocá para ver y reponer' : 'todo con disponibilidad', agot ? 'val-neg' : 'val-pos')}
+      ${kpBtn('ofertas', prom ? 'indigo' : 'slate', 'Ofertas y promos', prom, prom ? 'activas en la tienda' : 'sin ofertas vigentes', prom ? 'val-indigo' : '')}
+      ${kpBtn('sin_foto', sinFoto ? 'amber' : 'green', 'Sin foto', sinFoto, sinFoto ? 'pendientes de imagen' : 'catálogo completo con fotos', sinFoto ? 'val-warn' : 'val-pos')}
+    </div>`;
+  }
+  const head = `${kpis}<div class="pq-bar an-in" style="--st:1">
     <input class="fi" id="pq" placeholder="Buscar por nombre, categoría, marca o código…" data-input="p-q" value="${esc(PQ.q)}" aria-label="Buscar producto">
     <div class="pq-fil">
       <label><span>Categoría</span><select class="fi" data-change="pq-f" data-k="cat" aria-label="Filtrar por categoría"><option value="">Todas</option>${opt(cats.map(c => [c, c]), PQ.cat)}</select></label>
@@ -88,17 +105,17 @@ export function vistaProductos(fly) {
       <label><span>Ordenar</span><select class="fi" data-change="pq-f" data-k="orden" aria-label="Ordenar">${opt(ORDEN, PQ.orden)}</select></label>
       <label><span>Período</span><select class="fi" data-change="pq-f" data-k="dias" aria-label="Período de ventas y visitas">${opt(DIAS, PQ.dias)}</select></label>
     </div></div>
-    <div class="muted pq-cuenta">${P.prods.length} productos${filtrando ? ` · <b>${L.length}</b> con este filtro <button class="lnk" data-act="pq-limpiar">Quitar filtros</button>` : ''}<br><small>Ventas${PQ.vistas ? ', visitas y al carrito' : ''}: ${esc(DIAS.find(d => d[0] === PQ.dias)[1].toLowerCase())}${medido}${usaNumeros() && PQ.cargando ? ' · <span class="spin"></span>' : ''}</small></div>`;
+    <div class="muted pq-cuenta">${todos.length} productos${filtrando ? ` · <b>${L.length}</b> con este filtro <button class="lnk" data-act="pq-limpiar">Quitar filtros</button>` : ''}<br><small>Ventas${PQ.vistas ? ', visitas y al carrito' : ''}: ${esc(DIAS.find(d => d[0] === PQ.dias)[1].toLowerCase())}${medido}${usaNumeros() && PQ.cargando ? ' · <span class="spin"></span>' : ''}</small></div>`;
   const selBar = fly ? '' : `<div class="pq-selh"><label class="pq-chk"><input type="checkbox" data-change="pq-pag" ${enPag ? 'checked' : ''} ${pag.length ? '' : 'disabled'} aria-label="Seleccionar esta página">${algunoPag && !enPag ? '<i class="pq-mix" aria-hidden="true"></i>' : ''}</label><span>Seleccionar esta página (${pag.length})</span>
     ${enPag && L.length > pag.length && PQ.sel.size < L.length ? `<button class="lnk" data-act="pq-todos">Seleccionar los ${L.length}${filtrando ? ' que coinciden' : ''}</button>` : ''}${PQ.sel.size ? `<button class="lnk" data-act="pq-ninguno">Quitar selección</button>` : ''}</div>`;
-  const filas = pag.map(p => fly ? H.fila(p) : `<div class="pq-row${PQ.sel.has(p.id) ? ' sel' : ''}"><label class="pq-chk"><input type="checkbox" data-change="pq-sel" data-id="${p.id}" ${PQ.sel.has(p.id) ? 'checked' : ''} aria-label="Seleccionar ${esc(p.nombre)}"></label>${H.fila(p, numerosHtml(p))}</div>`).join('');
+  const filas = pag.map(p => fly ? H.fila(p) : `<div class="pq-row${PQ.sel.has(p.id) ? ' sel' : ''}" data-st="${estadoFila(p)}"><label class="pq-chk"><input type="checkbox" data-change="pq-sel" data-id="${p.id}" ${PQ.sel.has(p.id) ? 'checked' : ''} aria-label="Seleccionar ${esc(p.nombre)}"></label>${H.fila(p, numerosHtml(p))}</div>`).join('');
   const nav = paginas > 1 ? `<div class="pq-pags"><button class="btn btn-s btn-sm" data-act="pq-pag-ir" data-d="-1" ${PQ.pag ? '' : 'disabled'}>‹ Anterior</button><span>Página <b>${PQ.pag + 1}</b> de ${paginas}</span><button class="btn btn-s btn-sm" data-act="pq-pag-ir" data-d="1" ${PQ.pag < paginas - 1 ? '' : 'disabled'}>Siguiente ›</button>
     <label class="pq-por"><select class="fi" data-change="pq-f" data-k="por" aria-label="Productos por página">${opt(POR.map(n => [n, n + ' por página']), PQ.por)}</select></label></div>` : '';
-  return `${head}${selBar}<div class="card pq-list">${filas || `<p class="muted">${P.prods.length ? 'Ningún producto coincide con el filtro.' : 'Nada para mostrar. Importá tu lista o agregá un producto.'}</p>`}</div>${nav}${fly ? '' : barraSel()}`;
+  return `${head}${selBar}<div class="card pq-list an-in" style="--st:2">${filas || `<div class="cj-empty">${todos.length ? 'Ningún producto coincide con el filtro.' : 'Todavía no cargaste productos.'}<small>${todos.length ? 'Probá limpiando los filtros o cambiando la búsqueda.' : 'Importá tu lista o agregá un producto nuevo para empezar.'}</small></div>`}</div>${nav}${fly ? '' : barraSel()}`;
 }
 function numerosHtml(p) {
   const n = numDe(p.id), w = PQ.vistas;
-  return `<span class="pq-num" title="En el período elegido"><span title="Unidades vendidas">${n.vend} vend.</span>${w ? `<span title="Visitas a la ficha">${n.vis} vis.</span><span title="Veces que lo agregaron al carrito">${n.car} carr.</span>` : ''}</span>`;
+  return `<span class="pq-num" title="En el período elegido"><span class="pq-m${n.vend ? ' m-v' : ''}" title="Unidades vendidas">${n.vend} vend.</span>${w ? `<span class="pq-m${n.vis ? ' m-w' : ''}" title="Visitas a la ficha">${n.vis} vis.</span><span class="pq-m${n.car ? ' m-c' : ''}" title="Veces que lo agregaron al carrito">${n.car} carr.</span>` : ''}</span>`;
 }
 function barraSel() {
   const n = PQ.sel.size; if (!n) return '';
@@ -168,6 +185,7 @@ async function recargar() { P.prods = await api.misProductos(); const ex = new S
 on('p-q', (d, el) => { PQ.q = el.value; PQ.pag = 0; P.repintar(); });
 on('pq-f', (d, el) => { const v = el.value; if (d.k === 'dias' || d.k === 'por') PQ[d.k] = Number(v); else PQ[d.k] = v; PQ.pag = 0; P.repintar(); });
 on('pq-limpiar', () => { Object.assign(PQ, { q: '', cat: '', ver: 'todos', pag: 0 }); P.repintar(); });
+on('pq-quick', d => { PQ.ver = PQ.ver === d.v ? 'todos' : d.v; PQ.pag = 0; P.repintar(); });
 on('pq-pag-ir', d => { PQ.pag = Math.max(0, PQ.pag + Number(d.d)); P.repintar(); const l = $('.pq-bar'); if (l) l.scrollIntoView({ block: 'start' }); });
 on('pq-sel', (d, el) => { if (el.checked) PQ.sel.add(d.id); else PQ.sel.delete(d.id); P.repintar(); });
 on('pq-pag', (d, el) => { const L = filtrados().slice(PQ.pag * PQ.por, PQ.pag * PQ.por + PQ.por); L.forEach(p => el.checked ? PQ.sel.add(p.id) : PQ.sel.delete(p.id)); P.repintar(); });
@@ -268,3 +286,4 @@ on('mz-aplicar', async (d, f) => {
   }
   catch (e) { if (m) { m.innerHTML = `<div class="err-box">${esc(amable(e))}</div>`; m.scrollIntoView({ block: 'nearest' }); } b.disabled = false; b.textContent = 'Reintentar'; }
 });
+Optimizing catalogue metrics and quote conversion layouts
