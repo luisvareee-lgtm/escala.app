@@ -480,35 +480,47 @@ export async function runArmOrchestrator(env, input) {
     escalated: false,
   };
 
-  // 7. Ciclo LLM + Tool Calling directo contra Gemini API (compatible OpenAI)
+  // 7. Ciclo LLM + Tool Calling con fallback automático ante picos 503/429
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
-  const model = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.8-flash';
+  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-helium';
+  const fallbackModels = [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.6-flash'])];
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
   let finalReply = '';
 
   for (let turn = 0; turn < 5; turn++) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.GEMINI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.3,
-        messages,
-        tools: ARM_TOOL_DEFINITIONS,
-        tool_choice: 'auto',
-      }),
-    });
+    let json = null;
+    let lastError = '';
 
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini error (${res.status}): ${errText}`);
+    for (const candidateModel of fallbackModels) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.GEMINI_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: candidateModel,
+          temperature: 0.3,
+          messages,
+          tools: ARM_TOOL_DEFINITIONS,
+          tool_choice: 'auto',
+        }),
+      });
+
+      if (res.ok) {
+        json = await res.json();
+        break;
+      }
+
+      lastError = `Gemini error (${res.status}) en ${candidateModel}: ${await res.text()}`;
+      if (res.status !== 503 && res.status !== 429) {
+        throw new Error(lastError);
+      }
     }
 
-    const json = await res.json();
+    if (!json) throw new Error(lastError || 'Todos los modelos de Gemini estuvieron saturados');
+
     const choice = json.choices?.[0]?.message;
     if (!choice) throw new Error('Respuesta vacía de Gemini');
 
@@ -536,7 +548,6 @@ export async function runArmOrchestrator(env, input) {
     finalReply = String(choice.content || '').trim();
     break;
   }
-
   // 8. Dividir en burbujas cortas y guardar respuesta
   const maxBubbles = tenant.agent_config?.tone?.max_bubbles ?? 3;
   const bubbles = finalReply
