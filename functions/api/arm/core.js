@@ -1,4 +1,4 @@
-// Motor ARM Core v1 - Compatible Cloudflare Pages Functions (cero dependencias npm)
+// Motor ARM Core v1 - Cloudflare Pages Functions (Gemini API, cero dependencias npm)
 
 const ARM_TOOL_DEFINITIONS = [
   {
@@ -25,13 +25,25 @@ const ARM_TOOL_DEFINITIONS = [
     function: {
       name: 'update_slots',
       description:
-        'Guarda los datos que el cliente ya informó (tipo_cliente, zona_entrega, lista_o_cantidad, nombre) para no volver a preguntarlos.',
+        'Guarda los datos que el cliente ya informó para no volver a preguntarlos y actualiza su ficha CRM.',
       parameters: {
         type: 'object',
         properties: {
-          slots: {
-            type: 'object',
-            description: 'Objeto clave-valor con los datos obtenidos del cliente.',
+          tipo_cliente: {
+            type: 'string',
+            description: 'Si es particular, obra, albañil, constructora o mayorista.',
+          },
+          zona_entrega: {
+            type: 'string',
+            description: 'Localidad de entrega o si retira por el local.',
+          },
+          lista_o_cantidad: {
+            type: 'string',
+            description: 'Resumen de materiales y cantidades solicitadas.',
+          },
+          notas_adicionales: {
+            type: 'string',
+            description: 'Cualquier otro dato útil que haya dado el cliente.',
           },
           customer_name: {
             type: 'string',
@@ -47,7 +59,6 @@ const ARM_TOOL_DEFINITIONS = [
             description: 'Etiquetas cortas para CRM (ej: ["obra", "burzaco", "cemento"]).',
           },
         },
-        required: ['slots'],
       },
     },
   },
@@ -175,7 +186,12 @@ async function executeArmTool(env, toolName, args, ctx) {
   }
 
   if (toolName === 'update_slots') {
-    const mergedSlots = { ...ctx.collectedSlots, ...(args.slots || {}) };
+    const incomingSlots = {};
+    for (const key of ['tipo_cliente', 'zona_entrega', 'lista_o_cantidad', 'notas_adicionales']) {
+      if (args[key]) incomingSlots[key] = args[key];
+    }
+
+    const mergedSlots = { ...ctx.collectedSlots, ...incomingSlots };
     ctx.collectedSlots = mergedSlots;
 
     await supabaseRest(env, 'arm_conversations', {
@@ -189,6 +205,7 @@ async function executeArmTool(env, toolName, args, ctx) {
 
     const contactUpdate = { last_interaction_at: new Date().toISOString() };
     if (args.customer_name) contactUpdate.full_name = args.customer_name;
+    if (args.tipo_cliente) contactUpdate.customer_type = args.tipo_cliente;
     if (args.funnel_stage) contactUpdate.funnel_stage = args.funnel_stage;
     if (Array.isArray(args.smart_tags) && args.smart_tags.length > 0) {
       contactUpdate.smart_tags = args.smart_tags;
@@ -304,6 +321,13 @@ ${JSON.stringify(collectedSlots || {})}
 
 export async function runArmOrchestrator(env, input) {
   const channel = input.channel || 'whatsapp';
+
+  // 0. Verificar clave de Gemini antes de arrancar
+  if (!env.GEMINI_API_KEY) {
+    throw new Error(
+      'Falta GEMINI_API_KEY en Cloudflare (revisá el entorno Vista previa y reintentá la implementación)'
+    );
+  }
 
   // 1. Cargar tenant
   const tenants = await supabaseRest(env, 'arm_tenants', {
@@ -432,6 +456,7 @@ export async function runArmOrchestrator(env, input) {
 
   const historyMessages = (historyRows || [])
     .reverse()
+    .filter((m) => m.content)
     .map((m) => ({
       role: m.sender_type === 'user' ? 'user' : 'assistant',
       content: m.content,
@@ -455,20 +480,18 @@ export async function runArmOrchestrator(env, input) {
     escalated: false,
   };
 
-// 7. Ciclo LLM + Tool Calling (usa Gemini gratis si hay GEMINI_API_KEY, o OpenRouter)
-  let finalReply = '';
-  const useGemini = Boolean(env.GEMINI_API_KEY);
-  const endpoint = useGemini
-    ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
-    : 'https://openrouter.ai/api/v1/chat/completions';
-  const apiKey = useGemini ? env.GEMINI_API_KEY : env.OPENROUTER_API_KEY;
-  const model = env.ARM_LLM_MODEL || (useGemini ? 'gemini-3.8-flash' : 'openrouter/free');
+  // 7. Ciclo LLM + Tool Calling directo contra Gemini API (compatible OpenAI)
+  const rawModel = (env.ARM_LLM_MODEL || '').trim();
+  const model = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.8-flash';
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
-  for (let turn = 0; turn < 4; turn++) {
+  let finalReply = '';
+
+  for (let turn = 0; turn < 5; turn++) {
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${env.GEMINI_API_KEY}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -482,12 +505,12 @@ export async function runArmOrchestrator(env, input) {
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`OpenRouter error (${res.status}): ${errText}`);
+      throw new Error(`Gemini error (${res.status}): ${errText}`);
     }
 
     const json = await res.json();
     const choice = json.choices?.[0]?.message;
-    if (!choice) throw new Error('Respuesta vacía del LLM');
+    if (!choice) throw new Error('Respuesta vacía de Gemini');
 
     messages.push(choice);
 
@@ -503,6 +526,7 @@ export async function runArmOrchestrator(env, input) {
         messages.push({
           role: 'tool',
           tool_call_id: tc.id,
+          name: tc.function.name,
           content: resultStr,
         });
       }
