@@ -1,4 +1,4 @@
-// Motor ARM Core v1 - Cloudflare Pages Functions (Gemini API, cero dependencias npm)
+// Motor ARM Core v1 - Cloudflare Pages Functions (Gemini API + Fallback + Debug de Tools)
 
 const ARM_TOOL_DEFINITIONS = [
   {
@@ -6,14 +6,14 @@ const ARM_TOOL_DEFINITIONS = [
     function: {
       name: 'search_knowledge',
       description:
-        'Busca productos, precios reales, stock, precios mayoristas y políticas (fletes, pagos, horarios) en la base oficial del negocio. Usala SIEMPRE antes de dar cualquier precio, stock o condición.',
+        'Busca productos, precios reales, stock, precios mayoristas y políticas (fletes, pagos, horarios) en la base oficial del negocio. INVOCALA OBLIGATORIAMENTE antes de dar cualquier precio, stock o condición de entrega.',
       parameters: {
         type: 'object',
         properties: {
           query: {
             type: 'string',
             description:
-              'Palabra clave a buscar (ej: cemento, arena, ladrillo, flete, pago). Dejar vacío para ver el catálogo general.',
+              'Palabra clave a buscar (ej: cemento, arena, ladrillo, flete, pago). Dejar vacío "" para listar todo el catálogo y políticas.',
           },
         },
         required: ['query'],
@@ -25,7 +25,7 @@ const ARM_TOOL_DEFINITIONS = [
     function: {
       name: 'update_slots',
       description:
-        'Guarda los datos que el cliente ya informó para no volver a preguntarlos y actualiza su ficha CRM.',
+        'Guarda en la base de datos los datos que el cliente informó (tipo_cliente, zona_entrega, lista_o_cantidad, nombre) y actualiza su etapa CRM. INVOCALA SIEMPRE que el cliente aporte cualquier dato nuevo.',
       parameters: {
         type: 'object',
         properties: {
@@ -43,7 +43,7 @@ const ARM_TOOL_DEFINITIONS = [
           },
           notas_adicionales: {
             type: 'string',
-            description: 'Cualquier otro dato útil que haya dado el cliente.',
+            description: 'Cualquier otro dato útil del cliente.',
           },
           customer_name: {
             type: 'string',
@@ -85,7 +85,7 @@ const ARM_TOOL_DEFINITIONS = [
     function: {
       name: 'escalate_to_human',
       description:
-        'Pausa la IA en esta conversación y alerta al dueño/vendedor humano. Usar ante reclamos, pedidos grandes, descuentos fuera de lista, comprobantes o dudas que no figuran en la base.',
+        'Pausa la IA en esta conversación y crea la alerta real para el dueño/vendedor humano. INVOCALA OBLIGATORIAMENTE ante reclamos, pedidos grandes, descuentos fuera de lista, comprobantes o dudas fuera de la base.',
       parameters: {
         type: 'object',
         properties: {
@@ -95,7 +95,7 @@ const ARM_TOOL_DEFINITIONS = [
           },
           reason: {
             type: 'string',
-            description: 'Motivo corto de la derivación.',
+            description: 'Motivo corto de la derivación (ej: reclamo_entrega, pedido_grande).',
           },
           summary_3_lines: {
             type: 'string',
@@ -152,6 +152,8 @@ async function supabaseRest(env, table, { method = 'GET', params = null, body = 
 }
 
 async function executeArmTool(env, toolName, args, ctx) {
+  ctx.toolsCalled.push({ name: toolName, args });
+
   if (toolName === 'search_knowledge') {
     const rawQuery = String(args.query || '').trim();
     const words = rawQuery
@@ -179,7 +181,7 @@ async function executeArmTool(env, toolName, args, ctx) {
     if (!items || items.length === 0) {
       return JSON.stringify({
         found: false,
-        message: 'No se encontraron ítems exactos en la base. NO inventes precios ni stock.',
+        message: 'No se encontraron ítems exactos en la base. Probá con query "" para ver todo o NO inventes precios.',
       });
     }
     return JSON.stringify({ found: true, items });
@@ -276,7 +278,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       ok: true,
       status: 'human_paused',
       instruction:
-        'Despedite amablemente avisando que ya pasaste el caso con el resumen a un asesor del equipo.',
+        'Derivación registrada con éxito. Ahora despedite amablemente avisando que ya pasaste el caso con el resumen a un asesor del equipo.',
     });
   }
 
@@ -295,20 +297,23 @@ TONO Y FORMATO:
 - Escribí como una persona real en WhatsApp: mensajes breves, naturales, sin bloques largos ni menús numerados.
 - Dividí tu respuesta en 1 a ${maxBubbles} burbujas cortas separándolas EXACTAMENTE con "|||" (sin comillas).
 
+USO OBLIGATORIO DE HERRAMIENTAS (NO SIMULAR ACCIONES EN TEXTO):
+1. SIEMPRE que el cliente mencione tipo de compra, zona, materiales o cantidades, debés ejecutar primero la herramienta "update_slots" en este mismo turno.
+2. SIEMPRE que necesites cotizar, revisar precios mayoristas, stock o fletes, debés ejecutar primero "search_knowledge" (podés llamarla con query "" para ver todo el catálogo y la política de fletes). NUNCA inventes precios ni condiciones.
+3. NUNCA le digas al cliente "te derivo / te paso con un vendedor humano" si NO ejecutaste primero la herramienta "escalate_to_human". Si el caso cumple un handoff_trigger, ejecutá "escalate_to_human" ANTES de escribir tu respuesta final.
+
 HORARIOS DEL NEGOCIO:
 ${JSON.stringify(config?.business_hours || {})}
 
 REGLAS DE CALIFICACIÓN (CRÍTICO):
 ${JSON.stringify(config?.qualification || {})}
 - Si ask_before_price es true y faltan datos de required_slots, preguntá máximo 1 o 2 datos de forma amable ANTES de dar una cotización final.
-- Cada vez que el cliente aporte un dato nuevo, llamá a update_slots.
+- Cuando ya tengas los datos requeridos (tipo_cliente, zona_entrega y lista_o_cantidad), consultá "search_knowledge", calculá el presupuesto real aplicando precio_mayorista si corresponde e informá si aplica flete sin cargo.
 
 REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
-- JAMÁS inventes precios, stock, costos de envío ni descuentos. Consultá SIEMPRE search_knowledge antes de responder cualquier dato comercial.
-- Si algo no aparece en search_knowledge, decilo con honestidad y evaluá usar escalate_to_human.
 
-DISPARADORES DE DERIVACIÓN A HUMANO (usar escalate_to_human):
+DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
 ${JSON.stringify(config?.handoff_triggers || [])}
 
 MEMORIA PREVIA DE ESTE CLIENTE:
@@ -322,7 +327,6 @@ ${JSON.stringify(collectedSlots || {})}
 export async function runArmOrchestrator(env, input) {
   const channel = input.channel || 'whatsapp';
 
-  // 0. Verificar clave de Gemini antes de arrancar
   if (!env.GEMINI_API_KEY) {
     throw new Error(
       'Falta GEMINI_API_KEY en Cloudflare (revisá el entorno Vista previa y reintentá la implementación)'
@@ -478,6 +482,7 @@ export async function runArmOrchestrator(env, input) {
     collectedSlots: conversation.collected_slots || {},
     mediaQueue: [],
     escalated: false,
+    toolsCalled: [],
   };
 
   // 7. Ciclo LLM + Tool Calling con fallback automático ante picos 503/429
@@ -487,6 +492,7 @@ export async function runArmOrchestrator(env, input) {
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
   let finalReply = '';
+  let modelUsed = '';
 
   for (let turn = 0; turn < 5; turn++) {
     let json = null;
@@ -501,7 +507,7 @@ export async function runArmOrchestrator(env, input) {
         },
         body: JSON.stringify({
           model: candidateModel,
-          temperature: 0.3,
+          temperature: 0.2,
           messages,
           tools: ARM_TOOL_DEFINITIONS,
           tool_choice: 'auto',
@@ -510,6 +516,7 @@ export async function runArmOrchestrator(env, input) {
 
       if (res.ok) {
         json = await res.json();
+        modelUsed = candidateModel;
         break;
       }
 
@@ -524,9 +531,13 @@ export async function runArmOrchestrator(env, input) {
     const choice = json.choices?.[0]?.message;
     if (!choice) throw new Error('Respuesta vacía de Gemini');
 
-    messages.push(choice);
-
     if (choice.tool_calls && choice.tool_calls.length > 0) {
+      messages.push({
+        role: 'assistant',
+        content: choice.content || '',
+        tool_calls: choice.tool_calls,
+      });
+
       for (const tc of choice.tool_calls) {
         let parsedArgs = {};
         try {
@@ -548,6 +559,7 @@ export async function runArmOrchestrator(env, input) {
     finalReply = String(choice.content || '').trim();
     break;
   }
+
   // 8. Dividir en burbujas cortas y guardar respuesta
   const maxBubbles = tenant.agent_config?.tone?.max_bubbles ?? 3;
   const bubbles = finalReply
@@ -582,5 +594,9 @@ export async function runArmOrchestrator(env, input) {
     bubbles,
     mediaUrls: toolCtx.mediaQueue,
     collectedSlots: toolCtx.collectedSlots,
+    debug: {
+      modelUsed,
+      toolsCalled: toolCtx.toolsCalled,
+    },
   };
 }
