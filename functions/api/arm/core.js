@@ -455,18 +455,21 @@ export async function runArmOrchestrator(env, input) {
     escalated: false,
   };
 
-  // 7. Ciclo LLM + Tool Calling vía OpenRouter
+// 7. Ciclo LLM + Tool Calling (usa Gemini gratis si hay GEMINI_API_KEY, o OpenRouter)
   let finalReply = '';
-  const model = env.ARM_LLM_MODEL || 'anthropic/claude-3.5-haiku';
+  const useGemini = Boolean(env.GEMINI_API_KEY);
+  const endpoint = useGemini
+    ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+    : 'https://openrouter.ai/api/v1/chat/completions';
+  const apiKey = useGemini ? env.GEMINI_API_KEY : env.OPENROUTER_API_KEY;
+  const model = env.ARM_LLM_MODEL || (useGemini ? 'gemini-3.8-flash' : 'openrouter/free');
 
   for (let turn = 0; turn < 4; turn++) {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://eskalapp.com',
-        'X-Title': 'ARM Core v1',
       },
       body: JSON.stringify({
         model,
