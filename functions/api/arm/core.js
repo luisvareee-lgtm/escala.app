@@ -485,10 +485,10 @@ export async function runArmOrchestrator(env, input) {
     toolsCalled: [],
   };
 
-  // 7. Ciclo LLM + Tool Calling con fallback automático ante picos 503/429
+  // 7. Ciclo LLM + Tool Calling rápido (reasoning minimal + timeout 12s + fallback sticky)
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
-  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-helium';
-  const fallbackModels = [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.6-flash'])];
+  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.5-flash-lite';
+  let candidateQueue = [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash'])];
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
   let finalReply = '';
@@ -498,35 +498,56 @@ export async function runArmOrchestrator(env, input) {
     let json = null;
     let lastError = '';
 
-    for (const candidateModel of fallbackModels) {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${env.GEMINI_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: candidateModel,
-          temperature: 0.2,
-          messages,
-          tools: ARM_TOOL_DEFINITIONS,
-          tool_choice: 'auto',
-        }),
-      });
+    for (const candidateModel of candidateQueue) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
+      const reasoningEffort = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'].includes(candidateModel)
+        ? 'low'
+        : 'minimal';
 
-      if (res.ok) {
-        json = await res.json();
-        modelUsed = candidateModel;
-        break;
-      }
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            Authorization: `Bearer ${env.GEMINI_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: candidateModel,
+            temperature: 0.2,
+            reasoning_effort: reasoningEffort,
+            messages,
+            tools: ARM_TOOL_DEFINITIONS,
+            tool_choice: 'auto',
+          }),
+        });
 
-      lastError = `Gemini error (${res.status}) en ${candidateModel}: ${await res.text()}`;
-      if (res.status !== 503 && res.status !== 429) {
-        throw new Error(lastError);
+        clearTimeout(timeoutId);
+
+        if (res.ok) {
+          json = await res.json();
+          modelUsed = candidateModel;
+          // Deja primero el modelo que respondió bien para las siguientes rondas
+          candidateQueue = [candidateModel, ...candidateQueue.filter((m) => m !== candidateModel)];
+          break;
+        }
+
+        lastError = `Gemini error (${res.status}) en ${candidateModel}: ${await res.text()}`;
+        if (res.status !== 503 && res.status !== 429) {
+          throw new Error(lastError);
+        }
+      } catch (err) {
+        clearTimeout(timeoutId);
+        if (err.name === 'AbortError') {
+          lastError = `Timeout (>12s) en ${candidateModel}`;
+          continue;
+        }
+        throw err;
       }
     }
 
-    if (!json) throw new Error(lastError || 'Todos los modelos de Gemini estuvieron saturados');
+    if (!json) throw new Error(lastError || 'Todos los modelos de Gemini estuvieron lentos o saturados');
 
     const choice = json.choices?.[0]?.message;
     if (!choice) throw new Error('Respuesta vacía de Gemini');
