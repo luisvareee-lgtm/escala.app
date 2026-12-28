@@ -5,7 +5,8 @@ import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 const MAX_MEDIA_BYTES = 7 * 1024 * 1024; // 7 MB límite seguro para Cloudflare Workers
-const DEBOUNCE_WINDOW_MS = 3500; // Espera 3,5s para agrupar mensajes en ráfaga
+const TEXT_DEBOUNCE_MS = 6000;  // 6s para agrupar listas de productos escritos en varios mensajes
+const MEDIA_DEBOUNCE_MS = 1200; // 1,2s para audios/fotos (no consume presupuesto de tiempo de Cloudflare)
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
