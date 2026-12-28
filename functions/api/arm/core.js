@@ -1,9 +1,22 @@
-// Motor ARM Core v2 - Multi-Rubro Dinámico + Multimodal (Audio/Imagen/PDF) + Config de Voz
+// Motor ARM Core v2.1 - Multi-Rubro + Multimodal + Modo Voz Fluida + Calculadora Exacta + Retry Anti-503
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
   const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.5-flash-lite';
   return [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash'])];
+}
+
+function formatMoney(amount, currency = 'ARS') {
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return '$0';
+  const hasDecimals = Math.abs(n % 1) > 0.001;
+  const formatted = n.toLocaleString('es-AR', {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
+  });
+  return currency === 'USD' ? `USD ${formatted}` : `$${formatted}`;
 }
 
 function getLocalDateTimeString(timezone) {
@@ -44,6 +57,11 @@ function buildToolDefinitions(tenant) {
     };
   }
 
+  slotProperties.pedido_actual = {
+    type: 'string',
+    description:
+      'Estado vigente y actualizado del pedido o consulta del cliente (ej. "2 cemento 50kg, 2 cal 25kg, 3 arena bolsón 1m3"). Reemplazar completo cuando el cliente corrige cantidades.',
+  };
   slotProperties.notas_adicionales = {
     type: 'string',
     description: 'Cualquier otro dato útil o preferencia que haya mencionado el cliente.',
@@ -85,13 +103,53 @@ function buildToolDefinitions(tenant) {
         },
       },
     });
+
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'calculate_totals',
+        description:
+          'Calcula de forma exacta los subtotales por ítem y el total general de un presupuesto. INVOCALA OBLIGATORIAMENTE siempre que haya cantidades mayores a 1 o más de un producto antes de decir un total al cliente.',
+        parameters: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              description: 'Lista de ítems actuales del pedido con precio real obtenido de search_knowledge.',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string', description: 'Nombre y unidad exacta del catálogo.' },
+                  quantity: { type: 'number', description: 'Cantidad pedida.' },
+                  unit_price: { type: 'number', description: 'Precio unitario numérico real.' },
+                },
+                required: ['name', 'quantity', 'unit_price'],
+              },
+            },
+            shipping_cost: {
+              type: 'number',
+              description: 'Costo de envío numérico si aplica (0 si no aplica o es gratis).',
+            },
+            discount_percent: {
+              type: 'number',
+              description: 'Porcentaje de descuento si aplica según política oficial (0 si no aplica).',
+            },
+            currency: {
+              type: 'string',
+              description: 'Moneda (ARS o USD).',
+            },
+          },
+          required: ['items'],
+        },
+      },
+    });
   }
 
   tools.push({
     type: 'function',
     function: {
       name: 'update_slots',
-      description: `Guarda en la base los datos aportados por el cliente (${slotKeys.join(', ') || 'datos del caso'}, nombre) y actualiza su etapa CRM. INVOCALA SIEMPRE que el cliente brinde cualquier dato nuevo.`,
+      description: `Guarda en la base los datos aportados por el cliente (${slotKeys.join(', ') || 'datos del caso'}, pedido_actual, nombre) y actualiza su etapa CRM. INVOCALA SIEMPRE que el cliente brinde o corrija cualquier dato.`,
       parameters: {
         type: 'object',
         properties: slotProperties,
@@ -150,7 +208,7 @@ function buildToolDefinitions(tenant) {
     },
   });
 
-  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'notas_adicionales'])] };
+  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales'])] };
 }
 
 async function supabaseRest(env, table, { method = 'GET', params = null, body = null, prefer = null } = {}) {
@@ -244,7 +302,7 @@ async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
     .toLowerCase();
 
   const prompt = isAudio
-    ? `Transcribí con máxima fidelidad al español este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). No inventes palabras, cantidades ni nombres; solo limpiá puntuación mínima para legibilidad. Si está vacío o es completamente inaudible, respondé exactamente "[AUDIO_INAUDIBLE]". Devolvé únicamente la transcripción.`
+    ? `Transcribí con máxima fidelidad al español argentino este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). Respetá exactamente cantidades, productos, barrios y modismos locales sin inventar palabras. Si está vacío o es completamente inaudible, respondé exactamente "[AUDIO_INAUDIBLE]". Devolvé únicamente la transcripción.`
     : `Analizá esta imagen o documento enviado por WhatsApp a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}).
 1) Clasificá el tipo: LISTA_PEDIDO, COMPROBANTE_PAGO, PRODUCTO_O_RECLAMO, DOCUMENTO u OTRO.
 2) Si es una lista (incluso manuscrita), transcribí cada ítem y cantidad con precisión.
@@ -252,70 +310,81 @@ async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
 4) Si es foto de un producto, rotura o problema, describí objetivamente lo visible.
 No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respondé en texto plano y conciso.`;
 
-  for (const model of candidateQueue) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  for (let round = 0; round < 2; round++) {
+    if (round > 0) await sleep(900);
 
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'x-goog-api-key': env.GEMINI_API_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: cleanMime, data: media.base64 } },
-              ],
-            },
-          ],
-          generationConfig: { temperature: 0.1 },
-        }),
-      });
+    for (const model of candidateQueue) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
-      clearTimeout(timeoutId);
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'x-goog-api-key': env.GEMINI_API_KEY,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: cleanMime, data: media.base64 } },
+                ],
+              },
+            ],
+            generationConfig: { temperature: 0.1 },
+          }),
+        });
 
-      if (res.ok) {
-        const json = await res.json();
-        const extracted = (json.candidates?.[0]?.content?.parts || [])
-          .map((p) => p.text || '')
-          .join('')
-          .trim();
+        clearTimeout(timeoutId);
 
-        if (extracted) {
-          if (isAudio) {
+        if (res.ok) {
+          const json = await res.json();
+          const extracted = (json.candidates?.[0]?.content?.parts || [])
+            .map((p) => p.text || '')
+            .join('')
+            .trim();
+
+          if (extracted) {
+            if (isAudio) {
+              return {
+                text:
+                  extracted === '[AUDIO_INAUDIBLE]'
+                    ? '🎤 [Audio recibido: inaudible o sin voz clara. Pedile amablemente que lo repita o lo escriba.]'
+                    : `🎤 [Audio transcrito]: ${extracted}`,
+                ok: true,
+                modelUsed: model,
+              };
+            }
+            const header = caption
+              ? `🖼️ [Archivo analizado · texto del cliente: "${caption}"]`
+              : '🖼️ [Archivo analizado]';
             return {
-              text:
-                extracted === '[AUDIO_INAUDIBLE]'
-                  ? '🎤 [Audio recibido: inaudible o sin voz clara. Pedile amablemente que lo repita o lo escriba.]'
-                  : `🎤 [Audio transcrito]: ${extracted}`,
+              text: `${header}:\n${extracted}`,
               ok: true,
               modelUsed: model,
             };
           }
-          const header = caption
-            ? `🖼️ [Archivo analizado · texto del cliente: "${caption}"]`
-            : '🖼️ [Archivo analizado]';
+        }
+
+        if (![400, 404, 429, 503].includes(res.status)) {
           return {
-            text: `${header}:\n${extracted}`,
-            ok: true,
-            modelUsed: model,
+            text: isAudio
+              ? '[El cliente envió un audio, pero el servicio de transcripción falló temporalmente. Pedile amablemente que te lo escriba en dos líneas.]'
+              : caption
+                ? `[El cliente envió una imagen/documento con el texto "${caption}", pero no pudo analizarse visualmente en este momento. Evaluá responder por el texto o derivar a humano.]`
+                : '[El cliente envió una imagen/documento sin texto y no pudo analizarse en este momento. Avisale que se lo pasás a un asesor humano y usá escalate_to_human.]',
+            ok: false,
           };
         }
+      } catch {
+        clearTimeout(timeoutId);
+        continue;
       }
-
-      if (![400, 404, 429, 503].includes(res.status)) {
-        break;
-      }
-    } catch {
-      clearTimeout(timeoutId);
-      continue;
     }
   }
 
@@ -364,6 +433,51 @@ async function executeArmTool(env, toolName, args, ctx) {
       });
     }
     return JSON.stringify({ found: true, items });
+  }
+
+  if (toolName === 'calculate_totals') {
+    const rawItems = Array.isArray(args.items) ? args.items : [];
+    const currency = String(args.currency || 'ARS').trim().toUpperCase() || 'ARS';
+    const shipping = Number(args.shipping_cost);
+    const shippingCost = Number.isFinite(shipping) && shipping > 0 ? shipping : 0;
+    const discPct = Number(args.discount_percent);
+    const discountPercent = Number.isFinite(discPct) && discPct > 0 ? Math.min(discPct, 100) : 0;
+
+    const breakdown = [];
+    let subtotal = 0;
+
+    for (const it of rawItems) {
+      const qty = Number(it?.quantity);
+      const price = Number(it?.unit_price);
+      if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0 || price < 0) continue;
+      const lineTotal = Math.round(qty * price * 100) / 100;
+      subtotal += lineTotal;
+      breakdown.push({
+        name: String(it?.name || 'Ítem').trim(),
+        quantity: qty,
+        unit_price: price,
+        unit_price_formatted: formatMoney(price, currency),
+        line_total: lineTotal,
+        line_total_formatted: formatMoney(lineTotal, currency),
+      });
+    }
+
+    const discountAmount = Math.round(subtotal * (discountPercent / 100) * 100) / 100;
+    const grandTotal = Math.round((subtotal - discountAmount + shippingCost) * 100) / 100;
+
+    return JSON.stringify({
+      ok: true,
+      currency,
+      breakdown,
+      subtotal,
+      subtotal_formatted: formatMoney(subtotal, currency),
+      discount_amount: discountAmount,
+      discount_formatted: formatMoney(discountAmount, currency),
+      shipping_cost: shippingCost,
+      shipping_formatted: formatMoney(shippingCost, currency),
+      grand_total: grandTotal,
+      grand_total_formatted: formatMoney(grandTotal, currency),
+    });
   }
 
   if (toolName === 'update_slots') {
@@ -468,7 +582,7 @@ async function executeArmTool(env, toolName, args, ctx) {
   return JSON.stringify({ error: `Herramienta desconocida: ${toolName}` });
 }
 
-function buildSystemPrompt(tenant, memorySummary, collectedSlots) {
+function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligible = false } = {}) {
   const config = tenant.agent_config || {};
   const maxBubbles = config?.tone?.max_bubbles ?? 3;
   const requiredSlots = Array.isArray(config?.qualification?.required_slots)
@@ -480,31 +594,49 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots) {
   const localNow = getLocalDateTimeString(config?.business_hours?.timezone);
   const hasCatalog = config?.modules_enabled?.catalog_search !== false;
 
+  const voiceSection = voiceEligible
+    ? `
+MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR HUMANO):
+- El cliente espera una respuesta que se va a convertir en nota de voz real.
+- Cuando respondas consultas generales, horarios, stock o 1 solo precio (sin links ni CBU):
+  * Escribí UNA SOLA burbuja fluida (sin usar "|||") de máximo 320 caracteres (~15 segundos de audio).
+  * Redactá tal como se habla por WhatsApp: frases naturales con pausas usando comas y puntos, sin guiones, sin paréntesis, sin códigos SKU ni listas con viñetas.
+  * Evitá sonar a locutor: hablá como un vendedor real del mostrador que responde mientras trabaja.
+- Excepción inteligente: si tenés que pasar un presupuesto con 2 o más productos/precios, un link o datos bancarios, escribilo claro y ordenado en texto (el sistema detectará varios precios y lo enviará escrito automáticamente para que el cliente pueda leer los números sin perderse).
+`
+    : `
+FORMATO ESCRITO:
+- Dividí tu respuesta en 1 a ${maxBubbles} burbujas cortas separándolas EXACTAMENTE con "|||" (sin comillas). Si alcanza con 1 burbuja clara, no fuerces 3.
+`;
+
   return `
 Sos ${config?.assistant_name || 'el asistente'}, ${config?.assistant_role || 'asesor de atención'} de "${tenant.name}" (rubro: ${tenant.vertical || 'servicios'}, país: ${tenant.country || 'AR'}).
 
 FECHA Y HORA LOCAL ACTUAL DEL NEGOCIO: ${localNow}
 
-TONO Y FORMATO:
+TONO, CRITERIO Y NATURALIDAD HUMANA:
 - Dialecto: ${config?.tone?.dialect || 'es-AR'} (voseo: ${config?.tone?.voseo ? 'SÍ' : 'NO'}).
 - Estilo: ${config?.tone?.style || 'cercano, claro y resolutivo'}.
-- Escribí como una persona real en WhatsApp: mensajes breves, naturales, sin bloques largos ni menús numerados.
-- Dividí tu respuesta en 1 a ${maxBubbles} burbujas cortas separándolas EXACTAMENTE con "|||" (sin comillas).
+- Prohibido sonar repetitivo o robótico: NO empieces todos los mensajes con "¡Excelente!", "¡Buenísimo!", "¡Perfecto!" o "¡Anotado!". Variá los arranques o andá directo al grano como una persona real.
+- Aplicá criterio antes de preguntar: hacé como máximo UNA pregunta concreta por turno para avanzar. Si el cliente está armando o corrigiendo una lista de productos, NO le repreguntes en cada turno si retira o quiere envío ni le pidas el nombre hasta que la lista esté cerrada.
+- Si el cliente responde algo mínimo como "Ok" o "Dale" después de un presupuesto, no le vuelvas a recitar los mismos precios desde cero: confirmá en una línea y preguntá el siguiente paso puntual.
+- Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige ("son 3 de arena, 2 cal, 2 cemento" o "cambiame a..."), REEMPLAZÁ las cantidades anteriores de esos ítems (no las sumes). Solo sumá si dice "agregame" o "sumame". Actualizá siempre "pedido_actual" con update_slots.
+- Respetá exactamente las unidades del catálogo (si en la base dice "bolsón 1m3", nunca digas "bolsa").
+${voiceSection}
 
 USO OBLIGATORIO DE HERRAMIENTAS (NO SIMULAR ACCIONES EN TEXTO):
-1. SIEMPRE que el cliente aporte cualquier dato nuevo (incluyendo datos que vengan de un audio transcrito o una foto/lista analizada), ejecutá primero "update_slots" en este mismo turno.
-${hasCatalog ? '2. SIEMPRE que necesites consultar precios, aranceles, disponibilidad, descuentos por volumen o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
-3. NUNCA le digas al cliente "te derivo / te paso con un asesor humano" si NO ejecutaste primero "escalate_to_human". Si el caso cumple un handoff_trigger (o si envió un comprobante de pago para acreditar), ejecutá "escalate_to_human" ANTES de escribir tu respuesta final.
-4. Si un mensaje empieza con "🎤 [Audio transcrito]:" o "🖼️ [Archivo analizado]:", tratalo como contenido real enviado por el cliente y actuá sobre él con naturalidad (sin repetir el prefijo técnico).
+1. SIEMPRE que el cliente aporte o corrija datos (incluyendo audios transcritos o fotos/listas analizadas), ejecutá primero "update_slots" en este mismo turno.
+${hasCatalog ? '2. SIEMPRE que necesites precios, aranceles, disponibilidad, descuentos o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.\n3. SIEMPRE que tengas que multiplicar cantidades o sumar 2 o más productos, ejecutá "calculate_totals" y usá EXACTAMENTE los subtotales y el total devueltos por la herramienta. NUNCA sumes de memoria.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
+4. NUNCA le digas al cliente "te derivo / te paso con un asesor humano" si NO ejecutaste primero "escalate_to_human". Si el caso cumple un handoff_trigger (o envió un comprobante de pago para acreditar), ejecutá "escalate_to_human" ANTES de responder.
+5. Si un mensaje empieza con "🎤 [Audio transcrito]:" o "🖼️ [Archivo analizado]:", tratalo como contenido natural del cliente sin repetir esos prefijos técnicos.
 
 HORARIOS DEL NEGOCIO:
 ${JSON.stringify(config?.business_hours || {})}
 
-REGLAS DE CALIFICACIÓN (CRÍTICO):
+REGLAS DE CALIFICACIÓN:
 ${JSON.stringify(config?.qualification || {})}
 - Datos aún faltantes para calificar: ${missingSlots.length > 0 ? JSON.stringify(missingSlots) : 'NINGUNO (ya están todos los datos requeridos)'}.
-- Si ask_before_price es true y todavía faltan datos requeridos, pedí máximo 1 o 2 datos faltantes de forma natural ANTES de cerrar una cotización o respuesta definitiva.
-- Cuando ya tengas los datos requeridos, consultá la base oficial (si aplica) y resolvé aplicando exactamente las condiciones vigentes del negocio.
+- Si ask_before_price es true y todavía faltan datos requeridos, pedí máximo 1 dato faltante de forma natural ANTES de cerrar una cotización definitiva.
 
 REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
@@ -526,7 +658,7 @@ export async function runArmOrchestrator(env, input) {
 
   if (!env.GEMINI_API_KEY) {
     throw new Error(
-      'Falta GEMINI_API_KEY en Cloudflare (revisá el entorno Vista previa y reintentá la implementación)'
+      'Falta GEMINI_API_KEY en Cloudflare (revisá el entorno y reintentá la implementación)'
     );
   }
 
@@ -617,15 +749,16 @@ export async function runArmOrchestrator(env, input) {
     conversation = createdConv?.[0];
   }
 
-  // 3b. Procesamiento multimodal (audio / imagen / PDF) si llegó adjunto
+  // 3b. Procesamiento multimodal (conserva texto previo si llegó una ráfaga mixta de texto + audio/foto)
   let candidateQueue = buildCandidateModels(env);
-  let effectiveMessage = String(input.userMessage || '').trim();
+  const rawUserText = String(input.userMessage || '').trim();
+  let effectiveMessage = rawUserText;
   const effectiveMediaType = input.mediaAttachment?.type || input.mediaType || 'text';
   let mediaAnalysisMeta = null;
 
   if (input.mediaAttachment) {
     const analyzed = await analyzeIncomingMedia(env, tenant, input.mediaAttachment, candidateQueue);
-    effectiveMessage = analyzed.text;
+    effectiveMessage = rawUserText ? `${rawUserText}\n${analyzed.text}` : analyzed.text;
     mediaAnalysisMeta = { ok: analyzed.ok, modelUsed: analyzed.modelUsed || null };
   }
 
@@ -710,11 +843,16 @@ export async function runArmOrchestrator(env, input) {
       content: m.content,
     }));
 
+  const voiceMode = tenant.agent_config?.modules_enabled?.voice_replies || 'off';
+  const voiceEligible =
+    voiceMode === 'always' || (voiceMode === 'mirror' && effectiveMediaType === 'audio');
+
   const { tools, allowedSlotKeys } = buildToolDefinitions(tenant);
   const systemPrompt = buildSystemPrompt(
     tenant,
     contact.memory_summary || '',
-    conversation.collected_slots || {}
+    conversation.collected_slots || {},
+    { voiceEligible }
   );
 
   const messages = [{ role: 'system', content: systemPrompt }, ...historyMessages];
@@ -730,60 +868,64 @@ export async function runArmOrchestrator(env, input) {
     toolsCalled: [],
   };
 
-  // 7. Ciclo LLM + Tool Calling rápido (reasoning minimal + timeout 12s + fallback sticky)
+  // 7. Ciclo LLM + Tool Calling con reintento backoff ante 503/429
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
   let finalReply = '';
   let modelUsed = '';
 
-  for (let turn = 0; turn < 5; turn++) {
+  for (let turn = 0; turn < 6; turn++) {
     let json = null;
     let lastError = '';
 
-    for (const candidateModel of candidateQueue) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
-      const reasoningEffort = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'].includes(candidateModel)
-        ? 'low'
-        : 'minimal';
+    for (let round = 0; round < 2 && !json; round++) {
+      if (round > 0) await sleep(1200);
 
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            Authorization: `Bearer ${env.GEMINI_API_KEY}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: candidateModel,
-            temperature: 0.2,
-            reasoning_effort: reasoningEffort,
-            messages,
-            tools,
-            tool_choice: 'auto',
-          }),
-        });
+      for (const candidateModel of candidateQueue) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 13000);
+        const reasoningEffort = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'].includes(candidateModel)
+          ? 'low'
+          : 'minimal';
 
-        clearTimeout(timeoutId);
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${env.GEMINI_API_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: candidateModel,
+              temperature: 0.35,
+              reasoning_effort: reasoningEffort,
+              messages,
+              tools,
+              tool_choice: 'auto',
+            }),
+          });
 
-        if (res.ok) {
-          json = await res.json();
-          modelUsed = candidateModel;
-          candidateQueue = [candidateModel, ...candidateQueue.filter((m) => m !== candidateModel)];
-          break;
+          clearTimeout(timeoutId);
+
+          if (res.ok) {
+            json = await res.json();
+            modelUsed = candidateModel;
+            candidateQueue = [candidateModel, ...candidateQueue.filter((m) => m !== candidateModel)];
+            break;
+          }
+
+          lastError = `Gemini error (${res.status}) en ${candidateModel}: ${await res.text()}`;
+          if (![404, 429, 503].includes(res.status)) {
+            throw new Error(lastError);
+          }
+        } catch (err) {
+          clearTimeout(timeoutId);
+          if (err.name === 'AbortError') {
+            lastError = `Timeout (>13s) en ${candidateModel}`;
+            continue;
+          }
+          throw err;
         }
-
-        lastError = `Gemini error (${res.status}) en ${candidateModel}: ${await res.text()}`;
-        if (res.status !== 503 && res.status !== 429) {
-          throw new Error(lastError);
-        }
-      } catch (err) {
-        clearTimeout(timeoutId);
-        if (err.name === 'AbortError') {
-          lastError = `Timeout (>12s) en ${candidateModel}`;
-          continue;
-        }
-        throw err;
       }
     }
 
@@ -859,7 +1001,7 @@ export async function runArmOrchestrator(env, input) {
     mediaUrls: toolCtx.mediaQueue,
     collectedSlots: toolCtx.collectedSlots,
     voiceConfig: {
-      mode: tenant.agent_config?.modules_enabled?.voice_replies || 'off',
+      mode: voiceMode,
       provider: tenant.agent_config?.tone?.tts_provider || null,
       voice: tenant.agent_config?.tone?.tts_voice || null,
       instructions: tenant.agent_config?.tone?.tts_instructions || null,
