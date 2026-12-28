@@ -1,4 +1,4 @@
-// Acciones humanas del Panel de Handoff: send_reply, pause_bot, resume_bot
+// Acciones del Panel: send_reply, pause_bot, resume_bot, update_voice_config, list_voices, list_catalog, import_catalog
 const GRAPH_API_VERSION = 'v22.0';
 
 const CORS_HEADERS = {
@@ -23,27 +23,30 @@ function isUuid(value) {
   );
 }
 
-function checkAuth(request, env) {
-  const expected = String(env.ARM_PANEL_KEY || '').trim();
-  if (!expected) {
+function checkTenantAuth(request, env, rawTenant) {
+  const adminKey = String(env.ARM_PANEL_KEY || '').trim();
+  const tenantKey = String(rawTenant?.panel_key || '').trim();
+  const provided = String(request.headers.get('x-arm-key') || '').trim();
+
+  if (!adminKey && !tenantKey) {
     return {
       ok: false,
       status: 500,
-      error: 'Falta configurar ARM_PANEL_KEY en Cloudflare (Vista previa) y reintentar el deploy.',
+      error: 'Falta configurar ARM_PANEL_KEY en Cloudflare o panel_key en arm_tenants.',
     };
   }
-  const provided = String(request.headers.get('x-arm-key') || '').trim();
-  if (!provided || provided !== expected) {
-    return { ok: false, status: 401, error: 'ARM_PANEL_KEY incorrecta.' };
-  }
-  return { ok: true };
+
+  if (adminKey && provided === adminKey) return { ok: true, role: 'admin' };
+  if (tenantKey && provided === tenantKey) return { ok: true, role: 'tenant' };
+
+  return { ok: false, status: 401, error: 'Clave inválida para este negocio.' };
 }
 
 async function sbReq(env, method, path, body = null) {
   const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
   if (!baseUrl || !serviceKey) {
-    throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Cloudflare (Vista previa).');
+    throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Cloudflare.');
   }
   const headers = {
     apikey: serviceKey,
@@ -124,30 +127,267 @@ async function sendWaText(phoneNumberId, accessToken, toNumber, bodyText) {
   return { ok: false, error: lastError || 'Error enviando mensaje a Meta' };
 }
 
+function makeAutoSku(title, index) {
+  const base = String(title || 'ITEM')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 18);
+  return `${base || 'ITEM'}-${String(index + 1).padStart(3, '0')}`;
+}
+
+function toNumberOrNull(v) {
+  if (v === null || v === undefined || String(v).trim() === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
 export async function onRequestPost({ request, env }) {
-  const auth = checkAuth(request, env);
-  if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
-
   try {
     const body = await request.json();
     const { action, conversationId, text, operatorId } = body || {};
 
-    if (!conversationId || !action) {
-      return json({ ok: false, error: 'Faltan action o conversationId' }, 400);
+    if (!action) {
+      return json({ ok: false, error: 'Falta action' }, 400);
     }
 
-    const convs = await sbReq(
-      env,
-      'GET',
-      `arm_conversations?select=*&id=eq.${encodeURIComponent(conversationId)}&limit=1`
-    );
-    const conv = convs?.[0];
-    if (!conv) return json({ ok: false, error: 'Conversación no encontrada' }, 404);
+    const requestedSlug = String(body.tenantSlug || env.WA_DEFAULT_TENANT_SLUG || '').trim();
+    const isConvAction = ['pause_bot', 'resume_bot', 'send_reply'].includes(action);
 
+    let conv = null;
+    let tenant = null;
+
+    if (isConvAction) {
+      if (!conversationId) return json({ ok: false, error: 'Falta conversationId' }, 400);
+      const convs = await sbReq(
+        env,
+        'GET',
+        `arm_conversations?select=*&id=eq.${encodeURIComponent(conversationId)}&limit=1`
+      );
+      conv = convs?.[0];
+      if (!conv) return json({ ok: false, error: 'Conversación no encontrada' }, 404);
+
+      const tenants = await sbReq(env, 'GET', `arm_tenants?select=*&id=eq.${conv.tenant_id}&limit=1`);
+      tenant = tenants?.[0];
+      if (!tenant) return json({ ok: false, error: 'Tenant de la conversación no encontrado' }, 404);
+
+      if (requestedSlug && requestedSlug !== tenant.slug) {
+        return json({ ok: false, error: 'La conversación no pertenece a este negocio.' }, 403);
+      }
+    } else {
+      if (!requestedSlug) return json({ ok: false, error: 'Falta tenantSlug' }, 400);
+      const tenants = await sbReq(
+        env,
+        'GET',
+        `arm_tenants?select=*&slug=eq.${encodeURIComponent(requestedSlug)}&limit=1`
+      );
+      tenant = tenants?.[0];
+      if (!tenant) return json({ ok: false, error: 'Clave o negocio inválido.' }, 401);
+    }
+
+    const auth = checkTenantAuth(request, env, tenant);
+    if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
+
+    // 1. Listar voces guardadas en ElevenLabs
+    if (action === 'list_voices') {
+      if (!env.ELEVENLABS_API_KEY) {
+        return json({ ok: true, voices: [], restricted: true, note: 'Falta ELEVENLABS_API_KEY en Cloudflare.' });
+      }
+      try {
+        const res = await fetch('https://api.elevenlabs.io/v1/voices', {
+          headers: { 'xi-api-key': env.ELEVENLABS_API_KEY },
+        });
+        if (!res.ok) {
+          return json({
+            ok: true,
+            voices: [],
+            restricted: true,
+            note: 'Tu clave de ElevenLabs está restringida solo a Texto a Voz (seguro). Pegá el Voice ID manualmente o dejalo vacío para usar la voz global.',
+          });
+        }
+        const data = await res.json();
+        const voices = (data.voices || []).map((v) => ({
+          id: v.voice_id,
+          name: v.name,
+          category: v.category || '',
+        }));
+        return json({ ok: true, voices, restricted: false });
+      } catch {
+        return json({ ok: true, voices: [], restricted: true });
+      }
+    }
+
+    // 2. Guardar configuración de voz del tenant
+    if (action === 'update_voice_config') {
+      const allowedModes = ['off', 'mirror', 'always'];
+      const cleanMode = allowedModes.includes(body.voiceMode) ? body.voiceMode : 'off';
+      const cleanProvider = ['elevenlabs', 'openai'].includes(body.ttsProvider) ? body.ttsProvider : 'elevenlabs';
+      const cleanVoice = String(body.ttsVoice || '').trim();
+      const cleanInstructions = String(body.ttsInstructions || '').trim();
+
+      const currentConfig = tenant.agent_config && typeof tenant.agent_config === 'object'
+        ? tenant.agent_config
+        : {};
+
+      const nextModules = {
+        ...(currentConfig.modules_enabled || {}),
+        voice_replies: cleanMode,
+      };
+      const nextTone = {
+        ...(currentConfig.tone || {}),
+        tts_provider: cleanProvider,
+      };
+
+      if (cleanVoice) nextTone.tts_voice = cleanVoice;
+      else delete nextTone.tts_voice;
+
+      if (cleanInstructions) nextTone.tts_instructions = cleanInstructions;
+      else delete nextTone.tts_instructions;
+
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${tenant.id}`, {
+        agent_config: {
+          ...currentConfig,
+          modules_enabled: nextModules,
+          tone: nextTone,
+        },
+        updated_at: new Date().toISOString(),
+      });
+
+      return json({
+        ok: true,
+        voice_config: {
+          mode: cleanMode,
+          provider: cleanProvider,
+          voice: cleanVoice,
+          instructions: cleanInstructions,
+        },
+      });
+    }
+
+    // 3. Listar catálogo actual del tenant
+    if (action === 'list_catalog') {
+      const items = await sbReq(
+        env,
+        'GET',
+        `arm_knowledge_items?select=id,external_sku_id,item_type,title,description,price,currency,stock_qty,metadata,is_active&tenant_id=eq.${tenant.id}&order=is_active.desc,title.asc&limit=300`
+      );
+      return json({ ok: true, items: items || [] });
+    }
+
+    // 4. Importar o actualizar catálogo masivo (CSV / Excel pegado)
+    if (action === 'import_catalog') {
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      if (rawItems.length === 0) {
+        return json({ ok: false, error: 'No se recibieron ítems válidos para importar.' }, 400);
+      }
+      if (rawItems.length > 300) {
+        return json({ ok: false, error: 'Máximo 300 ítems por carga. Dividí el archivo en tandas.' }, 400);
+      }
+
+      const existing = await sbReq(
+        env,
+        'GET',
+        `arm_knowledge_items?select=id,external_sku_id,title,metadata&tenant_id=eq.${tenant.id}&limit=1000`
+      );
+
+      const bySku = new Map();
+      const byTitle = new Map();
+      for (const row of existing || []) {
+        if (row.external_sku_id) bySku.set(String(row.external_sku_id).trim().toLowerCase(), row);
+        if (row.title) byTitle.set(String(row.title).trim().toLowerCase(), row);
+      }
+
+      const toInsert = [];
+      const touchedIds = new Set();
+      let updated = 0;
+
+      for (let i = 0; i < rawItems.length; i++) {
+        const it = rawItems[i] || {};
+        const title = String(it.title || '').trim();
+        if (!title) continue;
+
+        const sku = String(it.external_sku_id || '').trim() || makeAutoSku(title, i);
+        const match = bySku.get(sku.toLowerCase()) || byTitle.get(title.toLowerCase()) || null;
+
+        const price = toNumberOrNull(it.price);
+        const stockQty = toNumberOrNull(it.stock_qty);
+        const wholesalePrice = toNumberOrNull(it.wholesale_price);
+        const isActive = it.is_active === false ? false : true;
+
+        const nextMetadata = {
+          ...(match?.metadata && typeof match.metadata === 'object' ? match.metadata : {}),
+        };
+        if (wholesalePrice !== null) nextMetadata.precio_mayorista = wholesalePrice;
+        if (it.wholesale_min_qty !== undefined && it.wholesale_min_qty !== null && String(it.wholesale_min_qty).trim() !== '') {
+          nextMetadata.minimo_mayorista = toNumberOrNull(it.wholesale_min_qty) ?? String(it.wholesale_min_qty).trim();
+        }
+        if (it.category && String(it.category).trim()) {
+          nextMetadata.categoria = String(it.category).trim();
+        }
+
+        const payload = {
+          external_sku_id: sku,
+          item_type: String(it.item_type || 'product').trim().toLowerCase() || 'product',
+          title,
+          description: String(it.description || '').trim(),
+          price,
+          currency: String(it.currency || 'ARS').trim().toUpperCase() || 'ARS',
+          stock_qty: stockQty !== null ? Math.round(stockQty) : null,
+          metadata: nextMetadata,
+          is_active: isActive,
+        };
+
+        if (match) {
+          await sbReq(env, 'PATCH', `arm_knowledge_items?id=eq.${match.id}&tenant_id=eq.${tenant.id}`, payload);
+          touchedIds.add(match.id);
+          updated++;
+        } else {
+          toInsert.push({
+            tenant_id: tenant.id,
+            media_urls: [],
+            ...payload,
+          });
+        }
+      }
+
+      let created = 0;
+      if (toInsert.length > 0) {
+        const inserted = await sbReq(env, 'POST', 'arm_knowledge_items', toInsert);
+        created = Array.isArray(inserted) ? inserted.length : toInsert.length;
+      }
+
+      let deactivated = 0;
+      if (body.deactivateMissing === true && Array.isArray(existing)) {
+        const missingIds = existing
+          .filter((row) => !touchedIds.has(row.id) && row.item_type !== 'policy')
+          .map((row) => row.id);
+        if (missingIds.length > 0) {
+          await sbReq(
+            env,
+            'PATCH',
+            `arm_knowledge_items?tenant_id=eq.${tenant.id}&id=in.(${missingIds.join(',')})`,
+            { is_active: false }
+          );
+          deactivated = missingIds.length;
+        }
+      }
+
+      return json({
+        ok: true,
+        created,
+        updated,
+        deactivated,
+        total: created + updated,
+      });
+    }
+
+    // 5. Acciones de conversación
     const nowIso = new Date().toISOString();
 
     if (action === 'pause_bot') {
@@ -183,14 +423,14 @@ export async function onRequestPost({ request, env }) {
       const cleanText = String(text || '').trim();
       if (!cleanText) return json({ ok: false, error: 'El mensaje no puede estar vacío' }, 400);
 
-      const [tenants, contacts] = await Promise.all([
-        sbReq(env, 'GET', `arm_tenants?select=*&id=eq.${conv.tenant_id}&limit=1`),
-        sbReq(env, 'GET', `arm_contacts?select=id,external_id,full_name&id=eq.${conv.contact_id}&limit=1`),
-      ]);
-      const tenant = tenants?.[0];
+      const contacts = await sbReq(
+        env,
+        'GET',
+        `arm_contacts?select=id,external_id,full_name&id=eq.${conv.contact_id}&limit=1`
+      );
       const contact = contacts?.[0];
-      if (!tenant || !contact) {
-        return json({ ok: false, error: 'No se encontró el tenant o contacto de la conversación' }, 404);
+      if (!contact) {
+        return json({ ok: false, error: 'No se encontró el contacto de la conversación' }, 404);
       }
 
       const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
