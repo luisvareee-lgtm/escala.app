@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>EskalApp ARM — Centro de Handoff &amp; Inbox</title>
+  <title>EskalApp ARM — Centro de Handoff & Inbox</title>
   <style>
     :root {
       --bg: #050814;
@@ -204,6 +204,14 @@
       border-color: rgba(252, 211, 77, 0.45);
       color: #1c1002;
     }
+    .btn-review {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.48);
+      color: #fde68a;
+    }
+    .btn-review:hover:not(:disabled) {
+      background: rgba(245, 158, 11, 0.26);
+    }
     .btn-ghost { background: rgba(30, 41, 59, 0.48); }
     .btn-ghost:hover:not(:disabled) { background: rgba(51, 65, 85, 0.68); }
     .btn-voice-warn {
@@ -281,6 +289,7 @@
       background: rgba(6, 10, 22, 0.65);
       border: 1px solid var(--border);
     }
+    .tabs.two-col { grid-template-columns: repeat(2, 1fr); }
     .tab {
       font-size: 11.5px;
       white-space: nowrap;
@@ -435,7 +444,7 @@
     }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
     .modal-card {
-      width: min(520px, 96vw);
+      width: min(540px, 96vw);
       max-height: 90vh;
       overflow-y: auto;
       background: rgba(13, 20, 38, 0.95);
@@ -465,7 +474,49 @@
       font-size: 12.5px;
       line-height: 1.4;
     }
+    .review-preview-bubble {
+      padding: 12px 14px;
+      border-radius: 14px;
+      border-bottom-right-radius: 4px;
+      background: linear-gradient(135deg, rgba(6, 95, 70, 0.55), rgba(4, 120, 87, 0.38));
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      font-size: 13px;
+      line-height: 1.48;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #ecfdf5;
+    }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+
+    /* Lista del Demo Switcher */
+    .demo-tenant-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 310px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .demo-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(23, 33, 56, 0.65);
+      flex-wrap: wrap;
+    }
+    .demo-card.live {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(23, 33, 56, 0.78));
+    }
+    .demo-card-info { min-width: 0; flex: 1; }
+    .demo-card-name { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .demo-card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .demo-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
 
     .catalog-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
     .catalog-textarea {
@@ -565,13 +616,15 @@
     <header>
       <div class="brand">
         <span class="brand-logo">⚡</span>
-        <span class="brand-title">EskalApp ARM — Handoff &amp; Inbox</span>
+        <span class="brand-title">EskalApp ARM — Handoff & Inbox</span>
         <span id="tenantBadge" class="pill pill-blue">corralon-piloto-sur</span>
         <span id="roleBadge" class="pill pill-muted hidden">Cliente</span>
         <span id="liveBadge" class="live-pill hidden"><span class="live-dot"></span>En vivo</span>
       </div>
       <div class="controls hidden" id="headerControls">
+        <button type="button" class="btn-primary hidden" id="btnDemoSwitcher">⚡ Demos</button>
         <button type="button" class="btn-ghost" id="btnCatalogModal">📦 Catálogo</button>
+        <button type="button" class="btn-ghost" id="btnReviewConfig">⭐ Reseñas</button>
         <button type="button" class="btn-ghost" id="btnVoiceConfig">🎙️ Voz: Solo texto</button>
         <span id="syncLabel" class="pill pill-muted">Sincronizado</span>
         <button type="button" class="btn-ghost" id="btnRefresh">🔄 Actualizar</button>
@@ -627,6 +680,7 @@
               <span id="chatTestPill" class="pill pill-muted hidden">TEST SIMULADO</span>
             </div>
             <div class="controls">
+              <button type="button" class="btn-review" id="btnSendReview">⭐ Pedir reseña</button>
               <button type="button" class="btn-amber hidden" id="btnPause">⏸ Pausar bot</button>
               <button type="button" class="btn-green hidden" id="btnResume">🤖 Devolver al bot</button>
             </div>
@@ -653,6 +707,83 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Modal Admin Demo Switcher -->
+  <div id="demoModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="demoModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="demoModalTitle">⚡ Modo Demostración Rápida</h3>
+        <button type="button" class="btn-ghost" id="btnCloseDemoModal">✕</button>
+      </div>
+
+      <div class="tabs two-col">
+        <button type="button" class="tab active" id="tabDemoList">🔄 Cambiar negocio</button>
+        <button type="button" class="tab" id="tabDemoCreate">➕ Crear en 30 seg</button>
+      </div>
+
+      <div class="field">
+        <label for="inpDemoPhoneId">Línea WhatsApp Demo (Phone Number ID)</label>
+        <input id="inpDemoPhoneId" type="text" placeholder="Se detecta automáticamente desde Supabase / Cloudflare" />
+      </div>
+
+      <!-- Vista 1: Cambiar entre negocios cargados -->
+      <div id="demoListPane" class="field">
+        <div class="field-hint">
+          Tocá <b>Activar</b> antes de entrar a un local para apuntar tu línea demo a ese negocio. Usá <b>🧹 Reiniciar</b> para que tu Teléfono 1 arranque como cliente nuevo.
+        </div>
+        <div id="demoTenantList" class="demo-tenant-list">
+          <div class="field-hint">Cargando negocios...</div>
+        </div>
+      </div>
+
+      <!-- Vista 2: Crear negocio rápido en la calle -->
+      <form id="demoCreateForm" class="field hidden" style="gap:11px;">
+        <div class="field">
+          <label for="inpNewDemoName">Nombre del local</label>
+          <input id="inpNewDemoName" type="text" placeholder="Ej: Veterinaria Patitas Sur" required />
+        </div>
+
+        <div class="field">
+          <label for="selNewDemoVertical">Rubro base (precarga reglas, preguntas y políticas)</label>
+          <select id="selNewDemoVertical">
+            <option value="corralon">Corralón / Mayorista</option>
+            <option value="bazar">Bazar / Hogar / Comercio</option>
+            <option value="veterinaria">Veterinaria / Peluquería Canina</option>
+            <option value="estetica">Estética / Peluquería / Consultorio</option>
+            <option value="servicios">Servicio Técnico / Fletes / Oficios</option>
+            <option value="gastronomia">Gastronomía / Rotisería / Delivery</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="selNewDemoVoice">Modo de voz inicial</label>
+          <select id="selNewDemoVoice">
+            <option value="mirror">🪞 Espejo (responde audio cuando le mandan audio)</option>
+            <option value="always">🔊 Siempre voz en respuestas cortas</option>
+            <option value="off">🔇 Solo texto</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="inpNewDemoItems">Productos / servicios reales (opcional · 1 por línea: Nombre; Precio)</label>
+          <textarea id="inpNewDemoItems" rows="4" placeholder="Si lo dejás vacío carga 3 ítems + 2 políticas modelo del rubro.
+Ejemplo:
+Baño y corte chico; 22000
+Consulta clínica; 18000"></textarea>
+        </div>
+
+        <div class="field">
+          <label for="inpNewDemoReview">Link de reseñas de Google (opcional)</label>
+          <input id="inpNewDemoReview" type="url" placeholder="https://g.page/r/..." />
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-ghost" id="btnCancelDemoCreate">Cancelar</button>
+          <button type="submit" class="btn-primary" id="btnCreateQuickDemo">🚀 Crear y activar ahora</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- Modal Configuración de Voz -->
@@ -712,6 +843,44 @@
     </form>
   </div>
 
+  <!-- Modal Reseñas de Google -->
+  <div id="reviewModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reviewModalTitle">
+    <form id="reviewConfigForm" class="modal-card">
+      <div class="modal-head">
+        <h3 id="reviewModalTitle">⭐ Reseñas de Google</h3>
+        <button type="button" class="btn-ghost" id="btnCloseReviewModal">✕</button>
+      </div>
+
+      <div class="field">
+        <label for="inpReviewUrl">Link directo para dejar reseña en Google</label>
+        <input id="inpReviewUrl" type="url" placeholder="https://g.page/r/XXXXXXXX/review" />
+        <div class="field-hint">
+          Se obtiene desde <b>Perfil de Negocio en Google → Solicitar reseñas</b>. Al tocar <b>⭐ Pedir reseña</b> en un chat, se envía directo al WhatsApp del cliente.
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="inpReviewTemplate">Mensaje personalizado (opcional)</label>
+        <textarea id="inpReviewTemplate" rows="4" placeholder="¡Hola{nombre}! Gracias por elegirnos 🙌 Si tenés 10 segundos y nos contás en Google cómo te fue con la atención y tu pedido, nos ayudás un montón a seguir mejorando:
+
+{url}"></textarea>
+        <div class="field-hint">
+          Variables disponibles: <b>{nombre}</b> (se omite solo si el contacto no tiene nombre) y <b>{url}</b> (tu link de Google).
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Vista previa del WhatsApp</label>
+        <div id="reviewPreviewBox" class="review-preview-bubble"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" id="btnCancelReviewModal">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btnSaveReview">Guardar configuración</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Modal Carga Rápida de Catálogo -->
   <div id="catalogModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catalogModalTitle">
     <form id="catalogImportForm" class="modal-card wide">
@@ -731,7 +900,9 @@
 
       <div class="field">
         <label for="txtCatalogRaw">Pegá desde Excel / Google Sheets o cargá un CSV</label>
-        <textarea id="txtCatalogRaw" class="catalog-textarea" placeholder="sku;titulo;precio;precio_mayorista;stock;descripcion;tipo&#10;CEM-50KG;Cemento Loma Negra 50kg;11500;10200;120;Bolsa de 50kg uso general;product&#10;ARE-BOL;Arena fina bolsón 1m3;38000;34500;40;Bolsón de 1 metro cúbico;product"></textarea>
+        <textarea id="txtCatalogRaw" class="catalog-textarea" placeholder="sku;titulo;precio;precio_mayorista;stock;descripcion;tipo
+CEM-50KG;Cemento Loma Negra 50kg;11500;10200;120;Bolsa de 50kg uso general;product
+ARE-BOL;Arena fina bolsón 1m3;38000;34500;40;Bolsón de 1 metro cúbico;product"></textarea>
         <div class="field-hint">
           Acepta separadores por <b>punto y coma (;)</b>, <b>coma (,)</b> o <b>tabulación (pegado directo de Excel/Sheets)</b>. Si repetís un <b>sku</b> existente, actualiza precio y stock automáticamente.
         </div>
@@ -756,6 +927,6 @@
     </form>
   </div>
 
-  <script src="./arm-inbox.js?v=5" defer></script>
+  <script src="./arm-inbox.js?v=7" defer></script>
 </body>
 </html>
