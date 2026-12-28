@@ -84,12 +84,14 @@
   }
 
   function esc(s) {
-    return String(s ?? '')
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>')
-      .replace(/"/g, '"')
-      .replace(/'/g, ''');
+    const map = {
+      '&': '\x26amp;',
+      '<': '\x26lt;',
+      '>': '\x26gt;',
+      '"': '\x26quot;',
+      "'": '\x26#39;',
+    };
+    return String(s ?? '').replace(/[&<>"']/g, (ch) => map[ch]);
   }
 
   function showBootError(err) {
