@@ -1,14 +1,23 @@
 (function () {
+  const DEFAULT_REVIEW_TEMPLATE =
+    '¡Hola{nombre}! Gracias por elegirnos 🙌 Si tenés 10 segundos y nos contás en Google cómo te fue con la atención y tu pedido, nos ayudás un montón a seguir mejorando:\n\n{url}';
+
   const state = {
     key: localStorage.getItem('arm_panel_key') || '',
     tenant: localStorage.getItem('arm_tenant_slug') || 'corralon-piloto-sur',
     operator: localStorage.getItem('arm_operator') || 'Luis',
+    accessRole: 'tenant',
     filter: 'handoff',
     search: '',
     conversations: [],
     selectedId: null,
+    selectedConv: null,
+    selectedHandoff: null,
     lastMsgCount: 0,
     voiceConfig: { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' },
+    reviewConfig: { google_review_url: '', message_template: '' },
+    demoTenants: [],
+    demoPhoneNumberId: '',
     voicesLoaded: false,
     parsedCatalog: [],
     timer: null,
@@ -86,6 +95,26 @@
     }
   }
 
+  function updateReviewHeaderButton() {
+    const btn = $('btnReviewConfig');
+    const hasUrl = Boolean(String(state.reviewConfig?.google_review_url || '').trim());
+    btn.textContent = hasUrl ? '⭐ Reseñas ✓' : '⭐ Reseñas';
+  }
+
+  function updateChatReviewButton() {
+    const btn = $('btnSendReview');
+    const alreadySent = Boolean(state.selectedConv?.collected_slots?.review_requested_at);
+    if (alreadySent) {
+      btn.textContent = '✅ Reseña pedida';
+      btn.classList.remove('btn-review');
+      btn.classList.add('btn-ghost');
+    } else {
+      btn.textContent = '⭐ Pedir reseña';
+      btn.classList.add('btn-review');
+      btn.classList.remove('btn-ghost');
+    }
+  }
+
   function getInitials(contact) {
     const name = String(contact?.full_name || '').trim();
     if (name && name.toLowerCase() !== 'cliente') {
@@ -127,6 +156,172 @@
       },
       body: JSON.stringify({ tenantSlug: state.tenant, ...body }),
     });
+  }
+
+  // --- Admin Demo Switcher ---
+  function setDemoModalTab(tab) {
+    const isList = tab === 'list';
+    $('tabDemoList').classList.toggle('active', isList);
+    $('tabDemoCreate').classList.toggle('active', !isList);
+    $('demoListPane').classList.toggle('hidden', !isList);
+    $('demoCreateForm').classList.toggle('hidden', isList);
+  }
+
+  function parseQuickDemoLines(rawText) {
+    const lines = String(rawText || '')
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const items = [];
+    for (const line of lines) {
+      const sep = line.includes(';') ? ';' : (line.includes('\t') ? '\t' : (line.includes('-') ? '-' : ','));
+      const parts = line.split(sep).map((s) => s.trim()).filter(Boolean);
+      const title = parts[0] || '';
+      if (!title) continue;
+      const price = parts[1] ? parseArgentineNumber(parts[1]) : null;
+      const description = parts.slice(2).join(' · ');
+      items.push({ title, price, description, item_type: 'product' });
+    }
+    return items;
+  }
+
+  function switchActiveTenantView(nextSlug) {
+    state.tenant = nextSlug;
+    localStorage.setItem('arm_tenant_slug', nextSlug);
+    state.selectedId = null;
+    state.selectedConv = null;
+    state.selectedHandoff = null;
+    state.lastMsgCount = 0;
+    $('activeChat').classList.add('hidden');
+    $('emptyChat').classList.remove('hidden');
+    $('sidebar').classList.remove('hidden-mobile');
+    $('chatPane').classList.add('hidden-mobile');
+  }
+
+  function renderDemoTenants() {
+    const box = $('demoTenantList');
+    const phoneId = $('inpDemoPhoneId').value.trim() || state.demoPhoneNumberId;
+    if (!state.demoTenants.length) {
+      box.innerHTML = '<div class="field-hint">No se encontraron negocios en Supabase.</div>';
+      return;
+    }
+
+    box.innerHTML = state.demoTenants.map((t) => {
+      const isLive = Boolean(t.wa_phone_number_id && (!phoneId || t.wa_phone_number_id === phoneId));
+      const isViewing = t.slug === state.tenant;
+      return `
+        <div class="demo-card ${isLive ? 'live' : ''}">
+          <div class="demo-card-info">
+            <div class="demo-card-name">
+              <span>${esc(t.name || t.slug)}</span>
+              ${isLive ? '<span class="pill pill-green">EN VIVO WA</span>' : ''}
+              ${isViewing ? '<span class="pill pill-blue">VIENDO</span>' : ''}
+            </div>
+            <div class="demo-card-sub">${esc(t.slug)} · ${esc(t.vertical || 'general')}</div>
+          </div>
+          <div class="demo-card-actions">
+            <button type="button" class="btn-ghost btn-sm btn-reset-demo" data-slug="${esc(t.slug)}">🧹 Reiniciar</button>
+            <button type="button" class="${isLive ? 'btn-green' : 'btn-primary'} btn-sm btn-activate-demo" data-slug="${esc(t.slug)}">
+              ${isLive ? 'Ver panel' : 'Activar'}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    box.querySelectorAll('.btn-activate-demo').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const slug = btn.dataset.slug;
+        btn.disabled = true;
+        btn.textContent = 'Activando...';
+        try {
+          await apiPost('/api/arm/action', {
+            action: 'activate_demo_tenant',
+            targetSlug: slug,
+            phoneNumberId: $('inpDemoPhoneId').value.trim(),
+          });
+          switchActiveTenantView(slug);
+          await loadList();
+          closeDemoModal();
+          showToast(`⚡ Listo: tu línea demo ahora responde como "${slug}".`, 'success', 6000);
+        } catch (err) {
+          showToast(err.message, 'error', 7000);
+          btn.disabled = false;
+          btn.textContent = 'Activar';
+        }
+      });
+    });
+
+    box.querySelectorAll('.btn-reset-demo').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const slug = btn.dataset.slug;
+        btn.disabled = true;
+        btn.textContent = '...';
+        try {
+          const res = await apiPost('/api/arm/action', {
+            action: 'reset_demo_chats',
+            targetSlug: slug,
+          });
+          showToast(`🧹 Reiniciado (${res.closedCount} chats cerrados). Tu Teléfono 1 arranca de cero.`, 'success');
+          if (slug === state.tenant) {
+            switchActiveTenantView(slug);
+            await loadList();
+          }
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '🧹 Reiniciar';
+        }
+      });
+    });
+  }
+
+  async function openDemoModal() {
+    setDemoModalTab('list');
+    $('demoModalBackdrop').classList.remove('hidden');
+    $('demoTenantList').innerHTML = '<div class="field-hint">Cargando negocios...</div>';
+    try {
+      const res = await apiPost('/api/arm/action', { action: 'list_tenants' });
+      state.demoTenants = res.tenants || [];
+      state.demoPhoneNumberId = res.demoPhoneNumberId || '';
+      if (!$('inpDemoPhoneId').value.trim() && state.demoPhoneNumberId) {
+        $('inpDemoPhoneId').value = state.demoPhoneNumberId;
+      }
+      renderDemoTenants();
+    } catch (err) {
+      $('demoTenantList').innerHTML = `<div class="warn-box">${esc(err.message)}</div>`;
+    }
+  }
+
+  function closeDemoModal() {
+    $('demoModalBackdrop').classList.add('hidden');
+  }
+
+  // Modal de Reseñas de Google
+  function renderReviewPreview() {
+    const url = $('inpReviewUrl').value.trim() || 'https://g.page/r/tu-negocio/review';
+    const tpl = $('inpReviewTemplate').value.trim() || DEFAULT_REVIEW_TEMPLATE;
+    let msg = tpl.replace(/\s*\{nombre\}/gi, ' Juan');
+    if (/\{url\}/i.test(msg)) {
+      msg = msg.replace(/\{url\}/gi, url);
+    } else {
+      msg = `${msg}\n\n${url}`;
+    }
+    $('reviewPreviewBox').textContent = msg;
+  }
+
+  function openReviewModal() {
+    $('inpReviewUrl').value = state.reviewConfig?.google_review_url || '';
+    $('inpReviewTemplate').value = state.reviewConfig?.message_template || '';
+    renderReviewPreview();
+    $('reviewModalBackdrop').classList.remove('hidden');
+  }
+
+  function closeReviewModal() {
+    $('reviewModalBackdrop').classList.add('hidden');
   }
 
   // Parser flexible de CSV / TSV (Excel y Google Sheets en español)
@@ -376,7 +571,11 @@
         : '';
 
       const reason = c.open_handoff?.reason
-        || Object.values(c.collected_slots || {}).slice(0, 2).join(' · ')
+        || Object.entries(c.collected_slots || {})
+          .filter(([k]) => k !== 'review_requested_at')
+          .map(([, v]) => v)
+          .slice(0, 2)
+          .join(' · ')
         || c.current_step
         || '';
 
@@ -407,15 +606,22 @@
   async function loadList() {
     const data = await apiGet(`/api/arm/inbox?tenantSlug=${encodeURIComponent(state.tenant)}`);
     state.conversations = data.conversations || [];
-    $('tenantBadge').textContent = data.tenant?.slug || state.tenant;
+    state.accessRole = data.tenant?.access_role || 'tenant';
+    $('tenantBadge').textContent = data.tenant?.name || data.tenant?.slug || state.tenant;
 
+    const isAdmin = state.accessRole === 'admin';
     const roleBadge = $('roleBadge');
-    roleBadge.textContent = data.tenant?.access_role === 'admin' ? 'Admin' : 'Cliente';
+    roleBadge.textContent = isAdmin ? 'Admin' : 'Cliente';
     roleBadge.classList.remove('hidden');
+    $('btnDemoSwitcher').classList.toggle('hidden', !isAdmin);
 
     if (data.tenant?.voice_config) {
       state.voiceConfig = data.tenant.voice_config;
       updateVoiceButton();
+    }
+    if (data.tenant?.review_config) {
+      state.reviewConfig = data.tenant.review_config;
+      updateReviewHeaderButton();
     }
     $('syncLabel').textContent = `Actualizado ${fmtTime(new Date().toISOString())}`;
     renderList();
@@ -436,6 +642,11 @@
     );
     const { conversation, contact, messages, handoffs } = data;
 
+    const openHandoff = (handoffs || []).find((h) => !h.resolved_at) || null;
+    state.selectedConv = conversation;
+    state.selectedHandoff = openHandoff;
+    updateChatReviewButton();
+
     $('emptyChat').classList.add('hidden');
     $('activeChat').classList.remove('hidden');
 
@@ -446,7 +657,6 @@
     $('chatTestPill').classList.toggle('hidden', !isSimulatedNumber(contact?.external_id));
 
     const isPaused = conversation.status !== 'ai_active';
-    const openHandoff = (handoffs || []).find((h) => !h.resolved_at);
 
     const pill = $('chatStatusPill');
     pill.className = `pill ${isPaused ? 'pill-amber' : 'pill-green'}`;
@@ -469,7 +679,12 @@
     }
 
     $('slotsWrap').innerHTML = slots
-      .map(([k, v]) => `<span class="slot-chip"><b>${esc(k)}:</b> ${esc(v)}</span>`)
+      .map(([k, v]) => {
+        if (k === 'review_requested_at') {
+          return `<span class="slot-chip"><b>⭐ Reseña pedida:</b> ${esc(fmtTime(v))}</span>`;
+        }
+        return `<span class="slot-chip"><b>${esc(k)}:</b> ${esc(v)}</span>`;
+      })
       .join('');
 
     const msgBox = $('messagesBox');
@@ -511,6 +726,7 @@
       if (action === 'pause_bot') showToast('Bot pausado: ahora atendés en modo humano.', 'info');
       if (action === 'resume_bot') showToast('Handoff cerrado y bot IA reactivado.', 'success');
       if (action === 'send_reply') showToast('Respuesta enviada al WhatsApp del cliente.', 'success');
+      if (action === 'send_review_request') showToast('⭐ Invitación de reseña enviada al WhatsApp del cliente.', 'success');
 
       await Promise.all([loadList(), selectConversation(state.selectedId, true)]);
     } catch (err) {
@@ -621,6 +837,56 @@
       }
     });
 
+    // Modal Admin Demo Switcher
+    $('btnDemoSwitcher').addEventListener('click', openDemoModal);
+    $('btnCloseDemoModal').addEventListener('click', closeDemoModal);
+    $('btnCancelDemoCreate').addEventListener('click', () => setDemoModalTab('list'));
+    $('tabDemoList').addEventListener('click', () => setDemoModalTab('list'));
+    $('tabDemoCreate').addEventListener('click', () => setDemoModalTab('create'));
+    $('demoModalBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('demoModalBackdrop')) closeDemoModal();
+    });
+
+    $('demoCreateForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = $('inpNewDemoName').value.trim();
+      if (!name) return;
+
+      const btn = $('btnCreateQuickDemo');
+      btn.disabled = true;
+      btn.textContent = 'Creando y activando...';
+      try {
+        const items = parseQuickDemoLines($('inpNewDemoItems').value);
+        const res = await apiPost('/api/arm/action', {
+          action: 'create_quick_demo',
+          name,
+          verticalKey: $('selNewDemoVertical').value,
+          voiceMode: $('selNewDemoVoice').value,
+          googleReviewUrl: $('inpNewDemoReview').value.trim(),
+          phoneNumberId: $('inpDemoPhoneId').value.trim(),
+          items,
+          activateNow: true,
+        });
+
+        $('inpNewDemoName').value = '';
+        $('inpNewDemoItems').value = '';
+        $('inpNewDemoReview').value = '';
+        switchActiveTenantView(res.tenant.slug);
+        await loadList();
+        closeDemoModal();
+        showToast(
+          `🚀 "${res.tenant.name}" creado con ${res.itemsCreated} ítems y activado en WhatsApp.`,
+          'success',
+          6500
+        );
+      } catch (err) {
+        showToast(err.message, 'error', 7500);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🚀 Crear y activar ahora';
+      }
+    });
+
     // Modal de Voz
     $('btnVoiceConfig').addEventListener('click', openVoiceModal);
     $('btnCloseVoiceModal').addEventListener('click', closeVoiceModal);
@@ -673,6 +939,73 @@
       }
     });
 
+    // Modal de Reseñas de Google
+    $('btnReviewConfig').addEventListener('click', openReviewModal);
+    $('btnCloseReviewModal').addEventListener('click', closeReviewModal);
+    $('btnCancelReviewModal').addEventListener('click', closeReviewModal);
+    $('reviewModalBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('reviewModalBackdrop')) closeReviewModal();
+    });
+    $('inpReviewUrl').addEventListener('input', renderReviewPreview);
+    $('inpReviewTemplate').addEventListener('input', renderReviewPreview);
+
+    $('reviewConfigForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('btnSaveReview');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      try {
+        const res = await apiPost('/api/arm/action', {
+          action: 'update_review_config',
+          googleReviewUrl: $('inpReviewUrl').value.trim(),
+          messageTemplate: $('inpReviewTemplate').value.trim(),
+        });
+        state.reviewConfig = res.review_config;
+        updateReviewHeaderButton();
+        closeReviewModal();
+        showToast('Configuración de reseñas de Google guardada.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error', 7000);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Guardar configuración';
+      }
+    });
+
+    // Botón Pedir reseña dentro del chat
+    $('btnSendReview').addEventListener('click', async () => {
+      if (!state.selectedId) return;
+      if (!String(state.reviewConfig?.google_review_url || '').trim()) {
+        showToast('Primero pegá el link de Google Reviews de este negocio.', 'info');
+        openReviewModal();
+        return;
+      }
+
+      const isRedHandoff = state.selectedHandoff &&
+        String(state.selectedHandoff.priority || '').toLowerCase() === 'rojo';
+      if (isRedHandoff) {
+        const ok = window.confirm(
+          '⚠️ Esta conversación tiene una alerta ROJA abierta (posible reclamo). ¿Seguro que querés pedirle una reseña pública en Google ahora?'
+        );
+        if (!ok) return;
+      }
+
+      if (state.selectedConv?.collected_slots?.review_requested_at) {
+        const ok = window.confirm('Ya se le envió el link de reseña a este cliente. ¿Querés reenviárselo?');
+        if (!ok) return;
+      }
+
+      const btn = $('btnSendReview');
+      btn.disabled = true;
+      btn.textContent = 'Enviando...';
+      try {
+        await runAction('send_review_request');
+      } finally {
+        btn.disabled = false;
+        updateChatReviewButton();
+      }
+    });
+
     // Modal de Catálogo
     $('btnCatalogModal').addEventListener('click', openCatalogModal);
     $('btnCloseCatalogModal').addEventListener('click', closeCatalogModal);
@@ -721,7 +1054,9 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (!$('demoModalBackdrop').classList.contains('hidden')) closeDemoModal();
         if (!$('voiceModalBackdrop').classList.contains('hidden')) closeVoiceModal();
+        if (!$('reviewModalBackdrop').classList.contains('hidden')) closeReviewModal();
         if (!$('catalogModalBackdrop').classList.contains('hidden')) closeCatalogModal();
       }
     });
@@ -776,9 +1111,9 @@
       }
     });
 
-    document.querySelectorAll('.tab').forEach((t) => {
+    document.querySelectorAll('.tab[data-filter]').forEach((t) => {
       t.addEventListener('click', () => {
-        document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
+        document.querySelectorAll('.tab[data-filter]').forEach((x) => x.classList.remove('active'));
         t.classList.add('active');
         state.filter = t.dataset.filter;
         renderList();
