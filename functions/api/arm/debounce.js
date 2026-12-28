@@ -26,10 +26,6 @@ async function sbFetch(env, path, options = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-/**
- * Encola un mensaje entrante, espera ventana de silencio y reclama la ráfaga completa.
- * Devuelve { shouldProcess: false } si el mensaje fue duplicado o absorbido por uno posterior.
- */
 export async function enqueueAndWaitForBurst(env, {
   tenantKey,
   externalUserId,
@@ -37,9 +33,8 @@ export async function enqueueAndWaitForBurst(env, {
   messageText = '',
   mediaType = 'text',
   mediaPayload = null,
-  debounceMs = 3500,
+  debounceMs = 6000,
 }) {
-  // 1. Insertar en buffer ignorando reintentos duplicados de Meta por wa_message_id
   const inserted = await sbFetch(env, 'arm_inbound_buffer?on_conflict=wa_message_id', {
     method: 'POST',
     headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
@@ -58,18 +53,18 @@ export async function enqueueAndWaitForBurst(env, {
     return { shouldProcess: false, reason: 'duplicate_wa_message_id' };
   }
 
-  // 2. Ventana de silencio: si el usuario sigue tipeando, el siguiente mensaje absorberá este
-  await sleep(debounceMs);
+  if (debounceMs > 0) {
+    await sleep(debounceMs);
+  }
 
-  // 3. Intentar reclamar la ráfaga (reintenta si el turno anterior aún está llamando a Gemini)
-  for (let attempt = 0; attempt < 15; attempt++) {
+  for (let attempt = 0; attempt < 18; attempt++) {
     const res = await sbFetch(env, 'rpc/arm_claim_inbound_batch', {
       method: 'POST',
       body: JSON.stringify({
         p_tenant_key: String(tenantKey),
         p_external_user_id: String(externalUserId),
         p_my_id: myRow.id,
-        p_lock_ttl_seconds: 25,
+        p_lock_ttl_seconds: 18,
       }),
     });
 
@@ -80,7 +75,6 @@ export async function enqueueAndWaitForBurst(env, {
         .filter(Boolean)
         .join('\n');
 
-      // Si hubo audio o imagen dentro de la ráfaga, conserva el último adjunto
       const lastMediaMsg = [...msgs].reverse().find((m) => m.media_type && m.media_type !== 'text');
 
       return {
@@ -96,15 +90,30 @@ export async function enqueueAndWaitForBurst(env, {
     }
 
     if (res?.status === 'busy') {
-      await sleep(1000);
+      await sleep(800);
       continue;
     }
 
-    // 'superseded' o 'empty': otro worker ya procesó o procesará este mensaje
     return { shouldProcess: false, reason: res?.status || 'superseded' };
   }
 
-  return { shouldProcess: false, reason: 'lock_timeout' };
+  // Fallback seguro: nunca descartar una nota de voz o mensaje en silencio por timeout de candado
+  console.warn('Debounce lock_timeout: procesando mensaje individual sin esperar más');
+  await sbFetch(env, `arm_inbound_buffer?id=eq.${myRow.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ processed_at: new Date().toISOString() }),
+  }).catch(() => {});
+
+  return {
+    shouldProcess: true,
+    lockKey: null,
+    lockToken: null,
+    batchCount: 1,
+    combinedText: String(messageText || '').trim(),
+    latestWaMessageId: waMessageId,
+    mediaType: mediaType || 'text',
+    mediaPayload: mediaPayload || null,
+  };
 }
 
 export async function releaseTurnLock(env, lockKey, lockToken) {
