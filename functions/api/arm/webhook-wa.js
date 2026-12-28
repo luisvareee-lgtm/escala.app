@@ -1,12 +1,19 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Notas de Voz Nativas + Alertas)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Debounce Anti-Ráfaga + Notas de Voz + Alertas)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
+import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 const MAX_MEDIA_BYTES = 7 * 1024 * 1024; // 7 MB límite seguro para Cloudflare Workers
+const DEBOUNCE_WINDOW_MS = 3500; // Espera 3,5s para agrupar mensajes en ráfaga
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function normalizeMimeType(mime, fallback = 'audio/ogg') {
+  const clean = String(mime || fallback).split(';')[0].trim().toLowerCase();
+  return clean || fallback;
 }
 
 function arrayBufferToBase64(buffer) {
@@ -140,7 +147,7 @@ async function downloadWaMedia(mediaId, accessToken, fallbackMime) {
 
     return {
       ok: true,
-      mimeType: meta.mime_type || fallbackMime,
+      mimeType: normalizeMimeType(meta.mime_type, fallbackMime),
       base64: arrayBufferToBase64(buffer),
     };
   } catch (err) {
@@ -242,7 +249,7 @@ async function notifyOwnerIfNewHandoff(env, { tenant, phoneNumberId, accessToken
     const priorityEmoji = String(handoff.priority || '').toLowerCase() === 'rojo' ? '🔴 ROJO' : '🟡 AMARILLO';
     const slots = conv.collected_slots && typeof conv.collected_slots === 'object' ? conv.collected_slots : {};
     const slotLines = Object.entries(slots)
-      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+      .filter(([k, v]) => k !== 'review_requested_at' && v !== null && v !== undefined && String(v).trim() !== '')
       .map(([k, v]) => `• ${k}: ${v}`)
       .join('\n');
 
@@ -285,7 +292,7 @@ function extractIncomingPayload(msg) {
       mediaMeta: {
         id: msg.audio.id,
         type: 'audio',
-        mimeType: msg.audio.mime_type || 'audio/ogg',
+        mimeType: normalizeMimeType(msg.audio.mime_type, 'audio/ogg'),
         caption: '',
       },
     };
@@ -296,13 +303,13 @@ function extractIncomingPayload(msg) {
       mediaMeta: {
         id: msg.image.id,
         type: 'image',
-        mimeType: msg.image.mime_type || 'image/jpeg',
+        mimeType: normalizeMimeType(msg.image.mime_type, 'image/jpeg'),
         caption: msg.image.caption?.trim() || '',
       },
     };
   }
   if (msg.type === 'document' && msg.document?.id) {
-    const mime = String(msg.document.mime_type || '').toLowerCase();
+    const mime = normalizeMimeType(msg.document.mime_type, 'application/octet-stream');
     const caption = msg.document.caption?.trim() || '';
     if (mime === 'application/pdf' || mime.startsWith('image/')) {
       return {
@@ -337,103 +344,149 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
     return;
   }
 
-  // Marca el mensaje como leído (doble tilde azul)
+  // Marca el mensaje como leído de inmediato (doble tilde azul)
   await waGraphPost(phoneNumberId, tenant.accessToken, {
     messaging_product: 'whatsapp',
     status: 'read',
     message_id: msg.id,
   }).catch(() => {});
 
-  let mediaAttachment = null;
-  if (mediaMeta) {
-    const downloaded = await downloadWaMedia(mediaMeta.id, tenant.accessToken, mediaMeta.mimeType);
-    mediaAttachment = {
-      type: mediaMeta.type,
-      mimeType: downloaded.mimeType || mediaMeta.mimeType,
-      base64: downloaded.ok ? downloaded.base64 : null,
-      caption: mediaMeta.caption || '',
-      error: downloaded.ok ? null : downloaded.error,
-    };
+  // 1. Debounce anti-ráfaga + candado por conversación en Supabase
+  let burst = null;
+  try {
+    burst = await enqueueAndWaitForBurst(env, {
+      tenantKey: tenant.tenantSlug,
+      externalUserId: msg.from,
+      waMessageId: msg.id,
+      messageText: text,
+      mediaType: mediaMeta ? mediaMeta.type : 'text',
+      mediaPayload: mediaMeta,
+      debounceMs: DEBOUNCE_WINDOW_MS,
+    });
+  } catch (err) {
+    console.error('Debounce no disponible (revisá el SQL en Supabase), sigo en modo directo:', err.message);
   }
 
-  const startedAtIso = new Date(Date.now() - 5000).toISOString();
+  // Si fue duplicado o lo absorbió un mensaje más reciente de la misma ráfaga, salimos sin contestar doble
+  if (burst && !burst.shouldProcess) {
+    return;
+  }
 
-  const result = await runArmOrchestrator(env, {
-    tenantSlug: tenant.tenantSlug,
-    channel: 'whatsapp',
-    externalUserId: msg.from,
-    waMessageId: msg.id,
-    userMessage: text,
-    mediaType: mediaMeta ? mediaMeta.type : 'text',
-    mediaAttachment,
-  });
+  const finalUserText = burst ? burst.combinedText : text;
+  const finalWaMessageId = burst ? burst.latestWaMessageId : msg.id;
+  const activeMediaMeta = burst ? burst.mediaPayload : mediaMeta;
+  const activeMediaType = activeMediaMeta ? activeMediaMeta.type : (burst ? burst.mediaType : 'text');
 
-  if (result.skipped) return;
+  try {
+    let mediaAttachment = null;
+    if (activeMediaMeta?.id) {
+      const downloaded = await downloadWaMedia(
+        activeMediaMeta.id,
+        tenant.accessToken,
+        activeMediaMeta.mimeType
+      );
+      mediaAttachment = {
+        type: activeMediaMeta.type,
+        mimeType: normalizeMimeType(downloaded.mimeType, activeMediaMeta.mimeType),
+        base64: downloaded.ok ? downloaded.base64 : null,
+        caption: activeMediaMeta.caption || '',
+        error: downloaded.ok ? null : downloaded.error,
+      };
+    }
 
-  let targetTo = msg.from;
-  let sentVoice = false;
+    const startedAtIso = new Date(Date.now() - 5000).toISOString();
 
-  // Respuesta en nota de voz nativa (si está habilitada y aplica; si falla, cae a texto)
-  if (
-    shouldSendAsVoice({
-      mode: result.voiceConfig?.mode,
-      incomingMediaType: mediaMeta ? mediaMeta.type : 'text',
-      bubbles: result.bubbles,
-    })
-  ) {
-    const speechText = cleanTextForSpeech(result.bubbles);
-    const tts = await synthesizeSpeech(env, speechText, result.voiceConfig);
-    if (tts.ok) {
-      const uploaded = await uploadWaMedia(phoneNumberId, tenant.accessToken, tts);
-      if (uploaded.ok) {
-        const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
-          type: 'audio',
-          audio: {
-            id: uploaded.mediaId,
-            ...(tts.isVoiceNote ? { voice: true } : {}),
-          },
-        });
-        if (sent.ok) {
-          sentVoice = true;
-          if (sent.resolvedTo) targetTo = sent.resolvedTo;
+    let result;
+    try {
+      result = await runArmOrchestrator(env, {
+        tenantSlug: tenant.tenantSlug,
+        channel: 'whatsapp',
+        externalUserId: msg.from,
+        waMessageId: finalWaMessageId,
+        userMessage: finalUserText,
+        mediaType: activeMediaType,
+        mediaAttachment,
+      });
+    } catch (err) {
+      console.error('Error en runArmOrchestrator:', err);
+      await sendWaMessage(phoneNumberId, tenant.accessToken, msg.from, {
+        type: 'text',
+        text: { body: 'Dame un minutito que se me trabó el sistema, ya te respondo bien 👍' },
+      });
+      return;
+    }
+
+    if (result.skipped) return;
+
+    let targetTo = msg.from;
+    let sentVoice = false;
+
+    // Respuesta en nota de voz nativa (si está habilitada y aplica; si falla, cae a texto)
+    if (
+      shouldSendAsVoice({
+        mode: result.voiceConfig?.mode,
+        incomingMediaType: activeMediaType,
+        bubbles: result.bubbles,
+      })
+    ) {
+      const speechText = cleanTextForSpeech(result.bubbles);
+      const tts = await synthesizeSpeech(env, speechText, result.voiceConfig);
+      if (tts.ok) {
+        const uploaded = await uploadWaMedia(phoneNumberId, tenant.accessToken, tts);
+        if (uploaded.ok) {
+          const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+            type: 'audio',
+            audio: {
+              id: uploaded.mediaId,
+              ...(tts.isVoiceNote ? { voice: true } : {}),
+            },
+          });
+          if (sent.ok) {
+            sentVoice = true;
+            if (sent.resolvedTo) targetTo = sent.resolvedTo;
+          } else {
+            console.error('Fallback a texto (sendWaMessage audio falló)');
+          }
         } else {
-          console.error('Fallback a texto (sendWaMessage audio falló)');
+          console.error('Fallback a texto (uploadWaMedia falló):', uploaded.error);
         }
       } else {
-        console.error('Fallback a texto (uploadWaMedia falló):', uploaded.error);
+        console.error('Fallback a texto (TTS falló):', tts.error);
       }
-    } else {
-      console.error('Fallback a texto (TTS falló):', tts.error);
     }
-  }
 
-  if (!sentVoice) {
-    for (let i = 0; i < (result.bubbles || []).length; i++) {
-      if (i > 0) await sleep(1200);
-      const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
-        type: 'text',
-        text: { body: result.bubbles[i] },
+    if (!sentVoice) {
+      for (let i = 0; i < (result.bubbles || []).length; i++) {
+        if (i > 0) await sleep(1200);
+        const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+          type: 'text',
+          text: { body: result.bubbles[i] },
+        });
+        if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
+      }
+    }
+
+    for (const mediaUrl of result.mediaUrls || []) {
+      await sleep(600);
+      await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+        type: 'image',
+        image: { link: mediaUrl },
       });
-      if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
+    }
+
+    await notifyOwnerIfNewHandoff(env, {
+      tenant,
+      phoneNumberId,
+      accessToken: tenant.accessToken,
+      externalUserId: msg.from,
+      appOrigin,
+      startedAtIso,
+    });
+  } finally {
+    if (burst?.lockKey) {
+      await releaseTurnLock(env, burst.lockKey, burst.lockToken);
     }
   }
-
-  for (const mediaUrl of result.mediaUrls || []) {
-    await sleep(600);
-    await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
-      type: 'image',
-      image: { link: mediaUrl },
-    });
-  }
-
-  await notifyOwnerIfNewHandoff(env, {
-    tenant,
-    phoneNumberId,
-    accessToken: tenant.accessToken,
-    externalUserId: msg.from,
-    appOrigin,
-    startedAtIso,
-  });
 }
 
 export async function onRequestGet({ request, env }) {
