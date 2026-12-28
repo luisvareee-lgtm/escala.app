@@ -1,4 +1,4 @@
-// API del Panel de Handoff e Inbox (GET lista de chats o detalle de una conversación)
+// API del Panel de Handoff e Inbox (Auth por panel_key del tenant o ARM_PANEL_KEY admin)
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -16,31 +16,35 @@ function json(data, status = 200) {
   });
 }
 
-function checkAuth(request, env) {
-  const expected = String(env.ARM_PANEL_KEY || '').trim();
-  if (!expected) {
+function checkTenantAuth(request, env, rawTenant) {
+  const adminKey = String(env.ARM_PANEL_KEY || '').trim();
+  const tenantKey = String(rawTenant?.panel_key || '').trim();
+  const provided = String(request.headers.get('x-arm-key') || '').trim();
+
+  if (!adminKey && !tenantKey) {
     return {
       ok: false,
       status: 500,
-      error: 'Falta configurar ARM_PANEL_KEY en Cloudflare (Vista previa) y reintentar el deploy.',
+      error: 'Falta configurar ARM_PANEL_KEY en Cloudflare o panel_key en arm_tenants.',
     };
   }
-  const provided = String(request.headers.get('x-arm-key') || '').trim();
-  if (!provided || provided !== expected) {
-    return {
-      ok: false,
-      status: 401,
-      error: 'ARM_PANEL_KEY incorrecta.',
-    };
+
+  if (adminKey && provided === adminKey) {
+    return { ok: true, role: 'admin' };
   }
-  return { ok: true };
+
+  if (tenantKey && provided === tenantKey) {
+    return { ok: true, role: 'tenant' };
+  }
+
+  return { ok: false, status: 401, error: 'Clave inválida para este negocio.' };
 }
 
 async function sbGet(env, path) {
   const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
   if (!baseUrl || !serviceKey) {
-    throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Cloudflare (Vista previa).');
+    throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Cloudflare.');
   }
   const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
     headers: {
@@ -58,9 +62,6 @@ export async function onRequestOptions() {
 }
 
 export async function onRequestGet({ request, env }) {
-  const auth = checkAuth(request, env);
-  if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
-
   try {
     const url = new URL(request.url);
     const tenantSlug = (url.searchParams.get('tenantSlug') || env.WA_DEFAULT_TENANT_SLUG || 'corralon-piloto-sur').trim();
@@ -71,9 +72,18 @@ export async function onRequestGet({ request, env }) {
       `arm_tenants?select=*&slug=eq.${encodeURIComponent(tenantSlug)}&limit=1`
     );
     const rawTenant = tenants[0];
+
     if (!rawTenant) {
-      return json({ ok: false, error: `Tenant no encontrado: ${tenantSlug}` }, 404);
+      const provided = String(request.headers.get('x-arm-key') || '').trim();
+      const adminKey = String(env.ARM_PANEL_KEY || '').trim();
+      if (adminKey && provided === adminKey) {
+        return json({ ok: false, error: `Tenant no encontrado: ${tenantSlug}` }, 404);
+      }
+      return json({ ok: false, error: 'Clave o slug de negocio inválido.' }, 401);
     }
+
+    const auth = checkTenantAuth(request, env, rawTenant);
+    if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
 
     const cfg = rawTenant.agent_config && typeof rawTenant.agent_config === 'object'
       ? rawTenant.agent_config
@@ -82,9 +92,11 @@ export async function onRequestGet({ request, env }) {
     const tenant = {
       id: rawTenant.id,
       slug: rawTenant.slug,
+      name: rawTenant.name || rawTenant.slug,
       wa_phone_number_id: rawTenant.wa_phone_number_id || null,
       owner_whatsapp: rawTenant.owner_whatsapp || null,
       is_active: rawTenant.is_active,
+      access_role: auth.role,
       voice_config: {
         mode: cfg.modules_enabled?.voice_replies || 'off',
         provider: cfg.tone?.tts_provider || 'elevenlabs',
@@ -100,7 +112,7 @@ export async function onRequestGet({ request, env }) {
       );
       const conversation = convs[0];
       if (!conversation) {
-        return json({ ok: false, error: 'Conversación no encontrada' }, 404);
+        return json({ ok: false, error: 'Conversación no encontrada en este tenant.' }, 404);
       }
 
       const [contacts, messages, handoffs] = await Promise.all([
