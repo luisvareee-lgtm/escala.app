@@ -1,10 +1,156 @@
-// Acciones del Panel: send_reply, pause_bot, resume_bot, update_voice_config, list_voices, list_catalog, import_catalog
+// Acciones del Panel + Admin Demo Switcher (list_tenants, activate_demo_tenant, reset_demo_chats, create_quick_demo)
 const GRAPH_API_VERSION = 'v22.0';
+
+const DEFAULT_REVIEW_TEMPLATE =
+  '¡Hola{nombre}! Gracias por elegirnos 🙌 Si tenés 10 segundos y nos contás en Google cómo te fue con la atención y tu pedido, nos ayudás un montón a seguir mejorando:\n\n{url}';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, x-arm-key',
+};
+
+const DEMO_VERTICAL_PRESETS = {
+  corralon: {
+    label: 'Corralón / Mayorista',
+    vertical: 'corralon',
+    assistant_role: 'asesor de ventas y presupuestos',
+    required_slots: [
+      { key: 'localidad', label: 'Barrio o localidad de entrega' },
+      { key: 'modalidad', label: 'Retiro en local o envío' },
+    ],
+    handoff_triggers: [
+      { code: 'reclamo', priority: 'rojo', description: 'Material roto, faltante o queja' },
+      { code: 'comprobante_pago', priority: 'amarillo', description: 'Cliente envía comprobante de transferencia' },
+      { code: 'pedido_confirmado', priority: 'amarillo', description: 'Cliente confirma compra o pide cuenta para señar' },
+    ],
+    custom_instructions:
+      'Respetá unidades exactas (bolsa, bolsón, metro). Consultá envío según localidad y nunca confirmes acreditación de transferencias sin revisión humana.',
+    starter_items: [
+      { sku: 'CEM-50', title: 'Cemento Portland 50kg', price: 12500, stock: 120, desc: 'Bolsa de 50kg uso general', type: 'product' },
+      { sku: 'CAL-25', title: 'Cal hidráulica 25kg', price: 6800, stock: 90, desc: 'Bolsa de 25kg', type: 'product' },
+      { sku: 'ARE-1M3', title: 'Arena fina bolsón 1m3', price: 46000, stock: 35, desc: 'Bolsón de 1 metro cúbico', type: 'product' },
+      { sku: 'POL-ENVIO', title: 'Política de envíos', price: 0, stock: 999, desc: 'Envíos en el día en la zona. Bonificado en compras mayores a $250.000.', type: 'policy' },
+      { sku: 'POL-PAGO', title: 'Medios de pago', price: 0, stock: 999, desc: 'Efectivo, transferencia bancaria, Mercado Pago y débito.', type: 'policy' },
+    ],
+  },
+  bazar: {
+    label: 'Bazar / Hogar / Comercio',
+    vertical: 'bazar_hogar',
+    assistant_role: 'asesor comercial',
+    required_slots: [
+      { key: 'tipo_cliente', label: 'Compra minorista o mayorista' },
+      { key: 'localidad', label: 'Zona de entrega o retiro' },
+    ],
+    handoff_triggers: [
+      { code: 'reclamo', priority: 'rojo', description: 'Producto fallado o cambio' },
+      { code: 'comprobante_pago', priority: 'amarillo', description: 'Comprobante de transferencia o seña' },
+      { code: 'pedido_mayorista', priority: 'amarillo', description: 'Pedido por bulto cerrado o compra grande' },
+    ],
+    custom_instructions:
+      'Informá precio minorista y aclarale si lleva cantidad que consulte descuento mayorista. Pasá siempre totales exactos.',
+    starter_items: [
+      { sku: 'TER-1L', title: 'Termo acero inoxidable 1L', price: 24900, stock: 45, desc: 'Doble capa térmica, tapa cebadora', type: 'product' },
+      { sku: 'SET-TUP', title: 'Set herméticos x6 unidades', price: 16500, stock: 60, desc: 'Aptos freezer y microondas', type: 'product' },
+      { sku: 'JAR-ELEC', title: 'Pava eléctrica corte mate 1.7L', price: 32000, stock: 25, desc: 'Acero inoxidable con corte automático', type: 'product' },
+      { sku: 'POL-ENVIO', title: 'Envíos y retiros', price: 0, stock: 999, desc: 'Retiro en el local sin cargo o envío por moto en el día.', type: 'policy' },
+      { sku: 'POL-PAGO', title: 'Medios de pago', price: 0, stock: 999, desc: 'Transferencia, Mercado Pago, efectivo y tarjetas en 3 cuotas.', type: 'policy' },
+    ],
+  },
+  veterinaria: {
+    label: 'Veterinaria / Peluquería Canina',
+    vertical: 'veterinaria_pet',
+    assistant_role: 'recepcionista y asesor de turnos',
+    required_slots: [
+      { key: 'mascota', label: 'Tipo de mascota, raza o tamaño' },
+      { key: 'servicio', label: 'Consulta, vacuna, alimento o peluquería' },
+      { key: 'franja_horaria', label: 'Día y horario preferido' },
+    ],
+    handoff_triggers: [
+      { code: 'urgencia_medica', priority: 'rojo', description: 'Síntomas graves, accidente, sangrado o urgencia veterinaria' },
+      { code: 'confirmar_turno', priority: 'amarillo', description: 'Cliente listo para confirmar día y hora en agenda' },
+      { code: 'reclamo', priority: 'rojo', description: 'Disconformidad con atención o servicio' },
+    ],
+    custom_instructions:
+      'Nunca des diagnósticos médicos ni indiques medicamentos. Ante síntomas urgentes, derivá de inmediato con prioridad rojo. Para turnos, recolectá mascota, tamaño y franja horaria y derivá para confirmar agenda.',
+    starter_items: [
+      { sku: 'CON-VET', title: 'Consulta clínica veterinaria', price: 18000, stock: 999, desc: 'Revisión general con médico veterinario', type: 'service' },
+      { sku: 'BAN-CH', title: 'Baño y corte raza chica', price: 22000, stock: 999, desc: 'Incluye baño, secado, corte de uñas y limpieza de oídos', type: 'service' },
+      { sku: 'VAC-SEX', title: 'Vacuna séxtuple canina', price: 21000, stock: 50, desc: 'Aplicación y registro en libreta sanitaria', type: 'service' },
+      { sku: 'POL-TURNOS', title: 'Política de turnos', price: 0, stock: 999, desc: 'Peluquería con turno previo. Urgencias por orden de llegada con aviso.', type: 'policy' },
+      { sku: 'POL-PAGO', title: 'Medios de pago', price: 0, stock: 999, desc: 'Efectivo, transferencia y Mercado Pago.', type: 'policy' },
+    ],
+  },
+  estetica: {
+    label: 'Estética / Peluquería / Consultorio',
+    vertical: 'estetica_salud',
+    assistant_role: 'recepcionista de turnos y consultas',
+    required_slots: [
+      { key: 'servicio', label: 'Tratamiento o servicio buscado' },
+      { key: 'franja_horaria', label: 'Día y franja horaria preferida' },
+    ],
+    handoff_triggers: [
+      { code: 'confirmar_turno', priority: 'amarillo', description: 'Cliente quiere reservar horario definitivo' },
+      { code: 'comprobante_sena', priority: 'amarillo', description: 'Envío de comprobante de seña' },
+      { code: 'reclamo', priority: 'rojo', description: 'Reclamo o cancelación urgente' },
+    ],
+    custom_instructions:
+      'Atendé con calidez y respuestas claras. Informá duración y precio del servicio, pedí franja horaria preferida y derivá al equipo para confirmar el horario exacto.',
+    starter_items: [
+      { sku: 'MAN-SEMI', title: 'Manicura semipermanente', price: 15000, stock: 999, desc: 'Duración aproximada 45 minutos', type: 'service' },
+      { sku: 'LIM-FAC', title: 'Limpieza facial profunda', price: 28000, stock: 999, desc: 'Sesión de 60 minutos con máscara hidratante', type: 'service' },
+      { sku: 'COR-PEA', title: 'Corte y brushing', price: 19500, stock: 999, desc: 'Incluye lavado y nutrición express', type: 'service' },
+      { sku: 'POL-SENA', title: 'Seña y cancelaciones', price: 0, stock: 999, desc: 'Se reserva con seña del 30%. Reprogramaciones con 24 hs de aviso.', type: 'policy' },
+      { sku: 'POL-PAGO', title: 'Medios de pago', price: 0, stock: 999, desc: 'Efectivo (10% off), transferencia y Mercado Pago.', type: 'policy' },
+    ],
+  },
+  servicios: {
+    label: 'Servicio Técnico / Fletes / Oficios',
+    vertical: 'servicios_domicilio',
+    assistant_role: 'coordinador de presupuestos y visitas',
+    required_slots: [
+      { key: 'localidad', label: 'Barrio o dirección aproximada' },
+      { key: 'problema_trabajo', label: 'Trabajo requerido o falla del equipo' },
+      { key: 'franja_horaria', label: 'Disponibilidad horaria' },
+    ],
+    handoff_triggers: [
+      { code: 'visita_confirmada', priority: 'amarillo', description: 'Cliente quiere coordinar visita técnica o flete' },
+      { code: 'trabajo_a_medida', priority: 'amarillo', description: 'Presupuesto especial que requiere evaluación humana' },
+      { code: 'reclamo', priority: 'rojo', description: 'Garantía o reclamo sobre trabajo realizado' },
+    ],
+    custom_instructions:
+      'Recolectá barrio, descripción breve del trabajo y franja horaria antes de derivar al técnico para confirmar visita.',
+    starter_items: [
+      { sku: 'VIS-TEC', title: 'Visita técnica y diagnóstico', price: 20000, stock: 999, desc: 'Se descuenta si se aprueba la reparación', type: 'service' },
+      { sku: 'INS-AIR', title: 'Instalación aire split hasta 3500 frigorías', price: 95000, stock: 999, desc: 'Mano de obra básica, materiales aparte según metros', type: 'service' },
+      { sku: 'SER-MANT', title: 'Limpieza y mantenimiento preventivo', price: 38000, stock: 999, desc: 'Control de presión, filtros y desagüe', type: 'service' },
+      { sku: 'POL-ZONA', title: 'Zonas de cobertura', price: 0, stock: 999, desc: 'Atendemos Zona Sur y alrededores de lunes a sábado.', type: 'policy' },
+      { sku: 'POL-GAR', title: 'Garantía y pagos', price: 0, stock: 999, desc: 'Garantía escrita de 90 días. Efectivo y transferencia.', type: 'policy' },
+    ],
+  },
+  gastronomia: {
+    label: 'Gastronomía / Rotisería / Delivery',
+    vertical: 'gastronomia',
+    assistant_role: 'tomador de pedidos',
+    required_slots: [
+      { key: 'modalidad', label: 'Delivery o retiro por el local' },
+      { key: 'direccion', label: 'Dirección de entrega si pide delivery' },
+    ],
+    handoff_triggers: [
+      { code: 'pedido_confirmado', priority: 'amarillo', description: 'Pedido completo listo para enviar a cocina' },
+      { code: 'comprobante_pago', priority: 'amarillo', description: 'Cliente envió comprobante de transferencia' },
+      { code: 'reclamo', priority: 'rojo', description: 'Demora, pedido equivocado o reclamo' },
+    ],
+    custom_instructions:
+      'Sé ágil y amigable. Confirmá el pedido completo con total exacto, medio de pago y si retira o pide delivery antes de pasar la comanda.',
+    starter_items: [
+      { sku: 'PIZ-MUZ', title: 'Pizza Muzzarella grande (8 porciones)', price: 11500, stock: 100, desc: 'Salsa casera, muzzarella y aceitunas', type: 'product' },
+      { sku: 'EMP-DOC', title: 'Docena de empanadas surtidas', price: 14400, stock: 100, desc: 'Carne, jamón y queso, pollo o verdura', type: 'product' },
+      { sku: 'HAM-DOB', title: 'Hamburguesa doble cheddar con papas', price: 10800, stock: 100, desc: 'Doble medallón 120g, cheddar y panceta', type: 'product' },
+      { sku: 'POL-DEL', title: 'Delivery y demora', price: 0, stock: 999, desc: 'Envío en la zona $1.800. Demora estimada 35 a 45 minutos.', type: 'policy' },
+      { sku: 'POL-PAGO', title: 'Medios de pago', price: 0, stock: 999, desc: 'Efectivo, transferencia y Mercado Pago.', type: 'policy' },
+    ],
+  },
 };
 
 function json(data, status = 200) {
@@ -40,6 +186,17 @@ function checkTenantAuth(request, env, rawTenant) {
   if (tenantKey && provided === tenantKey) return { ok: true, role: 'tenant' };
 
   return { ok: false, status: 401, error: 'Clave inválida para este negocio.' };
+}
+
+function slugifyName(name) {
+  const base = String(name || 'negocio')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return `demo-${base || 'negocio'}`;
 }
 
 async function sbReq(env, method, path, body = null) {
@@ -144,6 +301,56 @@ function toNumberOrNull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+function buildReviewMessage(template, fullName, reviewUrl) {
+  const rawName = String(fullName || '').trim();
+  const isGeneric = !rawName || /^(cliente|usuario|user|sin nombre)$/i.test(rawName);
+  const firstName = isGeneric ? '' : rawName.split(/\s+/)[0];
+
+  const base = String(template || '').trim() || DEFAULT_REVIEW_TEMPLATE;
+  let msg = base.replace(/\s*\{nombre\}/gi, firstName ? ` ${firstName}` : '');
+
+  if (/\{url\}/i.test(msg)) {
+    msg = msg.replace(/\{url\}/gi, reviewUrl);
+  } else {
+    msg = `${msg}\n\n${reviewUrl}`;
+  }
+  return msg.trim();
+}
+
+async function resolveDemoPhoneNumberId(env, providedPhoneId) {
+  const cleanProvided = String(providedPhoneId || '').trim();
+  if (cleanProvided) return cleanProvided;
+
+  const envPhone = String(env.WA_PHONE_NUMBER_ID || '').trim();
+  if (envPhone) return envPhone;
+
+  const rows = await sbReq(
+    env,
+    'GET',
+    'arm_tenants?select=wa_phone_number_id&wa_phone_number_id=not.is.null&order=updated_at.desc&limit=1'
+  );
+  return String(rows?.[0]?.wa_phone_number_id || '').trim();
+}
+
+async function bindPhoneToTenant(env, targetTenantId, phoneNumberId) {
+  const nowIso = new Date().toISOString();
+  // Liberar el Phone Number ID de cualquier otro tenant para evitar conflictos de unicidad
+  await sbReq(
+    env,
+    'PATCH',
+    `arm_tenants?wa_phone_number_id=eq.${encodeURIComponent(phoneNumberId)}&id=neq.${targetTenantId}`,
+    {
+      wa_phone_number_id: null,
+      updated_at: nowIso,
+    }
+  );
+  await sbReq(env, 'PATCH', `arm_tenants?id=eq.${targetTenantId}`, {
+    wa_phone_number_id: phoneNumberId,
+    is_active: true,
+    updated_at: nowIso,
+  });
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -157,8 +364,256 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: false, error: 'Falta action' }, 400);
     }
 
+    const adminActions = ['list_tenants', 'activate_demo_tenant', 'reset_demo_chats', 'create_quick_demo'];
+    if (adminActions.includes(action)) {
+      const adminKey = String(env.ARM_PANEL_KEY || '').trim();
+      const provided = String(request.headers.get('x-arm-key') || '').trim();
+      if (!adminKey || provided !== adminKey) {
+        return json({ ok: false, error: 'Esta función es exclusiva del administrador.' }, 403);
+      }
+
+      // A. Listar todos los tenants y el Phone Number ID demo activo
+      if (action === 'list_tenants') {
+        const tenants = await sbReq(
+          env,
+          'GET',
+          'arm_tenants?select=id,slug,name,vertical,wa_phone_number_id,owner_whatsapp,is_active,updated_at&order=updated_at.desc&limit=60'
+        );
+        const demoPhoneNumberId = await resolveDemoPhoneNumberId(env, '');
+        const presets = Object.entries(DEMO_VERTICAL_PRESETS).map(([key, p]) => ({
+          key,
+          label: p.label,
+        }));
+        return json({
+          ok: true,
+          tenants: tenants || [],
+          demoPhoneNumberId,
+          presets,
+        });
+      }
+
+      // B. Activar un tenant existente en tu chip/línea demo de WhatsApp
+      if (action === 'activate_demo_tenant') {
+        const targetSlug = String(body.targetSlug || '').trim();
+        if (!targetSlug) return json({ ok: false, error: 'Falta targetSlug' }, 400);
+
+        const rows = await sbReq(
+          env,
+          'GET',
+          `arm_tenants?select=id,slug,name,wa_phone_number_id&slug=eq.${encodeURIComponent(targetSlug)}&limit=1`
+        );
+        const target = rows?.[0];
+        if (!target) return json({ ok: false, error: `Negocio no encontrado: ${targetSlug}` }, 404);
+
+        const phoneNumberId = await resolveDemoPhoneNumberId(env, body.phoneNumberId);
+        if (!phoneNumberId) {
+          return json(
+            { ok: false, error: 'Ingresá el Phone Number ID de tu línea demo de WhatsApp (o cargá WA_PHONE_NUMBER_ID en Cloudflare).' },
+            400
+          );
+        }
+
+        await bindPhoneToTenant(env, target.id, phoneNumberId);
+        return json({
+          ok: true,
+          slug: target.slug,
+          name: target.name,
+          wa_phone_number_id: phoneNumberId,
+        });
+      }
+
+      // C. Reiniciar chats de prueba de un tenant (cierra conversaciones abiertas para arrancar en blanco)
+      if (action === 'reset_demo_chats') {
+        const targetSlug = String(body.targetSlug || body.tenantSlug || '').trim();
+        if (!targetSlug) return json({ ok: false, error: 'Falta targetSlug' }, 400);
+
+        const rows = await sbReq(
+          env,
+          'GET',
+          `arm_tenants?select=id,slug&slug=eq.${encodeURIComponent(targetSlug)}&limit=1`
+        );
+        const target = rows?.[0];
+        if (!target) return json({ ok: false, error: `Negocio no encontrado: ${targetSlug}` }, 404);
+
+        const nowIso = new Date().toISOString();
+        const closed = await sbReq(
+          env,
+          'PATCH',
+          `arm_conversations?tenant_id=eq.${target.id}&status=neq.closed`,
+          { status: 'closed', updated_at: nowIso }
+        );
+        await sbReq(
+          env,
+          'PATCH',
+          `arm_handoff_events?tenant_id=eq.${target.id}&resolved_at=is.null`,
+          { resolved_at: nowIso }
+        ).catch(() => {});
+
+        return json({
+          ok: true,
+          closedCount: Array.isArray(closed) ? closed.length : 0,
+        });
+      }
+
+      // D. Crear negocio demo rápido (30 segundos) y activarlo en WhatsApp
+      if (action === 'create_quick_demo') {
+        const name = String(body.name || '').trim();
+        if (!name) return json({ ok: false, error: 'Ingresá el nombre del negocio.' }, 400);
+
+        const presetKey = DEMO_VERTICAL_PRESETS[body.verticalKey] ? body.verticalKey : 'bazar';
+        const preset = DEMO_VERTICAL_PRESETS[presetKey];
+        const voiceMode = ['off', 'mirror', 'always'].includes(body.voiceMode) ? body.voiceMode : 'mirror';
+        const googleReviewUrl = String(body.googleReviewUrl || '').trim();
+        if (googleReviewUrl && !/^https?:\/\/\S+$/i.test(googleReviewUrl)) {
+          return json({ ok: false, error: 'El link de Google Reviews debe empezar con https://' }, 400);
+        }
+
+        // Heredar owner_whatsapp actual para que las alertas sigan llegando a tu Teléfono 2
+        let ownerWhatsapp = String(body.ownerWhatsapp || '').replace(/\D/g, '');
+        if (!ownerWhatsapp) {
+          const prevOwner = await sbReq(
+            env,
+            'GET',
+            'arm_tenants?select=owner_whatsapp&owner_whatsapp=not.is.null&order=updated_at.desc&limit=1'
+          );
+          ownerWhatsapp = String(prevOwner?.[0]?.owner_whatsapp || '').trim();
+        }
+
+        let slug = slugifyName(name);
+        const existingSlug = await sbReq(
+          env,
+          'GET',
+          `arm_tenants?select=id&slug=eq.${encodeURIComponent(slug)}&limit=1`
+        );
+        if (existingSlug && existingSlug.length > 0) {
+          slug = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
+        }
+
+        const agentConfig = {
+          assistant_name: 'Asistente',
+          assistant_role: preset.assistant_role,
+          tone: {
+            dialect: 'es-AR',
+            voseo: true,
+            style: 'cercano, claro, resolutivo y natural',
+            max_bubbles: 2,
+            tts_provider: 'elevenlabs',
+          },
+          business_hours: {
+            timezone: 'America/Argentina/Buenos_Aires',
+            schedule: 'Lunes a viernes de 9:00 a 19:00 hs, sábados de 9:00 a 13:30 hs',
+          },
+          modules_enabled: {
+            catalog_search: true,
+            audio_transcription: true,
+            vision_lists_and_receipts: true,
+            voice_replies: voiceMode,
+          },
+          qualification: {
+            ask_before_price: false,
+            required_slots: preset.required_slots,
+          },
+          handoff_triggers: preset.handoff_triggers,
+          guardrails: {
+            never_invent_prices: true,
+            receipt_vision_mode: 'pre_validate_only',
+          },
+          custom_instructions: preset.custom_instructions,
+          reviews: googleReviewUrl ? { google_review_url: googleReviewUrl } : {},
+        };
+
+        const randomKey = `demo_${Math.random().toString(36).slice(2, 10)}`;
+        const createdRows = await sbReq(env, 'POST', 'arm_tenants', {
+          slug,
+          name,
+          vertical: preset.vertical,
+          country: 'AR',
+          owner_whatsapp: ownerWhatsapp || null,
+          panel_key: randomKey,
+          agent_config: agentConfig,
+          is_active: true,
+        });
+        const newTenant = createdRows?.[0];
+        if (!newTenant?.id) {
+          return json({ ok: false, error: 'No se pudo crear el negocio en Supabase.' }, 500);
+        }
+
+        // Cargar productos personalizados o los de arranque del rubro
+        const customItems = Array.isArray(body.items) ? body.items.filter((i) => i && String(i.title || '').trim()) : [];
+        const itemsToInsert = customItems.length > 0
+          ? [
+              ...customItems.map((it, idx) => ({
+                tenant_id: newTenant.id,
+                external_sku_id: String(it.external_sku_id || '').trim() || makeAutoSku(it.title, idx),
+                item_type: String(it.item_type || 'product').trim().toLowerCase(),
+                title: String(it.title).trim(),
+                description: String(it.description || '').trim(),
+                price: toNumberOrNull(it.price),
+                currency: 'ARS',
+                stock_qty: toNumberOrNull(it.stock_qty) ?? 100,
+                metadata: {},
+                media_urls: [],
+                is_active: true,
+              })),
+              // Sumar políticas base del rubro si el usuario solo cargó productos
+              ...preset.starter_items
+                .filter((s) => s.type === 'policy')
+                .map((s) => ({
+                  tenant_id: newTenant.id,
+                  external_sku_id: s.sku,
+                  item_type: 'policy',
+                  title: s.title,
+                  description: s.desc,
+                  price: 0,
+                  currency: 'ARS',
+                  stock_qty: 999,
+                  metadata: {},
+                  media_urls: [],
+                  is_active: true,
+                })),
+            ]
+          : preset.starter_items.map((s) => ({
+              tenant_id: newTenant.id,
+              external_sku_id: s.sku,
+              item_type: s.type,
+              title: s.title,
+              description: s.desc,
+              price: s.price,
+              currency: 'ARS',
+              stock_qty: s.stock,
+              metadata: {},
+              media_urls: [],
+              is_active: true,
+            }));
+
+        if (itemsToInsert.length > 0) {
+          await sbReq(env, 'POST', 'arm_knowledge_items', itemsToInsert);
+        }
+
+        let activatedPhone = null;
+        if (body.activateNow !== false) {
+          const phoneNumberId = await resolveDemoPhoneNumberId(env, body.phoneNumberId);
+          if (phoneNumberId) {
+            await bindPhoneToTenant(env, newTenant.id, phoneNumberId);
+            activatedPhone = phoneNumberId;
+          }
+        }
+
+        return json({
+          ok: true,
+          tenant: {
+            id: newTenant.id,
+            slug: newTenant.slug,
+            name: newTenant.name,
+            wa_phone_number_id: activatedPhone,
+          },
+          itemsCreated: itemsToInsert.length,
+        });
+      }
+    }
+
     const requestedSlug = String(body.tenantSlug || env.WA_DEFAULT_TENANT_SLUG || '').trim();
-    const isConvAction = ['pause_bot', 'resume_bot', 'send_reply'].includes(action);
+    const isConvAction = ['pause_bot', 'resume_bot', 'send_reply', 'send_review_request'].includes(action);
 
     let conv = null;
     let tenant = null;
@@ -270,7 +725,44 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
-    // 3. Listar catálogo actual del tenant
+    // 3. Guardar link y plantilla de reseñas de Google por tenant
+    if (action === 'update_review_config') {
+      const cleanUrl = String(body.googleReviewUrl || '').trim();
+      const cleanTemplate = String(body.messageTemplate || '').trim();
+
+      if (cleanUrl && !/^https?:\/\/\S+$/i.test(cleanUrl)) {
+        return json({ ok: false, error: 'El link de Google Reviews debe empezar con https://' }, 400);
+      }
+
+      const currentConfig = tenant.agent_config && typeof tenant.agent_config === 'object'
+        ? tenant.agent_config
+        : {};
+
+      const nextReviews = { ...(currentConfig.reviews || {}) };
+      if (cleanUrl) nextReviews.google_review_url = cleanUrl;
+      else delete nextReviews.google_review_url;
+
+      if (cleanTemplate) nextReviews.message_template = cleanTemplate;
+      else delete nextReviews.message_template;
+
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${tenant.id}`, {
+        agent_config: {
+          ...currentConfig,
+          reviews: nextReviews,
+        },
+        updated_at: new Date().toISOString(),
+      });
+
+      return json({
+        ok: true,
+        review_config: {
+          google_review_url: cleanUrl,
+          message_template: cleanTemplate,
+        },
+      });
+    }
+
+    // 4. Listar catálogo actual del tenant
     if (action === 'list_catalog') {
       const items = await sbReq(
         env,
@@ -280,7 +772,7 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, items: items || [] });
     }
 
-    // 4. Importar o actualizar catálogo masivo (CSV / Excel pegado)
+    // 5. Importar o actualizar catálogo masivo (CSV / Excel pegado)
     if (action === 'import_catalog') {
       const rawItems = Array.isArray(body.items) ? body.items : [];
       if (rawItems.length === 0) {
@@ -293,7 +785,7 @@ export async function onRequestPost({ request, env }) {
       const existing = await sbReq(
         env,
         'GET',
-        `arm_knowledge_items?select=id,external_sku_id,title,metadata&tenant_id=eq.${tenant.id}&limit=1000`
+        `arm_knowledge_items?select=id,external_sku_id,title,metadata,item_type&tenant_id=eq.${tenant.id}&limit=1000`
       );
 
       const bySku = new Map();
@@ -387,7 +879,7 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
-    // 5. Acciones de conversación
+    // 6. Acciones de conversación
     const nowIso = new Date().toISOString();
 
     if (action === 'pause_bot') {
@@ -417,6 +909,62 @@ export async function onRequestPost({ request, env }) {
         ),
       ]);
       return json({ ok: true, status: 'ai_active' });
+    }
+
+    if (action === 'send_review_request') {
+      const cfg = tenant.agent_config && typeof tenant.agent_config === 'object'
+        ? tenant.agent_config
+        : {};
+      const reviewUrl = String(cfg.reviews?.google_review_url || '').trim();
+      if (!reviewUrl) {
+        return json(
+          { ok: false, error: 'Primero configurá el link de reseñas de Google en el botón ⭐ Reseñas.' },
+          400
+        );
+      }
+
+      const contacts = await sbReq(
+        env,
+        'GET',
+        `arm_contacts?select=id,external_id,full_name&id=eq.${conv.contact_id}&limit=1`
+      );
+      const contact = contacts?.[0];
+      if (!contact) {
+        return json({ ok: false, error: 'No se encontró el contacto de la conversación.' }, 404);
+      }
+
+      const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
+      const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
+      if (!phoneNumberId || !accessToken) {
+        return json({ ok: false, error: 'Falta wa_phone_number_id en arm_tenants o WA_ACCESS_TOKEN en Cloudflare.' }, 500);
+      }
+
+      const reviewText = buildReviewMessage(cfg.reviews?.message_template, contact.full_name, reviewUrl);
+      const sent = await sendWaText(phoneNumberId, accessToken, contact.external_id, reviewText);
+      if (!sent.ok) {
+        return json({ ok: false, error: sent.error }, 502);
+      }
+
+      await sbReq(env, 'POST', 'arm_messages', {
+        tenant_id: conv.tenant_id,
+        conversation_id: conv.id,
+        wa_message_id: sent.waMessageId,
+        sender_type: 'human',
+        content: reviewText,
+        media_type: 'text',
+      });
+
+      const nextSlots = {
+        ...(conv.collected_slots && typeof conv.collected_slots === 'object' ? conv.collected_slots : {}),
+        review_requested_at: nowIso,
+      };
+
+      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${conv.id}`, {
+        collected_slots: nextSlots,
+        updated_at: nowIso,
+      });
+
+      return json({ ok: true, wa_message_id: sent.waMessageId, review_requested_at: nowIso });
     }
 
     if (action === 'send_reply') {
