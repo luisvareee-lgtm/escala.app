@@ -1,12 +1,12 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Debounce Anti-Ráfaga + Notas de Voz + Alertas)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Debounce + Typing Indicator + Notas de Voz + Alertas)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 const MAX_MEDIA_BYTES = 7 * 1024 * 1024; // 7 MB límite seguro para Cloudflare Workers
-const TEXT_DEBOUNCE_MS = 6000;  // 6s para agrupar listas de productos escritos en varios mensajes
-const MEDIA_DEBOUNCE_MS = 1200; // 1,2s para audios/fotos (no consume presupuesto de tiempo de Cloudflare)
+const TEXT_DEBOUNCE_MS = 6000;  // 6s para agrupar listas escritas en varios mensajes
+const MEDIA_DEBOUNCE_MS = 1200; // 1,2s para audios/fotos
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -15,6 +15,11 @@ function sleep(ms) {
 function normalizeMimeType(mime, fallback = 'audio/ogg') {
   const clean = String(mime || fallback).split(';')[0].trim().toLowerCase();
   return clean || fallback;
+}
+
+function formatWhatsAppText(text) {
+  // WhatsApp usa *negrita* simple, no **negrita** de Markdown
+  return String(text || '').replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
 }
 
 function arrayBufferToBase64(buffer) {
@@ -175,6 +180,18 @@ async function waGraphPost(phoneNumberId, accessToken, payload) {
   }
 
   return { ok: true, status: res.status, text };
+}
+
+async function sendTypingIndicator(phoneNumberId, accessToken, messageId) {
+  if (!messageId) return;
+  await waGraphPost(phoneNumberId, accessToken, {
+    messaging_product: 'whatsapp',
+    status: 'read',
+    message_id: messageId,
+    typing_indicator: {
+      type: 'text',
+    },
+  }).catch(() => {});
 }
 
 function buildRecipientCandidates(toNumber) {
@@ -368,7 +385,6 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
     console.error('Debounce no disponible (revisá el SQL en Supabase), sigo en modo directo:', err.message);
   }
 
-  // Si fue duplicado o lo absorbió un mensaje más reciente de la misma ráfaga, salimos sin contestar doble
   if (burst && !burst.shouldProcess) {
     return;
   }
@@ -381,12 +397,20 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
   try {
     let mediaAttachment = null;
     if (activeMediaMeta?.id) {
-      console.log('[WA MEDIA] Descargado:', { type: activeMediaMeta.type, ok: downloaded.ok, mime: downloaded.mimeType, error: downloaded.error });
+      // Muestra "escribiendo..." mientras descarga y transcribe el audio/imagen
+      sendTypingIndicator(phoneNumberId, tenant.accessToken, finalWaMessageId);
+
       const downloaded = await downloadWaMedia(
         activeMediaMeta.id,
         tenant.accessToken,
         activeMediaMeta.mimeType
       );
+      console.log('[WA MEDIA] Descargado:', {
+        type: activeMediaMeta.type,
+        ok: downloaded.ok,
+        mime: downloaded.mimeType,
+        error: downloaded.error,
+      });
       mediaAttachment = {
         type: activeMediaMeta.type,
         mimeType: normalizeMimeType(downloaded.mimeType, activeMediaMeta.mimeType),
@@ -408,6 +432,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
         userMessage: finalUserText,
         mediaType: activeMediaType,
         mediaAttachment,
+        onTyping: () => sendTypingIndicator(phoneNumberId, tenant.accessToken, finalWaMessageId),
       });
     } catch (err) {
       console.error('Error en runArmOrchestrator:', err);
@@ -423,7 +448,6 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
     let targetTo = msg.from;
     let sentVoice = false;
 
-    // Respuesta en nota de voz nativa (si está habilitada y aplica; si falla, cae a texto)
     if (
       shouldSendAsVoice({
         mode: result.voiceConfig?.mode,
@@ -459,17 +483,20 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
 
     if (!sentVoice) {
       for (let i = 0; i < (result.bubbles || []).length; i++) {
-        if (i > 0) await sleep(400);
+        if (i > 0) {
+          await sendTypingIndicator(phoneNumberId, tenant.accessToken, finalWaMessageId);
+          await sleep(900);
+        }
         const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
           type: 'text',
-          text: { body: result.bubbles[i] },
+          text: { body: formatWhatsAppText(result.bubbles[i]) },
         });
         if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
       }
     }
 
     for (const mediaUrl of result.mediaUrls || []) {
-      await sleep(600);
+      await sleep(500);
       await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
         type: 'image',
         image: { link: mediaUrl },
