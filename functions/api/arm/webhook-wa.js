@@ -1,10 +1,30 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> Motor ARM Core v1
+// Webhook oficial de Meta WhatsApp Cloud API -> Motor ARM Core v1 + Alertas de Handoff
 import { runArmOrchestrator } from './core.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getSupabaseConfig(env) {
+  return {
+    baseUrl: (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, ''),
+    serviceKey: env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+}
+
+async function sbGet(env, path) {
+  const { baseUrl, serviceKey } = getSupabaseConfig(env);
+  if (!baseUrl || !serviceKey) return null;
+  const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+    },
+  });
+  if (!res.ok) return null;
+  return res.json();
 }
 
 async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
@@ -29,40 +49,50 @@ async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
 }
 
 async function resolveTenantByPhoneId(env, phoneNumberId) {
-  const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
-  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const defaultSlug = env.WA_DEFAULT_TENANT_SLUG || 'corralon-piloto-sur';
 
-  if (baseUrl && serviceKey && phoneNumberId) {
-    try {
+  try {
+    if (phoneNumberId) {
       const qs = new URLSearchParams({
-        select: 'slug,wa_access_token',
+        select: 'id,slug,wa_access_token,owner_whatsapp',
         wa_phone_number_id: `eq.${phoneNumberId}`,
         is_active: 'eq.true',
         limit: '1',
       });
-      const res = await fetch(`${baseUrl}/rest/v1/arm_tenants?${qs}`, {
-        headers: {
-          apikey: serviceKey,
-          Authorization: `Bearer ${serviceKey}`,
-        },
-      });
-      if (res.ok) {
-        const rows = await res.json();
-        if (rows?.[0]?.slug) {
-          return {
-            tenantSlug: rows[0].slug,
-            accessToken: rows[0].wa_access_token || env.WA_ACCESS_TOKEN,
-          };
-        }
+      const rows = await sbGet(env, `arm_tenants?${qs}`);
+      if (rows?.[0]?.slug) {
+        return {
+          tenantId: rows[0].id,
+          tenantSlug: rows[0].slug,
+          accessToken: rows[0].wa_access_token || env.WA_ACCESS_TOKEN,
+          ownerWhatsapp: rows[0].owner_whatsapp || null,
+        };
       }
-    } catch {
-      // Fallback al tenant por defecto
     }
+
+    const qsFallback = new URLSearchParams({
+      select: 'id,slug,wa_access_token,owner_whatsapp',
+      slug: `eq.${defaultSlug}`,
+      limit: '1',
+    });
+    const fallbackRows = await sbGet(env, `arm_tenants?${qsFallback}`);
+    if (fallbackRows?.[0]?.slug) {
+      return {
+        tenantId: fallbackRows[0].id,
+        tenantSlug: fallbackRows[0].slug,
+        accessToken: fallbackRows[0].wa_access_token || env.WA_ACCESS_TOKEN,
+        ownerWhatsapp: fallbackRows[0].owner_whatsapp || null,
+      };
+    }
+  } catch {
+    // Fallback al tenant por defecto
   }
 
   return {
-    tenantSlug: env.WA_DEFAULT_TENANT_SLUG || 'corralon-piloto-sur',
+    tenantId: null,
+    tenantSlug: defaultSlug,
     accessToken: env.WA_ACCESS_TOKEN,
+    ownerWhatsapp: null,
   };
 }
 
@@ -90,7 +120,7 @@ function buildRecipientCandidates(toNumber) {
   const clean = String(toNumber || '').replace(/\D/g, '');
   const list = [clean];
 
-  // Variantes de Argentina en sandbox de Meta: 54911... <-> 5411... <-> 541115...
+  // Variantes de Argentina: 54911... <-> 5411... <-> 541115...
   if (clean.startsWith('549')) {
     list.push('54' + clean.slice(3));
     if (clean.startsWith('54911') && clean.length === 13) {
@@ -124,13 +154,62 @@ async function sendWaMessage(phoneNumberId, accessToken, toNumber, messagePayloa
       return { ok: true, resolvedTo: candidate };
     }
 
-    // Solo prueba variantes de formato si el rechazo es 131030 (lista de autorizados)
     if (!(result.status === 400 && result.text.includes('131030'))) {
       return { ok: false, resolvedTo: toNumber };
     }
   }
 
   return { ok: false, resolvedTo: toNumber };
+}
+
+async function notifyOwnerIfNewHandoff(env, { tenant, phoneNumberId, accessToken, externalUserId, appOrigin, startedAtIso }) {
+  if (!tenant.ownerWhatsapp || !tenant.tenantId) return;
+
+  try {
+    const contacts = await sbGet(
+      env,
+      `arm_contacts?select=id,full_name,external_id&tenant_id=eq.${tenant.tenantId}&external_id=eq.${encodeURIComponent(externalUserId)}&limit=1`
+    );
+    const contact = contacts?.[0];
+    if (!contact) return;
+
+    const convs = await sbGet(
+      env,
+      `arm_conversations?select=id,status,collected_slots&tenant_id=eq.${tenant.tenantId}&contact_id=eq.${contact.id}&order=updated_at.desc&limit=1`
+    );
+    const conv = convs?.[0];
+    if (!conv) return;
+
+    const handoffs = await sbGet(
+      env,
+      `arm_handoff_events?select=id,priority,reason,summary_3_lines,created_at&conversation_id=eq.${conv.id}&resolved_at=is.null&created_at=gte.${encodeURIComponent(startedAtIso)}&order=created_at.desc&limit=1`
+    );
+    const handoff = handoffs?.[0];
+    if (!handoff) return;
+
+    const priorityEmoji = String(handoff.priority || '').toLowerCase() === 'rojo' ? '🔴 ROJO' : '🟡 AMARILLO';
+    const slots = conv.collected_slots && typeof conv.collected_slots === 'object' ? conv.collected_slots : {};
+    const slotLines = Object.entries(slots)
+      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+      .map(([k, v]) => `• ${k}: ${v}`)
+      .join('\n');
+
+    const lines = [
+      `🚨 *DERIVACIÓN ${priorityEmoji}* — ${tenant.tenantSlug}`,
+      `👤 *Cliente:* ${contact.full_name ? `${contact.full_name} (${contact.external_id})` : contact.external_id}`,
+      `📌 *Motivo:* ${handoff.reason || 'Requiere atención humana'}`,
+      handoff.summary_3_lines ? `📝 *Resumen:*\n${handoff.summary_3_lines}` : null,
+      slotLines ? `📦 *Datos capturados:*\n${slotLines}` : null,
+      appOrigin ? `🔗 *Panel:* ${appOrigin}/arm-inbox.html` : null,
+    ].filter(Boolean);
+
+    await sendWaMessage(phoneNumberId, accessToken, tenant.ownerWhatsapp, {
+      type: 'text',
+      text: { body: lines.join('\n\n') },
+    });
+  } catch (err) {
+    console.error('Error enviando alerta al dueño:', err);
+  }
 }
 
 function extractIncomingText(msg) {
@@ -155,25 +234,28 @@ function extractIncomingText(msg) {
   return '';
 }
 
-async function processWhatsAppMessage(env, phoneNumberId, msg) {
+async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
   const userMessage = extractIncomingText(msg);
   if (!userMessage || !msg.from) return;
 
-  const { tenantSlug, accessToken } = await resolveTenantByPhoneId(env, phoneNumberId);
-  if (!accessToken) {
+  const tenant = await resolveTenantByPhoneId(env, phoneNumberId);
+  if (!tenant.accessToken) {
     console.error('Falta WA_ACCESS_TOKEN en Cloudflare o en el tenant');
     return;
   }
 
   // Marca el mensaje como leído (doble tilde azul)
-  await waGraphPost(phoneNumberId, accessToken, {
+  await waGraphPost(phoneNumberId, tenant.accessToken, {
     messaging_product: 'whatsapp',
     status: 'read',
     message_id: msg.id,
   }).catch(() => {});
 
+  // Marca de tiempo 5s antes para detectar si este turno generó un handoff nuevo
+  const startedAtIso = new Date(Date.now() - 5000).toISOString();
+
   const result = await runArmOrchestrator(env, {
-    tenantSlug,
+    tenantSlug: tenant.tenantSlug,
     channel: 'whatsapp',
     externalUserId: msg.from,
     waMessageId: msg.id,
@@ -184,9 +266,9 @@ async function processWhatsAppMessage(env, phoneNumberId, msg) {
 
   let targetTo = msg.from;
 
-  for (let i = 0; i < result.bubbles.length; i++) {
+  for (let i = 0; i < (result.bubbles || []).length; i++) {
     if (i > 0) await sleep(1200);
-    const sent = await sendWaMessage(phoneNumberId, accessToken, targetTo, {
+    const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
       type: 'text',
       text: { body: result.bubbles[i] },
     });
@@ -195,11 +277,21 @@ async function processWhatsAppMessage(env, phoneNumberId, msg) {
 
   for (const mediaUrl of result.mediaUrls || []) {
     await sleep(600);
-    await sendWaMessage(phoneNumberId, accessToken, targetTo, {
+    await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
       type: 'image',
       image: { link: mediaUrl },
     });
   }
+
+  // Si en este turno se disparó un handoff, avisar al dueño por WhatsApp
+  await notifyOwnerIfNewHandoff(env, {
+    tenant,
+    phoneNumberId,
+    accessToken: tenant.accessToken,
+    externalUserId: msg.from,
+    appOrigin,
+    startedAtIso,
+  });
 }
 
 export async function onRequestGet({ request, env }) {
@@ -218,6 +310,7 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPost(context) {
   const { request, env } = context;
   const rawBody = await request.text();
+  const appOrigin = new URL(request.url).origin;
 
   const sig = request.headers.get('x-hub-signature-256');
   const isValid = await verifyMetaSignature(rawBody, sig, env.WA_APP_SECRET);
@@ -245,7 +338,7 @@ export async function onRequestPost(context) {
 
       for (const msg of messages) {
         tasks.push(
-          processWhatsAppMessage(env, phoneNumberId, msg).catch((err) => {
+          processWhatsAppMessage(env, phoneNumberId, msg, appOrigin).catch((err) => {
             console.error('Error procesando mensaje WA:', err);
           })
         );
