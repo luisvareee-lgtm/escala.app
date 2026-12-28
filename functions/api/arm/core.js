@@ -739,6 +739,10 @@ export async function runArmOrchestrator(env, input) {
     });
     conversation = createdConv?.[0];
   }
+  // Disparar indicador "escribiendo..." solo si el bot está activo (nunca en pausa humana)
+  if (conversation.status === 'ai_active' && typeof input.onTyping === 'function') {
+    Promise.resolve(input.onTyping()).catch(() => {});
+  }
 
   // 3b. Procesamiento multimodal (conserva texto previo si llegó una ráfaga mixta de texto + audio/foto)
   let candidateQueue = buildCandidateModels(env);
