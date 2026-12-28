@@ -1,4 +1,4 @@
-// Motor ARM Core v2 - Multi-Rubro Dinámico + Multimodal (Audio/Imagen/PDF) con Gemini
+// Motor ARM Core v2 - Multi-Rubro Dinámico + Multimodal (Audio/Imagen/PDF) + Config de Voz
 
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
@@ -858,6 +858,12 @@ export async function runArmOrchestrator(env, input) {
     bubbles,
     mediaUrls: toolCtx.mediaQueue,
     collectedSlots: toolCtx.collectedSlots,
+    voiceConfig: {
+      mode: tenant.agent_config?.modules_enabled?.voice_replies || 'off',
+      provider: tenant.agent_config?.tone?.tts_provider || null,
+      voice: tenant.agent_config?.tone?.tts_voice || null,
+      instructions: tenant.agent_config?.tone?.tts_instructions || null,
+    },
     debug: {
       modelUsed,
       mediaAnalysis: mediaAnalysisMeta,
