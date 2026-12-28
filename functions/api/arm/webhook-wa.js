@@ -1,5 +1,6 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> Motor ARM Core v2 (Multi-Rubro + Multimodal + Alertas)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Notas de Voz + Alertas)
 import { runArmOrchestrator } from './core.js';
+import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 const MAX_MEDIA_BYTES = 7 * 1024 * 1024; // 7 MB límite seguro para Cloudflare Workers
@@ -370,14 +371,46 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
   if (result.skipped) return;
 
   let targetTo = msg.from;
+  let sentVoice = false;
 
-  for (let i = 0; i < (result.bubbles || []).length; i++) {
-    if (i > 0) await sleep(1200);
-    const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
-      type: 'text',
-      text: { body: result.bubbles[i] },
-    });
-    if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
+  // Respuesta en nota de voz (si está habilitada y aplica; si falla, cae a texto)
+  if (
+    shouldSendAsVoice({
+      mode: result.voiceConfig?.mode,
+      incomingMediaType: mediaMeta ? mediaMeta.type : 'text',
+      bubbles: result.bubbles,
+    })
+  ) {
+    const speechText = cleanTextForSpeech(result.bubbles);
+    const tts = await synthesizeSpeech(env, speechText, result.voiceConfig);
+    if (tts.ok) {
+      const uploaded = await uploadWaMedia(phoneNumberId, tenant.accessToken, tts);
+      if (uploaded.ok) {
+        const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+          type: 'audio',
+          audio: { id: uploaded.mediaId },
+        });
+        if (sent.ok) {
+          sentVoice = true;
+          if (sent.resolvedTo) targetTo = sent.resolvedTo;
+        }
+      } else {
+        console.error('Fallback a texto (uploadWaMedia falló):', uploaded.error);
+      }
+    } else {
+      console.error('Fallback a texto (TTS falló):', tts.error);
+    }
+  }
+
+  if (!sentVoice) {
+    for (let i = 0; i < (result.bubbles || []).length; i++) {
+      if (i > 0) await sleep(1200);
+      const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+        type: 'text',
+        text: { body: result.bubbles[i] },
+      });
+      if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
+    }
   }
 
   for (const mediaUrl of result.mediaUrls || []) {
