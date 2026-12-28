@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> Motor ARM Core v1 (con fallback 549 <-> 54 para Argentina)
+// Webhook oficial de Meta WhatsApp Cloud API -> Motor ARM Core v1
 import { runArmOrchestrator } from './core.js';
 
 const GRAPH_API_VERSION = 'v22.0';
@@ -8,7 +8,7 @@ function sleep(ms) {
 }
 
 async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
-  if (!appSecret) return true; // Opcional en pruebas iniciales
+  if (!appSecret) return true;
   if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
 
   const expectedHex = signatureHeader.slice(7);
@@ -32,7 +32,6 @@ async function resolveTenantByPhoneId(env, phoneNumberId) {
   const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
 
-  // 1) Busca el tenant asignado a ese Phone Number ID en Supabase (multi-tenant)
   if (baseUrl && serviceKey && phoneNumberId) {
     try {
       const qs = new URLSearchParams({
@@ -57,11 +56,10 @@ async function resolveTenantByPhoneId(env, phoneNumberId) {
         }
       }
     } catch {
-      // Si todavía no se creó la columna wa_phone_number_id, cae al tenant por defecto
+      // Fallback al tenant por defecto
     }
   }
 
-  // 2) Respaldo para el piloto inicial
   return {
     tenantSlug: env.WA_DEFAULT_TENANT_SLUG || 'corralon-piloto-sur',
     accessToken: env.WA_ACCESS_TOKEN,
@@ -81,42 +79,58 @@ async function waGraphPost(phoneNumberId, accessToken, payload) {
 
   const text = await res.text();
   if (!res.ok) {
-    console.error(`Meta Graph API error (${res.status}):`, text);
+    console.error(`Meta Graph API error (${res.status}) to=${payload.to || 'read'}:`, text);
     return { ok: false, status: res.status, text };
   }
 
   return { ok: true, status: res.status, text };
 }
 
-async function sendWaMessage(phoneNumberId, accessToken, toNumber, messagePayload) {
-  let result = await waGraphPost(phoneNumberId, accessToken, {
-    messaging_product: 'whatsapp',
-    to: toNumber,
-    ...messagePayload,
-  });
+function buildRecipientCandidates(toNumber) {
+  const clean = String(toNumber || '').replace(/\D/g, '');
+  const list = [clean];
 
-  // Fallback automático de Argentina (549... <-> 54...) ante rechazo 400 de Meta
-  if (!result.ok && result.status === 400) {
-    let altNumber = null;
-    if (toNumber.startsWith('549')) {
-      altNumber = '54' + toNumber.slice(3);
-    } else if (toNumber.startsWith('54')) {
-      altNumber = '549' + toNumber.slice(2);
+  // Variantes de Argentina en sandbox de Meta: 54911... <-> 5411... <-> 541115...
+  if (clean.startsWith('549')) {
+    list.push('54' + clean.slice(3));
+    if (clean.startsWith('54911') && clean.length === 13) {
+      list.push('541115' + clean.slice(5));
     }
-
-    if (altNumber) {
-      result = await waGraphPost(phoneNumberId, accessToken, {
-        messaging_product: 'whatsapp',
-        to: altNumber,
-        ...messagePayload,
-      });
-      if (result.ok) {
-        return { ok: true, resolvedTo: altNumber };
-      }
+  } else if (clean.startsWith('541115') && clean.length === 14) {
+    list.push('54911' + clean.slice(6));
+    list.push('5411' + clean.slice(6));
+  } else if (clean.startsWith('54')) {
+    list.push('549' + clean.slice(2));
+    if (clean.startsWith('5411') && clean.length === 12) {
+      list.push('541115' + clean.slice(4));
     }
   }
 
-  return { ok: result.ok, resolvedTo: toNumber };
+  return [...new Set(list)];
+}
+
+async function sendWaMessage(phoneNumberId, accessToken, toNumber, messagePayload) {
+  const candidates = buildRecipientCandidates(toNumber);
+
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    const result = await waGraphPost(phoneNumberId, accessToken, {
+      messaging_product: 'whatsapp',
+      to: candidate,
+      ...messagePayload,
+    });
+
+    if (result.ok) {
+      return { ok: true, resolvedTo: candidate };
+    }
+
+    // Solo prueba variantes de formato si el rechazo es 131030 (lista de autorizados)
+    if (!(result.status === 400 && result.text.includes('131030'))) {
+      return { ok: false, resolvedTo: toNumber };
+    }
+  }
+
+  return { ok: false, resolvedTo: toNumber };
 }
 
 function extractIncomingText(msg) {
@@ -170,17 +184,15 @@ async function processWhatsAppMessage(env, phoneNumberId, msg) {
 
   let targetTo = msg.from;
 
-  // Envía cada burbuja con pausa humana de 1.2 segundos
   for (let i = 0; i < result.bubbles.length; i++) {
     if (i > 0) await sleep(1200);
     const sent = await sendWaMessage(phoneNumberId, accessToken, targetTo, {
       type: 'text',
       text: { body: result.bubbles[i] },
     });
-    if (sent.resolvedTo) targetTo = sent.resolvedTo;
+    if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
   }
 
-  // Envía fotos verificadas si el agente llamó a send_verified_media
   for (const mediaUrl of result.mediaUrls || []) {
     await sleep(600);
     await sendWaMessage(phoneNumberId, accessToken, targetTo, {
@@ -190,7 +202,6 @@ async function processWhatsAppMessage(env, phoneNumberId, msg) {
   }
 }
 
-// GET: Verificación inicial del Webhook desde Meta Developers
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
   const mode = url.searchParams.get('hub.mode');
@@ -204,7 +215,6 @@ export async function onRequestGet({ request, env }) {
   return new Response('Forbidden', { status: 403 });
 }
 
-// POST: Recepción de mensajes entrantes de WhatsApp
 export async function onRequestPost(context) {
   const { request, env } = context;
   const rawBody = await request.text();
@@ -247,6 +257,5 @@ export async function onRequestPost(context) {
     context.waitUntil(Promise.all(tasks));
   }
 
-  // Responder 200 inmediato evita timeouts y reintentos de Meta
   return new Response('OK', { status: 200 });
 }
