@@ -1,21 +1,47 @@
 // API del Panel de Handoff e Inbox (GET lista de chats o detalle de una conversación)
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, x-arm-key',
+};
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
   });
 }
 
-function isAuthorized(request, env) {
-  const expected = env.ARM_PANEL_KEY;
-  const provided = request.headers.get('x-arm-key') || '';
-  return Boolean(expected && provided && provided === expected);
+function checkAuth(request, env) {
+  const expected = String(env.ARM_PANEL_KEY || '').trim();
+  if (!expected) {
+    return {
+      ok: false,
+      status: 500,
+      error: 'Falta configurar ARM_PANEL_KEY en Cloudflare (Vista previa) y reintentar el deploy.',
+    };
+  }
+  const provided = String(request.headers.get('x-arm-key') || '').trim();
+  if (!provided || provided !== expected) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'ARM_PANEL_KEY incorrecta.',
+    };
+  }
+  return { ok: true };
 }
 
 async function sbGet(env, path) {
   const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!baseUrl || !serviceKey) {
+    throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Cloudflare (Vista previa).');
+  }
   const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
     headers: {
       apikey: serviceKey,
@@ -27,10 +53,13 @@ async function sbGet(env, path) {
   return text ? JSON.parse(text) : [];
 }
 
+export async function onRequestOptions() {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function onRequestGet({ request, env }) {
-  if (!isAuthorized(request, env)) {
-    return json({ ok: false, error: 'Clave de panel inválida o faltante (ARM_PANEL_KEY)' }, 401);
-  }
+  const auth = checkAuth(request, env);
+  if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
 
   try {
     const url = new URL(request.url);
@@ -39,14 +68,21 @@ export async function onRequestGet({ request, env }) {
 
     const tenants = await sbGet(
       env,
-      `arm_tenants?select=id,slug,wa_phone_number_id,owner_whatsapp,is_active&slug=eq.${encodeURIComponent(tenantSlug)}&limit=1`
+      `arm_tenants?select=*&slug=eq.${encodeURIComponent(tenantSlug)}&limit=1`
     );
-    const tenant = tenants[0];
-    if (!tenant) {
+    const rawTenant = tenants[0];
+    if (!rawTenant) {
       return json({ ok: false, error: `Tenant no encontrado: ${tenantSlug}` }, 404);
     }
 
-    // Modo detalle: mensajes + contacto + handoffs de una conversación puntual
+    const tenant = {
+      id: rawTenant.id,
+      slug: rawTenant.slug,
+      wa_phone_number_id: rawTenant.wa_phone_number_id || null,
+      owner_whatsapp: rawTenant.owner_whatsapp || null,
+      is_active: rawTenant.is_active,
+    };
+
     if (conversationId) {
       const convs = await sbGet(
         env,
@@ -73,7 +109,6 @@ export async function onRequestGet({ request, env }) {
       });
     }
 
-    // Modo bandeja: últimas 60 conversaciones + contactos + handoffs abiertos
     const [conversations, openHandoffs] = await Promise.all([
       sbGet(env, `arm_conversations?select=*&tenant_id=eq.${tenant.id}&order=updated_at.desc&limit=60`),
       sbGet(env, `arm_handoff_events?select=*&tenant_id=eq.${tenant.id}&resolved_at=is.null&order=created_at.desc&limit=100`),
