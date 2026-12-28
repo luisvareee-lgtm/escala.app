@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> Motor ARM Core v1
+// Webhook oficial de Meta WhatsApp Cloud API -> Motor ARM Core v1 (con fallback 549 <-> 54 para Argentina)
 import { runArmOrchestrator } from './core.js';
 
 const GRAPH_API_VERSION = 'v22.0';
@@ -32,7 +32,7 @@ async function resolveTenantByPhoneId(env, phoneNumberId) {
   const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
 
-  // 1) Intenta buscar el tenant asignado a ese Phone Number ID en Supabase (multi-tenant)
+  // 1) Busca el tenant asignado a ese Phone Number ID en Supabase (multi-tenant)
   if (baseUrl && serviceKey && phoneNumberId) {
     try {
       const qs = new URLSearchParams({
@@ -79,10 +79,44 @@ async function waGraphPost(phoneNumberId, accessToken, payload) {
     body: JSON.stringify(payload),
   });
 
+  const text = await res.text();
   if (!res.ok) {
-    const errText = await res.text();
-    console.error(`Meta Graph API error (${res.status}):`, errText);
+    console.error(`Meta Graph API error (${res.status}):`, text);
+    return { ok: false, status: res.status, text };
   }
+
+  return { ok: true, status: res.status, text };
+}
+
+async function sendWaMessage(phoneNumberId, accessToken, toNumber, messagePayload) {
+  let result = await waGraphPost(phoneNumberId, accessToken, {
+    messaging_product: 'whatsapp',
+    to: toNumber,
+    ...messagePayload,
+  });
+
+  // Fallback automático de Argentina (549... <-> 54...) ante rechazo 400 de Meta
+  if (!result.ok && result.status === 400) {
+    let altNumber = null;
+    if (toNumber.startsWith('549')) {
+      altNumber = '54' + toNumber.slice(3);
+    } else if (toNumber.startsWith('54')) {
+      altNumber = '549' + toNumber.slice(2);
+    }
+
+    if (altNumber) {
+      result = await waGraphPost(phoneNumberId, accessToken, {
+        messaging_product: 'whatsapp',
+        to: altNumber,
+        ...messagePayload,
+      });
+      if (result.ok) {
+        return { ok: true, resolvedTo: altNumber };
+      }
+    }
+  }
+
+  return { ok: result.ok, resolvedTo: toNumber };
 }
 
 function extractIncomingText(msg) {
@@ -134,23 +168,22 @@ async function processWhatsAppMessage(env, phoneNumberId, msg) {
 
   if (result.skipped) return;
 
+  let targetTo = msg.from;
+
   // Envía cada burbuja con pausa humana de 1.2 segundos
   for (let i = 0; i < result.bubbles.length; i++) {
     if (i > 0) await sleep(1200);
-    await waGraphPost(phoneNumberId, accessToken, {
-      messaging_product: 'whatsapp',
-      to: msg.from,
+    const sent = await sendWaMessage(phoneNumberId, accessToken, targetTo, {
       type: 'text',
       text: { body: result.bubbles[i] },
     });
+    if (sent.resolvedTo) targetTo = sent.resolvedTo;
   }
 
   // Envía fotos verificadas si el agente llamó a send_verified_media
   for (const mediaUrl of result.mediaUrls || []) {
     await sleep(600);
-    await waGraphPost(phoneNumberId, accessToken, {
-      messaging_product: 'whatsapp',
-      to: msg.from,
+    await sendWaMessage(phoneNumberId, accessToken, targetTo, {
       type: 'image',
       image: { link: mediaUrl },
     });
