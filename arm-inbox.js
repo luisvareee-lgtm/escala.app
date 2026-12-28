@@ -8,6 +8,9 @@
     conversations: [],
     selectedId: null,
     lastMsgCount: 0,
+    voiceConfig: { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' },
+    voicesLoaded: false,
+    parsedCatalog: [],
     timer: null,
   };
 
@@ -62,6 +65,27 @@
     return clean.startsWith('549110000') || clean.startsWith('54110000');
   }
 
+  function hasPlaceholderVoiceId(voiceId) {
+    return /PEGA_ACA/i.test(String(voiceId || ''));
+  }
+
+  function updateVoiceButton() {
+    const btn = $('btnVoiceConfig');
+    const vc = state.voiceConfig || {};
+    const modeLabels = { off: 'Solo texto', mirror: 'Espejo', always: 'Siempre' };
+    const label = modeLabels[vc.mode] || 'Solo texto';
+
+    if (hasPlaceholderVoiceId(vc.voice)) {
+      btn.textContent = '⚠️ Voz: revisar ID';
+      btn.classList.add('btn-voice-warn');
+      btn.classList.remove('btn-ghost');
+    } else {
+      btn.textContent = `🎙️ Voz: ${label}`;
+      btn.classList.remove('btn-voice-warn');
+      btn.classList.add('btn-ghost');
+    }
+  }
+
   function getInitials(contact) {
     const name = String(contact?.full_name || '').trim();
     if (name && name.toLowerCase() !== 'cliente') {
@@ -101,8 +125,194 @@
         'Content-Type': 'application/json',
         'x-arm-key': state.key,
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ tenantSlug: state.tenant, ...body }),
     });
+  }
+
+  // Parser flexible de CSV / TSV (Excel y Google Sheets en español)
+  function parseArgentineNumber(raw) {
+    let s = String(raw ?? '').replace(/[^0-9.,-]/g, '').trim();
+    if (!s) return null;
+    const hasComma = s.includes(',');
+    const hasDot = s.includes('.');
+    if (hasComma && hasDot) {
+      if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+        s = s.replace(/\./g, '').replace(',', '.');
+      } else {
+        s = s.replace(/,/g, '');
+      }
+    } else if (hasComma) {
+      const parts = s.split(',');
+      s = parts[1] && parts[1].length <= 2 ? s.replace(',', '.') : s.replace(/,/g, '');
+    } else if (hasDot) {
+      const parts = s.split('.');
+      if (parts.length > 2 || (parts[1] && parts[1].length === 3)) {
+        s = s.replace(/\./g, '');
+      }
+    }
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function splitDelimitedLine(line, delimiter) {
+    const cols = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        cols.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    cols.push(cur.trim());
+    return cols;
+  }
+
+  function normHeader(h) {
+    return String(h || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  }
+
+  function parseCatalogText(rawText) {
+    const lines = String(rawText || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    if (lines.length === 0) return [];
+
+    const first = lines[0];
+    const delimiter = first.includes('\t')
+      ? '\t'
+      : ((first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ',');
+
+    const headerCols = splitDelimitedLine(first, delimiter).map(normHeader);
+    const knownKeys = new Set([
+      'sku', 'codigo', 'external_sku_id', 'titulo', 'title', 'nombre', 'producto',
+      'precio', 'price', 'precio_mayorista', 'mayorista', 'stock', 'stock_qty',
+      'descripcion', 'description', 'tipo', 'item_type', 'moneda', 'currency', 'categoria',
+    ]);
+    const hasHeader = headerCols.some((h) => knownKeys.has(h));
+    const startIdx = hasHeader ? 1 : 0;
+
+    const findIdx = (aliases, fallback) => {
+      if (!hasHeader) return fallback;
+      for (const a of aliases) {
+        const idx = headerCols.indexOf(a);
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    };
+
+    const idxSku = findIdx(['sku', 'external_sku_id', 'codigo', 'id'], 0);
+    const idxTitle = findIdx(['titulo', 'title', 'nombre', 'producto', 'servicio', 'item'], 1);
+    const idxPrice = findIdx(['precio', 'price', 'valor', 'lista'], 2);
+    const idxWholesale = findIdx(['precio_mayorista', 'mayorista', 'wholesale_price'], 3);
+    const idxStock = findIdx(['stock', 'stock_qty', 'cantidad', 'disponible'], 4);
+    const idxDesc = findIdx(['descripcion', 'description', 'detalle', 'notas'], 5);
+    const idxType = findIdx(['tipo', 'item_type'], 6);
+    const idxCurr = findIdx(['moneda', 'currency'], -1);
+    const idxCat = findIdx(['categoria', 'category', 'rubro'], -1);
+    const idxMin = findIdx(['minimo_mayorista', 'wholesale_min_qty', 'minimo'], -1);
+
+    const parsed = [];
+    for (let i = startIdx; i < lines.length; i++) {
+      const cols = splitDelimitedLine(lines[i], delimiter);
+      const title = idxTitle >= 0 ? (cols[idxTitle] || '').trim() : '';
+      if (!title) continue;
+
+      parsed.push({
+        external_sku_id: idxSku >= 0 ? (cols[idxSku] || '').trim() : '',
+        title,
+        price: idxPrice >= 0 ? parseArgentineNumber(cols[idxPrice]) : null,
+        wholesale_price: idxWholesale >= 0 ? parseArgentineNumber(cols[idxWholesale]) : null,
+        stock_qty: idxStock >= 0 ? parseArgentineNumber(cols[idxStock]) : null,
+        description: idxDesc >= 0 ? (cols[idxDesc] || '').trim() : '',
+        item_type: idxType >= 0 && cols[idxType] ? cols[idxType].trim().toLowerCase() : 'product',
+        currency: idxCurr >= 0 && cols[idxCurr] ? cols[idxCurr].trim().toUpperCase() : 'ARS',
+        category: idxCat >= 0 ? (cols[idxCat] || '').trim() : '',
+        wholesale_min_qty: idxMin >= 0 ? (cols[idxMin] || '').trim() : '',
+        is_active: true,
+      });
+    }
+    return parsed;
+  }
+
+  function renderCatalogPreview() {
+    const items = parseCatalogText($('txtCatalogRaw').value);
+    state.parsedCatalog = items;
+    $('catalogParseSummary').textContent = `Vista previa (${items.length} ítems detectados)`;
+    $('btnImportCatalog').disabled = items.length === 0;
+
+    const box = $('catalogPreviewBox');
+    if (items.length === 0) {
+      box.innerHTML = '<div class="field-hint">Pegá filas arriba o subí un CSV para previsualizar antes de guardar.</div>';
+      return;
+    }
+
+    const head = '<div class="cat-row head"><span>SKU</span><span>Título</span><span>Precio</span><span>Stock</span></div>';
+    const rows = items.slice(0, 25).map((it) => `
+      <div class="cat-row">
+        <span>${esc(it.external_sku_id || 'AUTO')}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.title)}</span>
+        <span>${it.price !== null ? '$' + esc(it.price.toLocaleString('es-AR')) : '-'}</span>
+        <span>${it.stock_qty !== null ? esc(it.stock_qty) : '-'}</span>
+      </div>
+    `).join('');
+    const extra = items.length > 25 ? `<div class="field-hint" style="margin-top:6px;">... y ${items.length - 25} ítems más.</div>` : '';
+    box.innerHTML = head + rows + extra;
+  }
+
+  async function openCatalogModal() {
+    $('catalogModalBackdrop').classList.remove('hidden');
+    $('catalogCurrentCount').textContent = 'Consultando catálogo actual...';
+    renderCatalogPreview();
+    try {
+      const res = await apiPost('/api/arm/action', { action: 'list_catalog' });
+      const activeCount = (res.items || []).filter((i) => i.is_active !== false).length;
+      $('catalogCurrentCount').textContent = `${activeCount} ítems activos en este negocio`;
+    } catch (err) {
+      $('catalogCurrentCount').textContent = 'No se pudo consultar el total actual';
+      showToast(err.message, 'error');
+    }
+  }
+
+  function closeCatalogModal() {
+    $('catalogModalBackdrop').classList.add('hidden');
+  }
+
+  function downloadCsvTemplate() {
+    const csv = [
+      'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda',
+      'CEM-50KG;Cemento Loma Negra 50kg;11500;10200;120;Bolsa 50kg uso general;product;ARS',
+      'ARE-BOL;Arena fina bolson 1m3;38000;34500;40;Bolson 1 metro cubico;product;ARS',
+      'POL-FLETE;Politica de fletes;0;0;999;Envio gratis zona sur desde $250000;policy;ARS',
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plantilla-catalogo-${state.tenant}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   }
 
   function isHumanNeeded(c) {
@@ -198,6 +408,15 @@
     const data = await apiGet(`/api/arm/inbox?tenantSlug=${encodeURIComponent(state.tenant)}`);
     state.conversations = data.conversations || [];
     $('tenantBadge').textContent = data.tenant?.slug || state.tenant;
+
+    const roleBadge = $('roleBadge');
+    roleBadge.textContent = data.tenant?.access_role === 'admin' ? 'Admin' : 'Cliente';
+    roleBadge.classList.remove('hidden');
+
+    if (data.tenant?.voice_config) {
+      state.voiceConfig = data.tenant.voice_config;
+      updateVoiceButton();
+    }
     $('syncLabel').textContent = `Actualizado ${fmtTime(new Date().toISOString())}`;
     renderList();
     return data;
@@ -299,6 +518,44 @@
     }
   }
 
+  function syncVoiceModalFields() {
+    const provider = $('selVoiceProvider').value;
+    $('voiceInstructionsWrap').classList.toggle('hidden', provider !== 'openai');
+    $('voicePlaceholderWarn').classList.toggle('hidden', !hasPlaceholderVoiceId($('inpVoiceId').value));
+  }
+
+  async function openVoiceModal() {
+    const vc = state.voiceConfig || {};
+    $('selVoiceMode').value = vc.mode || 'off';
+    $('selVoiceProvider').value = vc.provider || 'elevenlabs';
+    $('inpVoiceId').value = vc.voice || '';
+    $('inpVoiceInstructions').value = vc.instructions || '';
+    syncVoiceModalFields();
+    $('voiceModalBackdrop').classList.remove('hidden');
+
+    if (!state.voicesLoaded && $('selVoiceProvider').value === 'elevenlabs') {
+      state.voicesLoaded = true;
+      try {
+        const res = await apiPost('/api/arm/action', { action: 'list_voices' });
+        if (Array.isArray(res.voices) && res.voices.length > 0) {
+          const sel = $('selVoicePreset');
+          sel.innerHTML = '<option value="">— Elegir una voz de tu cuenta —</option>' +
+            res.voices.map((v) => `<option value="${esc(v.id)}">${esc(v.name)} (${esc(v.category || 'voz')})</option>`).join('');
+          if (vc.voice) sel.value = vc.voice;
+          $('voicePresetWrap').classList.remove('hidden');
+        } else if (res.note) {
+          $('voiceListHint').textContent = res.note;
+        }
+      } catch {
+        // Degrada silenciosamente a entrada manual
+      }
+    }
+  }
+
+  function closeVoiceModal() {
+    $('voiceModalBackdrop').classList.add('hidden');
+  }
+
   async function enterApp() {
     const btn = $('btnLogin');
     btn.disabled = true;
@@ -334,7 +591,7 @@
 
   function init() {
     const status = $('jsStatus');
-    status.textContent = '✅ Panel listo — ingresá tu ARM_PANEL_KEY';
+    status.textContent = '✅ Panel listo — ingresá tu clave de acceso';
     status.classList.add('ok');
 
     $('loginForm').addEventListener('submit', (e) => {
@@ -343,7 +600,7 @@
       state.tenant = $('inpTenant').value.trim() || 'corralon-piloto-sur';
       state.operator = $('inpOperator').value.trim() || 'Luis';
       if (!state.key) {
-        showToast('Ingresá tu ARM_PANEL_KEY', 'error');
+        showToast('Ingresá tu clave de acceso', 'error');
         return;
       }
       enterApp();
@@ -361,6 +618,111 @@
         .catch((err) => showToast(err.message, 'error'));
       if (state.selectedId) {
         selectConversation(state.selectedId, true).catch((err) => showToast(err.message, 'error'));
+      }
+    });
+
+    // Modal de Voz
+    $('btnVoiceConfig').addEventListener('click', openVoiceModal);
+    $('btnCloseVoiceModal').addEventListener('click', closeVoiceModal);
+    $('btnCancelVoiceModal').addEventListener('click', closeVoiceModal);
+    $('voiceModalBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('voiceModalBackdrop')) closeVoiceModal();
+    });
+
+    $('selVoiceProvider').addEventListener('change', syncVoiceModalFields);
+    $('inpVoiceId').addEventListener('input', syncVoiceModalFields);
+    $('selVoicePreset').addEventListener('change', (e) => {
+      if (e.target.value) {
+        $('inpVoiceId').value = e.target.value;
+        syncVoiceModalFields();
+      }
+    });
+    $('btnClearVoiceId').addEventListener('click', () => {
+      $('inpVoiceId').value = '';
+      $('selVoicePreset').value = '';
+      syncVoiceModalFields();
+    });
+
+    $('voiceConfigForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const saveBtn = $('btnSaveVoice');
+      const voiceVal = $('inpVoiceId').value.trim();
+      if (hasPlaceholderVoiceId(voiceVal)) {
+        showToast('Reemplazá el texto PEGA_ACA... por un Voice ID real o tocá "Usar global".', 'error');
+        return;
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Guardando...';
+      try {
+        const res = await apiPost('/api/arm/action', {
+          action: 'update_voice_config',
+          voiceMode: $('selVoiceMode').value,
+          ttsProvider: $('selVoiceProvider').value,
+          ttsVoice: voiceVal,
+          ttsInstructions: $('inpVoiceInstructions').value.trim(),
+        });
+        state.voiceConfig = res.voice_config;
+        updateVoiceButton();
+        closeVoiceModal();
+        showToast('Configuración de voz guardada en Supabase.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error', 7000);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Guardar cambios';
+      }
+    });
+
+    // Modal de Catálogo
+    $('btnCatalogModal').addEventListener('click', openCatalogModal);
+    $('btnCloseCatalogModal').addEventListener('click', closeCatalogModal);
+    $('btnCancelCatalogModal').addEventListener('click', closeCatalogModal);
+    $('catalogModalBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('catalogModalBackdrop')) closeCatalogModal();
+    });
+    $('btnDownloadCsvTpl').addEventListener('click', downloadCsvTemplate);
+    $('btnPickCsvFile').addEventListener('click', () => $('inpCsvFile').click());
+    $('inpCsvFile').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      $('txtCatalogRaw').value = await file.text();
+      renderCatalogPreview();
+      e.target.value = '';
+    });
+    $('txtCatalogRaw').addEventListener('input', renderCatalogPreview);
+
+    $('catalogImportForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (state.parsedCatalog.length === 0) return;
+      const btn = $('btnImportCatalog');
+      btn.disabled = true;
+      btn.textContent = 'Importando...';
+      try {
+        const res = await apiPost('/api/arm/action', {
+          action: 'import_catalog',
+          items: state.parsedCatalog,
+          deactivateMissing: $('chkDeactivateMissing').checked,
+        });
+        showToast(
+          `Catálogo actualizado: ${res.created} nuevos, ${res.updated} actualizados${res.deactivated ? `, ${res.deactivated} desactivados` : ''}.`,
+          'success',
+          6500
+        );
+        $('txtCatalogRaw').value = '';
+        renderCatalogPreview();
+        await openCatalogModal();
+      } catch (err) {
+        showToast(err.message, 'error', 7500);
+      } finally {
+        btn.disabled = state.parsedCatalog.length === 0;
+        btn.textContent = 'Importar / Actualizar catálogo';
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!$('voiceModalBackdrop').classList.contains('hidden')) closeVoiceModal();
+        if (!$('catalogModalBackdrop').classList.contains('hidden')) closeCatalogModal();
       }
     });
 
