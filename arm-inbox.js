@@ -9,11 +9,45 @@
     clock: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
   };
 
+  function storageGet(key, fallback = '') {
+    try {
+      return localStorage.getItem(key) || fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function storageSet(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {}
+  }
+
+  function storageRemove(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+  }
+
+  const $ = (id) => document.getElementById(id);
+  const on = (id, eventName, handler, opts) => {
+    const el = $(id);
+    if (el) el.addEventListener(eventName, handler, opts);
+  };
+  const setText = (id, value) => {
+    const el = $(id);
+    if (el) el.textContent = value;
+  };
+  const toggleHidden = (id, hide) => {
+    const el = $(id);
+    if (el) el.classList.toggle('hidden', Boolean(hide));
+  };
+
   const state = {
-    key: localStorage.getItem('arm_panel_key') || '',
-    tenant: localStorage.getItem('arm_tenant_slug') || 'corralon-piloto-sur',
-    operator: localStorage.getItem('arm_operator') || 'Luis',
-    theme: document.documentElement.getAttribute('data-theme') || 'dark',
+    key: storageGet('arm_panel_key', ''),
+    tenant: storageGet('arm_tenant_slug', 'corralon-piloto-sur'),
+    operator: storageGet('arm_operator', 'Luis'),
+    theme: document.documentElement.getAttribute('data-theme') || storageGet('arm_theme', 'dark'),
     accessRole: 'tenant',
     filter: 'handoff',
     search: '',
@@ -32,23 +66,21 @@
     timer: null,
   };
 
-  const $ = (id) => document.getElementById(id);
-
   function applyTheme(theme, persist = true) {
     const next = theme === 'light' ? 'light' : 'dark';
     state.theme = next;
     document.documentElement.setAttribute('data-theme', next);
-    if (persist) {
-      try { localStorage.setItem('arm_theme', next); } catch {}
-    }
+    if (persist) storageSet('arm_theme', next);
 
     const meta = $('metaThemeColor');
     if (meta) meta.setAttribute('content', next === 'light' ? '#ffffff' : '#0b0c0f');
 
     const isDark = next === 'dark';
-    $('iconSun')?.classList.toggle('hidden', !isDark);
-    $('iconMoon')?.classList.toggle('hidden', isDark);
-    $('btnThemeToggle')?.setAttribute('title', isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro');
+    toggleHidden('iconSun', !isDark);
+    toggleHidden('iconMoon', isDark);
+
+    const btn = $('btnThemeToggle');
+    if (btn) btn.setAttribute('title', isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro');
   }
 
   function esc(s) {
@@ -60,20 +92,40 @@
       .replace(/'/g, ''');
   }
 
+  function showBootError(err) {
+    const msg = err?.message || String(err || 'Error desconocido al iniciar el panel');
+    const status = $('jsStatus');
+    if (status) {
+      status.textContent = 'Error al inicializar el panel';
+      status.classList.remove('ok');
+    }
+    const authErr = $('authError');
+    if (authErr) {
+      authErr.textContent = `Error de arranque: ${msg}`;
+      authErr.classList.remove('hidden');
+    }
+  }
+
   function showToast(msg, type = 'info', ttl = 4200) {
     if (!msg) return;
-    if (!$('authGate').classList.contains('hidden') && type === 'error') {
+    const gate = $('authGate');
+    if (gate && !gate.classList.contains('hidden') && type === 'error') {
       const authErr = $('authError');
-      authErr.textContent = msg;
-      authErr.classList.remove('hidden');
+      if (authErr) {
+        authErr.textContent = msg;
+        authErr.classList.remove('hidden');
+      }
       return;
     }
 
     const stack = $('toastStack');
+    if (!stack) return;
+
     const el = document.createElement('div');
     el.className = `toast ${type}`;
     el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-close" aria-label="Cerrar">✕</button>`;
-    el.querySelector('.toast-close').addEventListener('click', () => el.remove());
+    const closeBtn = el.querySelector('.toast-close');
+    if (closeBtn) closeBtn.addEventListener('click', () => el.remove());
     stack.appendChild(el);
 
     if (ttl > 0) {
@@ -90,6 +142,7 @@
 
   function clearAuthError() {
     const authErr = $('authError');
+    if (!authErr) return;
     authErr.classList.add('hidden');
     authErr.textContent = '';
   }
@@ -172,46 +225,54 @@
 
   function updateVoiceButton() {
     const btn = $('btnVoiceConfig');
-    const lbl = $('voiceMenuLabel');
+    const lbl = $('voiceMenuLabel') || btn;
+    if (!lbl) return;
     const vc = state.voiceConfig || {};
     const modeLabels = { off: 'Solo texto', mirror: 'Espejo', always: 'Siempre' };
 
     if (hasPlaceholderVoiceId(vc.voice)) {
       lbl.textContent = 'Voz: revisar Voice ID';
-      btn.classList.add('warn-item');
+      if (btn) btn.classList.add('warn-item');
     } else {
       lbl.textContent = `Voz: ${modeLabels[vc.mode] || 'Solo texto'}`;
-      btn.classList.remove('warn-item');
+      if (btn) btn.classList.remove('warn-item');
     }
   }
 
   function updateReviewHeaderButton() {
+    const lbl = $('reviewMenuLabel') || $('btnReviewConfig');
+    if (!lbl) return;
     const hasUrl = Boolean(String(state.reviewConfig?.google_review_url || '').trim());
-    $('reviewMenuLabel').textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
+    lbl.textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
   }
 
   function updateChatReviewButton() {
     const btn = $('btnSendReview');
+    if (!btn) return;
     const alreadySent = Boolean(state.selectedConv?.collected_slots?.review_requested_at);
     btn.style.color = alreadySent ? 'var(--emerald)' : 'var(--amber)';
     btn.title = alreadySent ? 'Reseña ya enviada (tocar para reenviar)' : 'Pedir reseña en Google';
   }
 
   function closeMoreMenu() {
-    $('moreMenu').classList.add('hidden');
-    $('btnMoreMenu').setAttribute('aria-expanded', 'false');
+    toggleHidden('moreMenu', true);
+    const btn = $('btnMoreMenu');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
   function openMobileChat() {
-    $('chatPane').classList.add('open-mobile');
+    const pane = $('chatPane');
+    if (pane) pane.classList.add('open-mobile');
   }
 
   function closeMobileChat() {
-    $('chatPane').classList.remove('open-mobile');
+    const pane = $('chatPane');
+    if (pane) pane.classList.remove('open-mobile');
   }
 
   function autoResizeComposer() {
     const ta = $('replyInput');
+    if (!ta) return;
     ta.style.height = 'auto';
     ta.style.height = `${Math.min(ta.scrollHeight, 112)}px`;
   }
@@ -311,28 +372,33 @@
   // --- Admin Demo Switcher ---
   function setDemoModalTab(tab) {
     const isList = tab === 'list';
-    $('tabDemoList').classList.toggle('active', isList);
-    $('tabDemoCreate').classList.toggle('active', !isList);
-    $('demoListPane').classList.toggle('hidden', !isList);
-    $('demoCreateForm').classList.toggle('hidden', isList);
+    const tList = $('tabDemoList');
+    const tCreate = $('tabDemoCreate');
+    if (tList) tList.classList.toggle('active', isList);
+    if (tCreate) tCreate.classList.toggle('active', !isList);
+    toggleHidden('demoListPane', !isList);
+    toggleHidden('demoCreateForm', isList);
   }
 
   function switchActiveTenantView(nextSlug) {
     state.tenant = nextSlug;
-    localStorage.setItem('arm_tenant_slug', nextSlug);
+    storageSet('arm_tenant_slug', nextSlug);
     state.selectedId = null;
     state.selectedConv = null;
     state.selectedContact = null;
     state.selectedHandoff = null;
     state.lastMsgSignature = '';
-    $('activeChat').classList.add('hidden');
-    $('emptyChat').classList.remove('hidden');
+    toggleHidden('activeChat', true);
+    toggleHidden('emptyChat', false);
     closeMobileChat();
   }
 
   function renderDemoTenants() {
     const box = $('demoTenantList');
-    const phoneId = $('inpDemoPhoneId').value.trim() || state.demoPhoneNumberId;
+    if (!box) return;
+    const phoneInput = $('inpDemoPhoneId');
+    const phoneId = (phoneInput ? phoneInput.value.trim() : '') || state.demoPhoneNumberId;
+
     if (!state.demoTenants.length) {
       box.innerHTML = '<div class="field-hint">No se encontraron negocios en Supabase.</div>';
       return;
@@ -370,7 +436,7 @@
           await apiPost('/api/arm/action', {
             action: 'activate_demo_tenant',
             targetSlug: slug,
-            phoneNumberId: $('inpDemoPhoneId').value.trim(),
+            phoneNumberId: phoneInput ? phoneInput.value.trim() : '',
           });
           switchActiveTenantView(slug);
           await loadList();
@@ -412,44 +478,52 @@
   async function openDemoModal() {
     closeMoreMenu();
     setDemoModalTab('list');
-    $('demoModalBackdrop').classList.remove('hidden');
-    $('demoTenantList').innerHTML = '<div class="field-hint">Cargando negocios...</div>';
+    toggleHidden('demoModalBackdrop', false);
+    const listBox = $('demoTenantList');
+    if (listBox) listBox.innerHTML = '<div class="field-hint">Cargando negocios...</div>';
     try {
       const res = await apiPost('/api/arm/action', { action: 'list_tenants' });
       state.demoTenants = res.tenants || [];
       state.demoPhoneNumberId = res.demoPhoneNumberId || '';
-      if (!$('inpDemoPhoneId').value.trim() && state.demoPhoneNumberId) {
-        $('inpDemoPhoneId').value = state.demoPhoneNumberId;
+      const phoneInput = $('inpDemoPhoneId');
+      if (phoneInput && !phoneInput.value.trim() && state.demoPhoneNumberId) {
+        phoneInput.value = state.demoPhoneNumberId;
       }
       renderDemoTenants();
     } catch (err) {
-      $('demoTenantList').innerHTML = `<div class="warn-box">${esc(err.message)}</div>`;
+      if (listBox) listBox.innerHTML = `<div class="warn-box">${esc(err.message)}</div>`;
     }
   }
 
   function closeDemoModal() {
-    $('demoModalBackdrop').classList.add('hidden');
+    toggleHidden('demoModalBackdrop', true);
   }
 
   // --- Modal Reseñas ---
   function renderReviewPreview() {
-    const url = $('inpReviewUrl').value.trim() || 'https://g.page/r/tu-negocio/review';
-    const tpl = $('inpReviewTemplate').value.trim() || DEFAULT_REVIEW_TEMPLATE;
+    const urlEl = $('inpReviewUrl');
+    const tplEl = $('inpReviewTemplate');
+    const previewEl = $('reviewPreviewBox');
+    if (!previewEl) return;
+    const url = (urlEl ? urlEl.value.trim() : '') || 'https://g.page/r/tu-negocio/review';
+    const tpl = (tplEl ? tplEl.value.trim() : '') || DEFAULT_REVIEW_TEMPLATE;
     let msg = tpl.replace(/\s*\{nombre\}/gi, ' Juan');
     msg = /\{url\}/i.test(msg) ? msg.replace(/\{url\}/gi, url) : `${msg}\n\n${url}`;
-    $('reviewPreviewBox').textContent = msg;
+    previewEl.textContent = msg;
   }
 
   function openReviewModal() {
     closeMoreMenu();
-    $('inpReviewUrl').value = state.reviewConfig?.google_review_url || '';
-    $('inpReviewTemplate').value = state.reviewConfig?.message_template || '';
+    const urlEl = $('inpReviewUrl');
+    const tplEl = $('inpReviewTemplate');
+    if (urlEl) urlEl.value = state.reviewConfig?.google_review_url || '';
+    if (tplEl) tplEl.value = state.reviewConfig?.message_template || '';
     renderReviewPreview();
-    $('reviewModalBackdrop').classList.remove('hidden');
+    toggleHidden('reviewModalBackdrop', false);
   }
 
   function closeReviewModal() {
-    $('reviewModalBackdrop').classList.add('hidden');
+    toggleHidden('reviewModalBackdrop', true);
   }
 
   // --- Modal Catálogo ---
@@ -554,12 +628,15 @@
   }
 
   function renderCatalogPreview() {
-    const items = parseCatalogText($('txtCatalogRaw').value);
+    const rawEl = $('txtCatalogRaw');
+    const items = parseCatalogText(rawEl ? rawEl.value : '');
     state.parsedCatalog = items;
-    $('catalogParseSummary').textContent = `Vista previa (${items.length} ítems)`;
-    $('btnImportCatalog').disabled = items.length === 0;
+    setText('catalogParseSummary', `Vista previa (${items.length} ítems)`);
+    const importBtn = $('btnImportCatalog');
+    if (importBtn) importBtn.disabled = items.length === 0;
 
     const box = $('catalogPreviewBox');
+    if (!box) return;
     if (items.length === 0) {
       box.innerHTML = '<div class="field-hint">Pegá filas arriba o subí un CSV para previsualizar.</div>';
       return;
@@ -580,21 +657,21 @@
 
   async function openCatalogModal() {
     closeMoreMenu();
-    $('catalogModalBackdrop').classList.remove('hidden');
-    $('catalogCurrentCount').textContent = 'Consultando...';
+    toggleHidden('catalogModalBackdrop', false);
+    setText('catalogCurrentCount', 'Consultando...');
     renderCatalogPreview();
     try {
       const res = await apiPost('/api/arm/action', { action: 'list_catalog' });
       const activeCount = (res.items || []).filter((i) => i.is_active !== false).length;
-      $('catalogCurrentCount').textContent = `${activeCount} ítems activos`;
+      setText('catalogCurrentCount', `${activeCount} ítems activos`);
     } catch (err) {
-      $('catalogCurrentCount').textContent = 'Sin datos';
+      setText('catalogCurrentCount', 'Sin datos');
       showToast(err.message, 'error');
     }
   }
 
   function closeCatalogModal() {
-    $('catalogModalBackdrop').classList.add('hidden');
+    toggleHidden('catalogModalBackdrop', true);
   }
 
   function downloadCsvTemplate() {
@@ -638,9 +715,9 @@
     const handoffConvs = state.conversations.filter(isHumanNeeded);
     const aiConvs = state.conversations.filter((c) => !isHumanNeeded(c));
 
-    $('cntHandoff').textContent = handoffConvs.length;
-    $('cntAi').textContent = aiConvs.length;
-    $('cntAll').textContent = state.conversations.length;
+    setText('cntHandoff', String(handoffConvs.length));
+    setText('cntAi', String(aiConvs.length));
+    setText('cntAll', String(state.conversations.length));
 
     let list = state.conversations;
     if (state.filter === 'handoff') list = handoffConvs;
@@ -648,6 +725,7 @@
     list = list.filter((c) => matchesSearch(c, state.search));
 
     const box = $('convList');
+    if (!box) return;
     if (list.length === 0) {
       box.innerHTML = '<div class="empty">No hay conversaciones en esta vista.</div>';
       return;
@@ -707,13 +785,12 @@
     const data = await apiGet(`/api/arm/inbox?tenantSlug=${encodeURIComponent(state.tenant)}`);
     state.conversations = data.conversations || [];
     state.accessRole = data.tenant?.access_role || 'tenant';
-    $('tenantBadge').textContent = data.tenant?.name || data.tenant?.slug || state.tenant;
+    setText('tenantBadge', data.tenant?.name || data.tenant?.slug || state.tenant);
 
     const isAdmin = state.accessRole === 'admin';
-    const roleBadge = $('roleBadge');
-    roleBadge.textContent = isAdmin ? 'Admin' : 'Operador';
-    roleBadge.classList.remove('hidden');
-    $('btnDemoSwitcher').classList.toggle('hidden', !isAdmin);
+    setText('roleBadge', isAdmin ? 'Admin' : 'Operador');
+    toggleHidden('roleBadge', false);
+    toggleHidden('btnDemoSwitcher', !isAdmin);
 
     if (data.tenant?.voice_config) {
       state.voiceConfig = data.tenant.voice_config;
@@ -723,13 +800,14 @@
       state.reviewConfig = data.tenant.review_config;
       updateReviewHeaderButton();
     }
-    $('syncLabel').textContent = `Actualizado ${fmtTime(new Date().toISOString())}`;
+    setText('syncLabel', `Actualizado ${fmtTime(new Date().toISOString())}`);
     renderList();
     return data;
   }
 
   function renderMessages(messages, { forceScroll = false } = {}) {
     const msgBox = $('messagesBox');
+    if (!msgBox) return;
     const wasAtBottom = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight < 100;
 
     const html = [];
@@ -767,7 +845,7 @@
     msgBox.innerHTML = html.join('') || '<div class="empty">Sin mensajes aún.</div>';
     if (forceScroll || wasAtBottom) {
       msgBox.scrollTop = msgBox.scrollHeight;
-      $('btnScrollBottom').classList.add('hidden');
+      toggleHidden('btnScrollBottom', true);
     }
   }
 
@@ -776,9 +854,7 @@
     state.selectedId = id;
     renderList();
 
-    if (!silent) {
-      openMobileChat();
-    }
+    if (!silent) openMobileChat();
 
     const data = await apiGet(
       `/api/arm/inbox?tenantSlug=${encodeURIComponent(state.tenant)}&conversationId=${encodeURIComponent(id)}`
@@ -791,66 +867,84 @@
     state.selectedHandoff = openHandoff;
     updateChatReviewButton();
 
-    $('emptyChat').classList.add('hidden');
-    $('activeChat').classList.remove('hidden');
+    toggleHidden('emptyChat', true);
+    toggleHidden('activeChat', false);
 
     const hasRealName = contact?.full_name && !/^(cliente|usuario)$/i.test(contact.full_name);
-    $('chatTitle').textContent = hasRealName ? contact.full_name : (contact?.external_id || conversation.id);
-    $('chatTestPill').classList.toggle('hidden', !isSimulatedNumber(contact?.external_id));
+    setText('chatTitle', hasRealName ? contact.full_name : (contact?.external_id || conversation.id));
+    toggleHidden('chatTestPill', !isSimulatedNumber(contact?.external_id));
 
     const isPaused = conversation.status !== 'ai_active';
-    $('chatStatusDot').className = `inline-dot ${isPaused ? 'paused' : ''}`;
-    $('chatSublineText').textContent = isPaused
-      ? `Atención humana · ${contact?.external_id || ''}`
-      : `Bot activo · ${contact?.external_id || ''}`;
+    const dotEl = $('chatStatusDot');
+    if (dotEl) dotEl.className = `inline-dot ${isPaused ? 'paused' : ''}`;
+    setText(
+      'chatSublineText',
+      isPaused
+        ? `Atención humana · ${contact?.external_id || ''}`
+        : `Bot activo · ${contact?.external_id || ''}`
+    );
 
-    $('btnPause').classList.toggle('hidden', isPaused);
-    $('btnResume').classList.toggle('hidden', !isPaused && !openHandoff);
+    toggleHidden('btnPause', isPaused);
+    toggleHidden('btnResume', !isPaused && !openHandoff);
 
     const slots = Object.entries(conversation.collected_slots || {})
       .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '');
 
     const infoStrip = $('infoStrip');
-    infoStrip.classList.toggle('hidden', !openHandoff && slots.length === 0);
-    if (changed) infoStrip.open = false;
-
-    const ctxBadge = $('contextBadge');
-    if (openHandoff) {
-      const isRed = String(openHandoff.priority || '').toLowerCase() === 'rojo';
-      ctxBadge.className = `badge ${isRed ? 'badge-rose' : 'badge-amber'}`;
-      ctxBadge.textContent = isRed ? 'Urgente' : 'Derivado';
-      ctxBadge.classList.remove('hidden');
-      $('contextSummaryText').textContent = openHandoff.reason || 'Requiere atención humana';
-
-      const hBox = $('handoffBox');
-      hBox.className = `handoff-box ${isRed ? '' : 'amber'}`;
-      hBox.textContent = `${openHandoff.reason || 'Derivación'}\n${openHandoff.summary_3_lines || ''}`.trim();
-      hBox.classList.remove('hidden');
-    } else {
-      ctxBadge.classList.add('hidden');
-      $('handoffBox').classList.add('hidden');
-      $('contextSummaryText').textContent = `${slots.length} ${slots.length === 1 ? 'dato capturado' : 'datos capturados'}`;
+    if (infoStrip) {
+      infoStrip.classList.toggle('hidden', !openHandoff && slots.length === 0);
+      if (changed) infoStrip.open = false;
     }
 
-    $('slotsWrap').innerHTML = slots
-      .map(([k, v]) => {
-        if (k === 'review_requested_at') {
-          return `<span class="slot-chip"><b>Reseña pedida</b>${esc(fmtTime(v))}</span>`;
-        }
-        return `<span class="slot-chip"><b>${esc(k.replace(/_/g, ' '))}</b>${esc(v)}</span>`;
-      })
-      .join('');
+    const ctxBadge = $('contextBadge');
+    const hBox = $('handoffBox');
+    if (openHandoff) {
+      const isRed = String(openHandoff.priority || '').toLowerCase() === 'rojo';
+      if (ctxBadge) {
+        ctxBadge.className = `badge ${isRed ? 'badge-rose' : 'badge-amber'}`;
+        ctxBadge.textContent = isRed ? 'Urgente' : 'Derivado';
+        ctxBadge.classList.remove('hidden');
+      }
+      setText('contextSummaryText', openHandoff.reason || 'Requiere atención humana');
 
-    const lastId = messages?.at(-1)?.id || '';
-    const sig = `${conversation.id}:${(messages || []).length}:${lastId}`;
+      if (hBox) {
+        hBox.className = `handoff-box ${isRed ? '' : 'amber'}`;
+        hBox.textContent = `${openHandoff.reason || 'Derivación'}\n${openHandoff.summary_3_lines || ''}`.trim();
+        hBox.classList.remove('hidden');
+      }
+    } else {
+      toggleHidden('contextBadge', true);
+      toggleHidden('handoffBox', true);
+      setText(
+        'contextSummaryText',
+        `${slots.length} ${slots.length === 1 ? 'dato capturado' : 'datos capturados'}`
+      );
+    }
+
+    const slotsWrap = $('slotsWrap');
+    if (slotsWrap) {
+      slotsWrap.innerHTML = slots
+        .map(([k, v]) => {
+          if (k === 'review_requested_at') {
+            return `<span class="slot-chip"><b>Reseña pedida</b>${esc(fmtTime(v))}</span>`;
+          }
+          return `<span class="slot-chip"><b>${esc(k.replace(/_/g, ' '))}</b>${esc(v)}</span>`;
+        })
+        .join('');
+    }
+
+    const msgList = Array.isArray(messages) ? messages : [];
+    const lastMsg = msgList.length ? msgList[msgList.length - 1] : null;
+    const sig = `${conversation.id}:${msgList.length}:${lastMsg ? lastMsg.id : ''}`;
     if (!silent || changed || sig !== state.lastMsgSignature) {
-      renderMessages(messages, { forceScroll: changed || !silent });
+      renderMessages(msgList, { forceScroll: changed || !silent });
       state.lastMsgSignature = sig;
     }
   }
 
   function appendOptimisticBubble(text) {
     const msgBox = $('messagesBox');
+    if (!msgBox) return null;
     const el = document.createElement('div');
     el.className = 'msg human optimistic';
     el.innerHTML = `${formatMsgHtml(text)}<div class="msg-meta"><span>Enviando...</span>${ICONS.clock}</div>`;
@@ -882,58 +976,64 @@
 
   // --- Modal Voz ---
   function syncVoiceModalFields() {
-    const provider = $('selVoiceProvider').value;
-    $('voiceInstructionsWrap').classList.toggle('hidden', provider !== 'openai');
-    $('voicePlaceholderWarn').classList.toggle('hidden', !hasPlaceholderVoiceId($('inpVoiceId').value));
+    const providerEl = $('selVoiceProvider');
+    const voiceEl = $('inpVoiceId');
+    toggleHidden('voiceInstructionsWrap', !providerEl || providerEl.value !== 'openai');
+    toggleHidden('voicePlaceholderWarn', !voiceEl || !hasPlaceholderVoiceId(voiceEl.value));
   }
 
   async function openVoiceModal() {
     closeMoreMenu();
     const vc = state.voiceConfig || {};
-    $('selVoiceMode').value = vc.mode || 'off';
-    $('selVoiceProvider').value = vc.provider || 'elevenlabs';
-    $('inpVoiceId').value = vc.voice || '';
-    $('inpVoiceInstructions').value = vc.instructions || '';
+    if ($('selVoiceMode')) $('selVoiceMode').value = vc.mode || 'off';
+    if ($('selVoiceProvider')) $('selVoiceProvider').value = vc.provider || 'elevenlabs';
+    if ($('inpVoiceId')) $('inpVoiceId').value = vc.voice || '';
+    if ($('inpVoiceInstructions')) $('inpVoiceInstructions').value = vc.instructions || '';
     syncVoiceModalFields();
-    $('voiceModalBackdrop').classList.remove('hidden');
+    toggleHidden('voiceModalBackdrop', false);
 
-    if (!state.voicesLoaded && $('selVoiceProvider').value === 'elevenlabs') {
+    const providerVal = $('selVoiceProvider') ? $('selVoiceProvider').value : 'elevenlabs';
+    if (!state.voicesLoaded && providerVal === 'elevenlabs') {
       state.voicesLoaded = true;
       try {
         const res = await apiPost('/api/arm/action', { action: 'list_voices' });
         if (Array.isArray(res.voices) && res.voices.length > 0) {
           const sel = $('selVoicePreset');
-          sel.innerHTML = '<option value="">— Elegir una voz de tu cuenta —</option>' +
-            res.voices.map((v) => `<option value="${esc(v.id)}">${esc(v.name)} (${esc(v.category || 'voz')})</option>`).join('');
-          if (vc.voice) sel.value = vc.voice;
-          $('voicePresetWrap').classList.remove('hidden');
+          if (sel) {
+            sel.innerHTML = '<option value="">— Elegir una voz de tu cuenta —</option>' +
+              res.voices.map((v) => `<option value="${esc(v.id)}">${esc(v.name)} (${esc(v.category || 'voz')})</option>`).join('');
+            if (vc.voice) sel.value = vc.voice;
+            toggleHidden('voicePresetWrap', false);
+          }
         } else if (res.note) {
-          $('voiceListHint').textContent = res.note;
+          setText('voiceListHint', res.note);
         }
       } catch {}
     }
   }
 
   function closeVoiceModal() {
-    $('voiceModalBackdrop').classList.add('hidden');
+    toggleHidden('voiceModalBackdrop', true);
   }
 
   async function enterApp() {
     const btn = $('btnLogin');
-    btn.disabled = true;
-    btn.textContent = 'Conectando...';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Conectando...';
+    }
     clearAuthError();
 
     try {
       await loadList();
-      localStorage.setItem('arm_panel_key', state.key);
-      localStorage.setItem('arm_tenant_slug', state.tenant);
-      localStorage.setItem('arm_operator', state.operator);
+      storageSet('arm_panel_key', state.key);
+      storageSet('arm_tenant_slug', state.tenant);
+      storageSet('arm_operator', state.operator);
 
-      $('authGate').classList.add('hidden');
-      $('appMain').classList.remove('hidden');
-      $('headerControls').classList.remove('hidden');
-      $('liveBadge').classList.remove('hidden');
+      toggleHidden('authGate', true);
+      toggleHidden('appMain', false);
+      toggleHidden('headerControls', false);
+      toggleHidden('liveBadge', false);
 
       if (state.timer) clearInterval(state.timer);
       state.timer = setInterval(() => {
@@ -946,13 +1046,16 @@
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Entrar al Inbox';
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Entrar al Inbox';
+      }
     }
   }
 
   function setupMobileSwipeBack() {
     const pane = $('chatPane');
+    if (!pane) return;
     let startX = 0;
     let startY = 0;
     let tracking = false;
@@ -960,7 +1063,7 @@
     pane.addEventListener('touchstart', (e) => {
       if (window.innerWidth > 860 || !pane.classList.contains('open-mobile')) return;
       const t = e.touches[0];
-      if (t.clientX <= 36) {
+      if (t && t.clientX <= 36) {
         startX = t.clientX;
         startY = t.clientY;
         tracking = true;
@@ -971,356 +1074,393 @@
       if (!tracking) return;
       tracking = false;
       const t = e.changedTouches[0];
+      if (!t) return;
       const dx = t.clientX - startX;
       const dy = Math.abs(t.clientY - startY);
-      if (dx > 75 && dy < 60) {
-        closeMobileChat();
-      }
+      if (dx > 75 && dy < 60) closeMobileChat();
     }, { passive: true });
   }
 
   function init() {
-    // Sincronizar ícono del tema inicial
-    applyTheme(state.theme, false);
+    try {
+      applyTheme(state.theme, false);
 
-    $('btnThemeToggle').addEventListener('click', () => {
-      applyTheme(state.theme === 'dark' ? 'light' : 'dark', true);
-    });
-
-    const status = $('jsStatus');
-    status.textContent = 'Listo para ingresar';
-    status.classList.add('ok');
-
-    // Menú desplegable
-    $('btnMoreMenu').addEventListener('click', (e) => {
-      e.stopPropagation();
-      const hidden = $('moreMenu').classList.toggle('hidden');
-      $('btnMoreMenu').setAttribute('aria-expanded', String(!hidden));
-    });
-    document.addEventListener('click', (e) => {
-      if (!$('moreMenu').contains(e.target) && e.target !== $('btnMoreMenu')) {
-        closeMoreMenu();
-      }
-    });
-
-    // Copiar teléfono tocando el título del chat
-    $('chatHeaderMeta').addEventListener('click', async () => {
-      const phone = state.selectedContact?.external_id;
-      if (!phone || !navigator.clipboard) return;
-      try {
-        await navigator.clipboard.writeText(phone);
-        showToast(`Número copiado: ${phone}`, 'info', 2200);
-      } catch {}
-    });
-
-    // Botón flotante para bajar al último mensaje
-    const msgBox = $('messagesBox');
-    const scrollFab = $('btnScrollBottom');
-    msgBox.addEventListener('scroll', () => {
-      const dist = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight;
-      scrollFab.classList.toggle('hidden', dist < 160);
-    }, { passive: true });
-    scrollFab.addEventListener('click', () => {
-      msgBox.scrollTop = msgBox.scrollHeight;
-    });
-
-    setupMobileSwipeBack();
-
-    $('loginForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      state.key = $('inpKey').value.trim();
-      state.tenant = $('inpTenant').value.trim() || 'corralon-piloto-sur';
-      state.operator = $('inpOperator').value.trim() || 'Luis';
-      if (!state.key) return showToast('Ingresá tu clave de acceso', 'error');
-      enterApp();
-    });
-
-    $('btnLogout').addEventListener('click', () => {
-      localStorage.removeItem('arm_panel_key');
-      if (state.timer) clearInterval(state.timer);
-      location.reload();
-    });
-
-    $('btnRefresh').addEventListener('click', () => {
-      closeMoreMenu();
-      loadList()
-        .then(() => showToast('Bandeja actualizada.', 'info', 2000))
-        .catch((err) => showToast(err.message, 'error'));
-      if (state.selectedId) {
-        selectConversation(state.selectedId, true).catch(() => {});
-      }
-    });
-
-    // Modales
-    $('btnDemoSwitcher').addEventListener('click', openDemoModal);
-    $('btnCloseDemoModal').addEventListener('click', closeDemoModal);
-    $('btnCancelDemoCreate').addEventListener('click', () => setDemoModalTab('list'));
-    $('tabDemoList').addEventListener('click', () => setDemoModalTab('list'));
-    $('tabDemoCreate').addEventListener('click', () => setDemoModalTab('create'));
-    $('demoModalBackdrop').addEventListener('click', (e) => {
-      if (e.target === $('demoModalBackdrop')) closeDemoModal();
-    });
-
-    $('demoCreateForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const name = $('inpNewDemoName').value.trim();
-      if (!name) return;
-
-      const btn = $('btnCreateQuickDemo');
-      btn.disabled = true;
-      btn.textContent = 'Creando...';
-      try {
-        const items = parseQuickDemoLines($('inpNewDemoItems').value);
-        const res = await apiPost('/api/arm/action', {
-          action: 'create_quick_demo',
-          name,
-          verticalKey: $('selNewDemoVertical').value,
-          voiceMode: $('selNewDemoVoice').value,
-          googleReviewUrl: $('inpNewDemoReview').value.trim(),
-          phoneNumberId: $('inpDemoPhoneId').value.trim(),
-          items,
-          activateNow: true,
-        });
-
-        $('inpNewDemoName').value = '';
-        $('inpNewDemoItems').value = '';
-        $('inpNewDemoReview').value = '';
-        switchActiveTenantView(res.tenant.slug);
-        await loadList();
-        closeDemoModal();
-        showToast(`"${res.tenant.name}" activado (${res.itemsCreated} ítems).`, 'success');
-      } catch (err) {
-        showToast(err.message, 'error', 7000);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Crear y activar';
-      }
-    });
-
-    $('btnVoiceConfig').addEventListener('click', openVoiceModal);
-    $('btnCloseVoiceModal').addEventListener('click', closeVoiceModal);
-    $('btnCancelVoiceModal').addEventListener('click', closeVoiceModal);
-    $('voiceModalBackdrop').addEventListener('click', (e) => {
-      if (e.target === $('voiceModalBackdrop')) closeVoiceModal();
-    });
-
-    $('selVoiceProvider').addEventListener('change', syncVoiceModalFields);
-    $('inpVoiceId').addEventListener('input', syncVoiceModalFields);
-    $('selVoicePreset').addEventListener('change', (e) => {
-      if (e.target.value) {
-        $('inpVoiceId').value = e.target.value;
-        syncVoiceModalFields();
-      }
-    });
-    $('btnClearVoiceId').addEventListener('click', () => {
-      $('inpVoiceId').value = '';
-      $('selVoicePreset').value = '';
-      syncVoiceModalFields();
-    });
-
-    $('voiceConfigForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const saveBtn = $('btnSaveVoice');
-      const voiceVal = $('inpVoiceId').value.trim();
-      if (hasPlaceholderVoiceId(voiceVal)) {
-        return showToast('Reemplazá el Voice ID de ejemplo o tocá "Usar global".', 'error');
-      }
-      saveBtn.disabled = true;
-      saveBtn.textContent = 'Guardando...';
-      try {
-        const res = await apiPost('/api/arm/action', {
-          action: 'update_voice_config',
-          voiceMode: $('selVoiceMode').value,
-          ttsProvider: $('selVoiceProvider').value,
-          ttsVoice: voiceVal,
-          ttsInstructions: $('inpVoiceInstructions').value.trim(),
-        });
-        state.voiceConfig = res.voice_config;
-        updateVoiceButton();
-        closeVoiceModal();
-        showToast('Voz actualizada.', 'success');
-      } catch (err) {
-        showToast(err.message, 'error', 6500);
-      } finally {
-        saveBtn.disabled = false;
-        saveBtn.textContent = 'Guardar';
-      }
-    });
-
-    $('btnReviewConfig').addEventListener('click', openReviewModal);
-    $('btnCloseReviewModal').addEventListener('click', closeReviewModal);
-    $('btnCancelReviewModal').addEventListener('click', closeReviewModal);
-    $('reviewModalBackdrop').addEventListener('click', (e) => {
-      if (e.target === $('reviewModalBackdrop')) closeReviewModal();
-    });
-    $('inpReviewUrl').addEventListener('input', renderReviewPreview);
-    $('inpReviewTemplate').addEventListener('input', renderReviewPreview);
-
-    $('reviewConfigForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = $('btnSaveReview');
-      btn.disabled = true;
-      btn.textContent = 'Guardando...';
-      try {
-        const res = await apiPost('/api/arm/action', {
-          action: 'update_review_config',
-          googleReviewUrl: $('inpReviewUrl').value.trim(),
-          messageTemplate: $('inpReviewTemplate').value.trim(),
-        });
-        state.reviewConfig = res.review_config;
-        updateReviewHeaderButton();
-        closeReviewModal();
-        showToast('Reseñas configuradas.', 'success');
-      } catch (err) {
-        showToast(err.message, 'error', 6500);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Guardar';
-      }
-    });
-
-    $('btnSendReview').addEventListener('click', async () => {
-      if (!state.selectedId) return;
-      if (!String(state.reviewConfig?.google_review_url || '').trim()) {
-        showToast('Primero cargá el link de Google Reviews.', 'info');
-        openReviewModal();
-        return;
-      }
-
-      const isRedHandoff = state.selectedHandoff &&
-        String(state.selectedHandoff.priority || '').toLowerCase() === 'rojo';
-      if (isRedHandoff && !window.confirm('Esta conversación tiene una alerta urgente abierta. ¿Querés pedir reseña igual?')) {
-        return;
-      }
-
-      if (state.selectedConv?.collected_slots?.review_requested_at &&
-          !window.confirm('Ya se le envió el link de reseña a este cliente. ¿Reenviar?')) {
-        return;
-      }
-
-      const btn = $('btnSendReview');
-      btn.disabled = true;
-      try {
-        await runAction('send_review_request');
-      } catch {} finally {
-        btn.disabled = false;
-        updateChatReviewButton();
-      }
-    });
-
-    $('btnCatalogModal').addEventListener('click', openCatalogModal);
-    $('btnCloseCatalogModal').addEventListener('click', closeCatalogModal);
-    $('btnCancelCatalogModal').addEventListener('click', closeCatalogModal);
-    $('catalogModalBackdrop').addEventListener('click', (e) => {
-      if (e.target === $('catalogModalBackdrop')) closeCatalogModal();
-    });
-    $('btnDownloadCsvTpl').addEventListener('click', downloadCsvTemplate);
-    $('btnPickCsvFile').addEventListener('click', () => $('inpCsvFile').click());
-    $('inpCsvFile').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      $('txtCatalogRaw').value = await file.text();
-      renderCatalogPreview();
-      e.target.value = '';
-    });
-    $('txtCatalogRaw').addEventListener('input', renderCatalogPreview);
-
-    $('catalogImportForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (state.parsedCatalog.length === 0) return;
-      const btn = $('btnImportCatalog');
-      btn.disabled = true;
-      btn.textContent = 'Importando...';
-      try {
-        const res = await apiPost('/api/arm/action', {
-          action: 'import_catalog',
-          items: state.parsedCatalog,
-          deactivateMissing: $('chkDeactivateMissing').checked,
-        });
-        showToast(`Catálogo: ${res.created} nuevos, ${res.updated} actualizados.`, 'success');
-        $('txtCatalogRaw').value = '';
-        renderCatalogPreview();
-        await openCatalogModal();
-      } catch (err) {
-        showToast(err.message, 'error', 7000);
-      } finally {
-        btn.disabled = state.parsedCatalog.length === 0;
-        btn.textContent = 'Importar catálogo';
-      }
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        closeMoreMenu();
-        if (!$('demoModalBackdrop').classList.contains('hidden')) closeDemoModal();
-        if (!$('voiceModalBackdrop').classList.contains('hidden')) closeVoiceModal();
-        if (!$('reviewModalBackdrop').classList.contains('hidden')) closeReviewModal();
-        if (!$('catalogModalBackdrop').classList.contains('hidden')) closeCatalogModal();
-      }
-    });
-
-    $('btnBackMobile').addEventListener('click', closeMobileChat);
-    $('btnPause').addEventListener('click', () => runAction('pause_bot').catch(() => {}));
-    $('btnResume').addEventListener('click', () => runAction('resume_bot').catch(() => {}));
-
-    $('searchInput').addEventListener('input', (e) => {
-      state.search = e.target.value.trim();
-      renderList();
-    });
-
-    $('quickReplies').querySelectorAll('.qr-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const input = $('replyInput');
-        input.value = chip.dataset.text || '';
-        autoResizeComposer();
-        input.focus();
+      on('btnThemeToggle', 'click', () => {
+        applyTheme(state.theme === 'dark' ? 'light' : 'dark', true);
       });
-    });
 
-    $('replyInput').addEventListener('input', autoResizeComposer);
-    $('replyInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      const status = $('jsStatus');
+      if (status) {
+        status.textContent = 'Listo para ingresar';
+        status.classList.add('ok');
+      }
+
+      // Menú desplegable
+      on('btnMoreMenu', 'click', (e) => {
+        e.stopPropagation();
+        const menu = $('moreMenu');
+        if (!menu) return;
+        const hidden = menu.classList.toggle('hidden');
+        const btn = $('btnMoreMenu');
+        if (btn) btn.setAttribute('aria-expanded', String(!hidden));
+      });
+
+      document.addEventListener('click', (e) => {
+        const menu = $('moreMenu');
+        const btn = $('btnMoreMenu');
+        if (menu && !menu.contains(e.target) && e.target !== btn) {
+          closeMoreMenu();
+        }
+      });
+
+      // Copiar teléfono tocando el título del chat
+      on('chatHeaderMeta', 'click', async () => {
+        const phone = state.selectedContact?.external_id;
+        if (!phone || !navigator.clipboard) return;
+        try {
+          await navigator.clipboard.writeText(phone);
+          showToast(`Número copiado: ${phone}`, 'info', 2200);
+        } catch {}
+      });
+
+      // Botón flotante para bajar al último mensaje
+      const msgBox = $('messagesBox');
+      if (msgBox) {
+        msgBox.addEventListener('scroll', () => {
+          const dist = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight;
+          toggleHidden('btnScrollBottom', dist < 160);
+        }, { passive: true });
+      }
+      on('btnScrollBottom', 'click', () => {
+        if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+      });
+
+      setupMobileSwipeBack();
+
+      on('loginForm', 'submit', (e) => {
         e.preventDefault();
-        $('replyForm').requestSubmit();
-      }
-    });
+        state.key = $('inpKey') ? $('inpKey').value.trim() : '';
+        state.tenant = ($('inpTenant') ? $('inpTenant').value.trim() : '') || 'corralon-piloto-sur';
+        state.operator = ($('inpOperator') ? $('inpOperator').value.trim() : '') || 'Luis';
+        if (!state.key) return showToast('Ingresá tu clave de acceso', 'error');
+        enterApp();
+      });
 
-    $('replyForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const input = $('replyInput');
-      const text = input.value.trim();
-      if (!text) return;
+      on('btnLogout', 'click', () => {
+        storageRemove('arm_panel_key');
+        if (state.timer) clearInterval(state.timer);
+        location.reload();
+      });
 
-      input.value = '';
-      autoResizeComposer();
-      $('btnSend').disabled = true;
-      const tempEl = appendOptimisticBubble(text);
+      on('btnRefresh', 'click', () => {
+        closeMoreMenu();
+        loadList()
+          .then(() => showToast('Bandeja actualizada.', 'info', 2000))
+          .catch((err) => showToast(err.message, 'error'));
+        if (state.selectedId) {
+          selectConversation(state.selectedId, true).catch(() => {});
+        }
+      });
 
-      try {
-        await runAction('send_reply', { text });
-      } catch {
-        tempEl.remove();
-        input.value = text;
-        autoResizeComposer();
-      } finally {
-        $('btnSend').disabled = false;
-      }
-    });
+      // Modales
+      on('btnDemoSwitcher', 'click', openDemoModal);
+      on('btnCloseDemoModal', 'click', closeDemoModal);
+      on('btnCancelDemoCreate', 'click', () => setDemoModalTab('list'));
+      on('tabDemoList', 'click', () => setDemoModalTab('list'));
+      on('tabDemoCreate', 'click', () => setDemoModalTab('create'));
+      on('demoModalBackdrop', 'click', (e) => {
+        if (e.target === $('demoModalBackdrop')) closeDemoModal();
+      });
 
-    document.querySelectorAll('.tab[data-filter]').forEach((t) => {
-      t.addEventListener('click', () => {
-        document.querySelectorAll('.tab[data-filter]').forEach((x) => x.classList.remove('active'));
-        t.classList.add('active');
-        state.filter = t.dataset.filter;
+      on('demoCreateForm', 'submit', async (e) => {
+        e.preventDefault();
+        const name = $('inpNewDemoName') ? $('inpNewDemoName').value.trim() : '';
+        if (!name) return;
+
+        const btn = $('btnCreateQuickDemo');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Creando...';
+        }
+        try {
+          const items = parseQuickDemoLines($('inpNewDemoItems') ? $('inpNewDemoItems').value : '');
+          const res = await apiPost('/api/arm/action', {
+            action: 'create_quick_demo',
+            name,
+            verticalKey: $('selNewDemoVertical') ? $('selNewDemoVertical').value : 'bazar',
+            voiceMode: $('selNewDemoVoice') ? $('selNewDemoVoice').value : 'mirror',
+            googleReviewUrl: $('inpNewDemoReview') ? $('inpNewDemoReview').value.trim() : '',
+            phoneNumberId: $('inpDemoPhoneId') ? $('inpDemoPhoneId').value.trim() : '',
+            items,
+            activateNow: true,
+          });
+
+          if ($('inpNewDemoName')) $('inpNewDemoName').value = '';
+          if ($('inpNewDemoItems')) $('inpNewDemoItems').value = '';
+          if ($('inpNewDemoReview')) $('inpNewDemoReview').value = '';
+          switchActiveTenantView(res.tenant.slug);
+          await loadList();
+          closeDemoModal();
+          showToast(`"${res.tenant.name}" activado (${res.itemsCreated} ítems).`, 'success');
+        } catch (err) {
+          showToast(err.message, 'error', 7000);
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Crear y activar';
+          }
+        }
+      });
+
+      on('btnVoiceConfig', 'click', openVoiceModal);
+      on('btnCloseVoiceModal', 'click', closeVoiceModal);
+      on('btnCancelVoiceModal', 'click', closeVoiceModal);
+      on('voiceModalBackdrop', 'click', (e) => {
+        if (e.target === $('voiceModalBackdrop')) closeVoiceModal();
+      });
+
+      on('selVoiceProvider', 'change', syncVoiceModalFields);
+      on('inpVoiceId', 'input', syncVoiceModalFields);
+      on('selVoicePreset', 'change', (e) => {
+        if (e.target.value && $('inpVoiceId')) {
+          $('inpVoiceId').value = e.target.value;
+          syncVoiceModalFields();
+        }
+      });
+      on('btnClearVoiceId', 'click', () => {
+        if ($('inpVoiceId')) $('inpVoiceId').value = '';
+        if ($('selVoicePreset')) $('selVoicePreset').value = '';
+        syncVoiceModalFields();
+      });
+
+      on('voiceConfigForm', 'submit', async (e) => {
+        e.preventDefault();
+        const saveBtn = $('btnSaveVoice');
+        const voiceVal = $('inpVoiceId') ? $('inpVoiceId').value.trim() : '';
+        if (hasPlaceholderVoiceId(voiceVal)) {
+          return showToast('Reemplazá el Voice ID de ejemplo o tocá "Usar global".', 'error');
+        }
+        if (saveBtn) {
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Guardando...';
+        }
+        try {
+          const res = await apiPost('/api/arm/action', {
+            action: 'update_voice_config',
+            voiceMode: $('selVoiceMode') ? $('selVoiceMode').value : 'off',
+            ttsProvider: $('selVoiceProvider') ? $('selVoiceProvider').value : 'elevenlabs',
+            ttsVoice: voiceVal,
+            ttsInstructions: $('inpVoiceInstructions') ? $('inpVoiceInstructions').value.trim() : '',
+          });
+          state.voiceConfig = res.voice_config;
+          updateVoiceButton();
+          closeVoiceModal();
+          showToast('Voz actualizada.', 'success');
+        } catch (err) {
+          showToast(err.message, 'error', 6500);
+        } finally {
+          if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Guardar';
+          }
+        }
+      });
+
+      on('btnReviewConfig', 'click', openReviewModal);
+      on('btnCloseReviewModal', 'click', closeReviewModal);
+      on('btnCancelReviewModal', 'click', closeReviewModal);
+      on('reviewModalBackdrop', 'click', (e) => {
+        if (e.target === $('reviewModalBackdrop')) closeReviewModal();
+      });
+      on('inpReviewUrl', 'input', renderReviewPreview);
+      on('inpReviewTemplate', 'input', renderReviewPreview);
+
+      on('reviewConfigForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnSaveReview');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Guardando...';
+        }
+        try {
+          const res = await apiPost('/api/arm/action', {
+            action: 'update_review_config',
+            googleReviewUrl: $('inpReviewUrl') ? $('inpReviewUrl').value.trim() : '',
+            messageTemplate: $('inpReviewTemplate') ? $('inpReviewTemplate').value.trim() : '',
+          });
+          state.reviewConfig = res.review_config;
+          updateReviewHeaderButton();
+          closeReviewModal();
+          showToast('Reseñas configuradas.', 'success');
+        } catch (err) {
+          showToast(err.message, 'error', 6500);
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Guardar';
+          }
+        }
+      });
+
+      on('btnSendReview', 'click', async () => {
+        if (!state.selectedId) return;
+        if (!String(state.reviewConfig?.google_review_url || '').trim()) {
+          showToast('Primero cargá el link de Google Reviews.', 'info');
+          openReviewModal();
+          return;
+        }
+
+        const isRedHandoff = state.selectedHandoff &&
+          String(state.selectedHandoff.priority || '').toLowerCase() === 'rojo';
+        if (isRedHandoff && !window.confirm('Esta conversación tiene una alerta urgente abierta. ¿Querés pedir reseña igual?')) {
+          return;
+        }
+
+        if (state.selectedConv?.collected_slots?.review_requested_at &&
+            !window.confirm('Ya se le envió el link de reseña a este cliente. ¿Reenviar?')) {
+          return;
+        }
+
+        const btn = $('btnSendReview');
+        if (btn) btn.disabled = true;
+        try {
+          await runAction('send_review_request');
+        } catch {} finally {
+          if (btn) btn.disabled = false;
+          updateChatReviewButton();
+        }
+      });
+
+      on('btnCatalogModal', 'click', openCatalogModal);
+      on('btnCloseCatalogModal', 'click', closeCatalogModal);
+      on('btnCancelCatalogModal', 'click', closeCatalogModal);
+      on('catalogModalBackdrop', 'click', (e) => {
+        if (e.target === $('catalogModalBackdrop')) closeCatalogModal();
+      });
+      on('btnDownloadCsvTpl', 'click', downloadCsvTemplate);
+      on('btnPickCsvFile', 'click', () => {
+        const inp = $('inpCsvFile');
+        if (inp) inp.click();
+      });
+      on('inpCsvFile', 'change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if ($('txtCatalogRaw')) $('txtCatalogRaw').value = await file.text();
+        renderCatalogPreview();
+        e.target.value = '';
+      });
+      on('txtCatalogRaw', 'input', renderCatalogPreview);
+
+      on('catalogImportForm', 'submit', async (e) => {
+        e.preventDefault();
+        if (state.parsedCatalog.length === 0) return;
+        const btn = $('btnImportCatalog');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Importando...';
+        }
+        try {
+          const res = await apiPost('/api/arm/action', {
+            action: 'import_catalog',
+            items: state.parsedCatalog,
+            deactivateMissing: Boolean($('chkDeactivateMissing') && $('chkDeactivateMissing').checked),
+          });
+          showToast(`Catálogo: ${res.created} nuevos, ${res.updated} actualizados.`, 'success');
+          if ($('txtCatalogRaw')) $('txtCatalogRaw').value = '';
+          renderCatalogPreview();
+          await openCatalogModal();
+        } catch (err) {
+          showToast(err.message, 'error', 7000);
+        } finally {
+          if (btn) {
+            btn.disabled = state.parsedCatalog.length === 0;
+            btn.textContent = 'Importar catálogo';
+          }
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeMoreMenu();
+          if ($('demoModalBackdrop') && !$('demoModalBackdrop').classList.contains('hidden')) closeDemoModal();
+          if ($('voiceModalBackdrop') && !$('voiceModalBackdrop').classList.contains('hidden')) closeVoiceModal();
+          if ($('reviewModalBackdrop') && !$('reviewModalBackdrop').classList.contains('hidden')) closeReviewModal();
+          if ($('catalogModalBackdrop') && !$('catalogModalBackdrop').classList.contains('hidden')) closeCatalogModal();
+        }
+      });
+
+      on('btnBackMobile', 'click', closeMobileChat);
+      on('btnPause', 'click', () => runAction('pause_bot').catch(() => {}));
+      on('btnResume', 'click', () => runAction('resume_bot').catch(() => {}));
+
+      on('searchInput', 'input', (e) => {
+        state.search = e.target.value.trim();
         renderList();
       });
-    });
 
-    if (state.key) {
-      $('inpKey').value = state.key;
-      $('inpTenant').value = state.tenant;
-      $('inpOperator').value = state.operator;
-      enterApp();
+      const quickReplies = $('quickReplies');
+      if (quickReplies) {
+        quickReplies.querySelectorAll('.qr-chip').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            const input = $('replyInput');
+            if (!input) return;
+            input.value = chip.dataset.text || '';
+            autoResizeComposer();
+            input.focus();
+          });
+        });
+      }
+
+      on('replyInput', 'input', autoResizeComposer);
+      on('replyInput', 'keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          const form = $('replyForm');
+          if (form) form.requestSubmit();
+        }
+      });
+
+      on('replyForm', 'submit', async (e) => {
+        e.preventDefault();
+        const input = $('replyInput');
+        if (!input) return;
+        const text = input.value.trim();
+        if (!text) return;
+
+        input.value = '';
+        autoResizeComposer();
+        const sendBtn = $('btnSend');
+        if (sendBtn) sendBtn.disabled = true;
+        const tempEl = appendOptimisticBubble(text);
+
+        try {
+          await runAction('send_reply', { text });
+        } catch {
+          if (tempEl) tempEl.remove();
+          input.value = text;
+          autoResizeComposer();
+        } finally {
+          if (sendBtn) sendBtn.disabled = false;
+        }
+      });
+
+      document.querySelectorAll('.tab[data-filter]').forEach((t) => {
+        t.addEventListener('click', () => {
+          document.querySelectorAll('.tab[data-filter]').forEach((x) => x.classList.remove('active'));
+          t.classList.add('active');
+          state.filter = t.dataset.filter;
+          renderList();
+        });
+      });
+
+      if (state.key) {
+        if ($('inpKey')) $('inpKey').value = state.key;
+        if ($('inpTenant')) $('inpTenant').value = state.tenant;
+        if ($('inpOperator')) $('inpOperator').value = state.operator;
+        enterApp();
+      }
+    } catch (err) {
+      showBootError(err);
     }
   }
 
