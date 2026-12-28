@@ -20,7 +20,7 @@
     .pill-green { background: rgba(16,185,129,.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,.4); }
     .pill-blue { background: rgba(59,130,246,.18); color: #93c5fd; border: 1px solid rgba(59,130,246,.4); }
     .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    input, button, textarea { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    input, button, textarea { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
     button { cursor: pointer; font-weight: 600; transition: opacity .15s; }
     button:hover { opacity: .9; }
     button:disabled { opacity: .45; cursor: not-allowed; }
@@ -28,6 +28,7 @@
     .btn-green { background: var(--green); border-color: var(--green); color: #052e20; }
     .btn-amber { background: var(--amber); border-color: var(--amber); color: #2b1900; }
     .btn-ghost { background: transparent; }
+    .hidden { display: none !important; }
     main { flex: 1; display: grid; grid-template-columns: 340px 1fr; min-height: 0; }
     .sidebar { border-right: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
     .tabs { display: flex; padding: 8px; gap: 6px; border-bottom: 1px solid var(--border); }
@@ -39,8 +40,11 @@
     .item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
     .item-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .item-sub { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+    .item-reason { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .chat-pane { display: flex; flex-direction: column; min-height: 0; }
+    .active-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
     .chat-header { padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .chat-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .info-strip { padding: 10px 16px; border-bottom: 1px solid var(--border); background: #0f172a; display: flex; flex-direction: column; gap: 8px; }
     .handoff-box { padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(239,68,68,.45); background: rgba(239,68,68,.1); font-size: 13px; white-space: pre-wrap; }
     .slots-wrap { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -55,8 +59,13 @@
     .composer { padding: 12px 16px; border-top: 1px solid var(--border); background: var(--panel); display: flex; gap: 8px; }
     .composer textarea { flex: 1; resize: none; height: 46px; }
     .empty { margin: auto; color: var(--muted); text-align: center; padding: 24px; }
-    .auth-gate { margin: auto; width: min(400px, 92vw); background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 12px; }
-    .error-bar { background: rgba(239,68,68,.18); color: #fecaca; padding: 8px 14px; font-size: 13px; border-bottom: 1px solid rgba(239,68,68,.4); display: none; }
+    .auth-gate { margin: auto; width: min(420px, 92vw); background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 12px; }
+    .auth-gate h3 { margin: 0; }
+    .auth-form { display: flex; flex-direction: column; gap: 10px; }
+    .js-status { font-size: 12px; color: var(--amber); }
+    .js-status.ok { color: #6ee7b7; }
+    .auth-error { background: rgba(239,68,68,.18); color: #fecaca; border: 1px solid rgba(239,68,68,.4); border-radius: 8px; padding: 9px 11px; font-size: 13px; }
+    .error-bar { background: rgba(239,68,68,.18); color: #fecaca; padding: 8px 14px; font-size: 13px; border-bottom: 1px solid rgba(239,68,68,.4); }
     @media (max-width: 820px) {
       main { grid-template-columns: 1fr; }
       .sidebar.hidden-mobile, .chat-pane.hidden-mobile { display: none; }
@@ -69,49 +78,53 @@
       <span>⚡ EskalApp ARM — Handoff & Inbox</span>
       <span id="tenantBadge" class="pill pill-blue">corralon-piloto-sur</span>
     </div>
-    <div class="controls" id="headerControls" style="display:none;">
-      <button class="btn-ghost" id="btnRefresh">🔄 Actualizar</button>
-      <button class="btn-ghost" id="btnLogout">Salir</button>
+    <div class="controls hidden" id="headerControls">
+      <button type="button" class="btn-ghost" id="btnRefresh">🔄 Actualizar</button>
+      <button type="button" class="btn-ghost" id="btnLogout">Salir</button>
     </div>
   </header>
 
-  <div id="errorBar" class="error-bar"></div>
+  <div id="errorBar" class="error-bar hidden"></div>
 
   <div id="authGate" class="auth-gate">
-    <h3 style="margin:0;">Acceso al Panel de Handoff</h3>
-    <input id="inpKey" type="password" placeholder="ARM_PANEL_KEY" />
-    <input id="inpTenant" type="text" value="corralon-piloto-sur" placeholder="Slug del tenant" />
-    <input id="inpOperator" type="text" value="Luis" placeholder="Tu nombre (asesor)" />
-    <button class="btn-primary" id="btnLogin">Entrar al Inbox</button>
+    <h3>Acceso al Panel de Handoff</h3>
+    <div id="jsStatus" class="js-status">⏳ Cargando arm-inbox.js...</div>
+    <div id="authError" class="auth-error hidden"></div>
+    <form id="loginForm" class="auth-form">
+      <input id="inpKey" type="password" placeholder="ARM_PANEL_KEY" autocomplete="current-password" required />
+      <input id="inpTenant" type="text" value="corralon-piloto-sur" placeholder="Slug del tenant" required />
+      <input id="inpOperator" type="text" value="Luis" placeholder="Tu nombre (asesor)" required />
+      <button type="submit" class="btn-primary" id="btnLogin">Entrar al Inbox</button>
+    </form>
   </div>
 
-  <main id="appMain" style="display:none;">
+  <main id="appMain" class="hidden">
     <aside class="sidebar" id="sidebar">
       <div class="tabs">
-        <button class="tab active" data-filter="handoff">🚨 Humano (<span id="cntHandoff">0</span>)</button>
-        <button class="tab" data-filter="ai">🤖 Bot (<span id="cntAi">0</span>)</button>
-        <button class="tab" data-filter="all">Todos</button>
+        <button type="button" class="tab active" data-filter="handoff">🚨 Humano (<span id="cntHandoff">0</span>)</button>
+        <button type="button" class="tab" data-filter="ai">🤖 Bot (<span id="cntAi">0</span>)</button>
+        <button type="button" class="tab" data-filter="all">Todos</button>
       </div>
       <div class="list" id="convList"></div>
     </aside>
 
     <section class="chat-pane hidden-mobile" id="chatPane">
       <div class="empty" id="emptyChat">Elegí una conversación a la izquierda para leer el historial, responder por WhatsApp o devolverla al bot.</div>
-      <div id="activeChat" style="display:none; flex-direction:column; height:100%; min-height:0;">
+      <div id="activeChat" class="active-chat hidden">
         <div class="chat-header">
-          <div>
-            <button class="btn-ghost" id="btnBackMobile" style="margin-right:8px;">← Lista</button>
+          <div class="chat-title-wrap">
+            <button type="button" class="btn-ghost" id="btnBackMobile">← Lista</button>
             <strong id="chatTitle">-</strong>
-            <span id="chatStatusPill" class="pill" style="margin-left:8px;"></span>
+            <span id="chatStatusPill" class="pill"></span>
           </div>
           <div class="controls">
-            <button class="btn-amber" id="btnPause" style="display:none;">⏸ Pausar bot</button>
-            <button class="btn-green" id="btnResume" style="display:none;">🤖 Devolver al bot</button>
+            <button type="button" class="btn-amber hidden" id="btnPause">⏸ Pausar bot</button>
+            <button type="button" class="btn-green hidden" id="btnResume">🤖 Devolver al bot</button>
           </div>
         </div>
 
-        <div class="info-strip" id="infoStrip" style="display:none;">
-          <div id="handoffBox" class="handoff-box" style="display:none;"></div>
+        <div class="info-strip hidden" id="infoStrip">
+          <div id="handoffBox" class="handoff-box hidden"></div>
           <div id="slotsWrap" class="slots-wrap"></div>
         </div>
 
@@ -125,276 +138,6 @@
     </section>
   </main>
 
-  <script src="/arm-inbox.js" defer></script>
-</body>
-</html>
-  <script>
-    const state = {
-      key: localStorage.getItem('arm_panel_key') || '',
-      tenant: localStorage.getItem('arm_tenant_slug') || 'corralon-piloto-sur',
-      operator: localStorage.getItem('arm_operator') || 'Luis',
-      filter: 'handoff',
-      conversations: [],
-      selectedId: null,
-      timer: null,
-    };
-
-    const $ = (id) => document.getElementById(id);
-
-    function esc(s) {
-      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c]));
-    }
-
-    function showError(msg) {
-      const bar = $('errorBar');
-      if (!msg) { bar.style.display = 'none'; bar.textContent = ''; return; }
-      bar.textContent = msg;
-      bar.style.display = 'block';
-    }
-
-    function fmtTime(iso) {
-      if (!iso) return '';
-      const d = new Date(iso);
-      return d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
-    }
-
-    async function apiGet(path) {
-      const res = await fetch(path, { headers: { 'x-arm-key': state.key } });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      return data;
-    }
-
-    async function apiPost(path, body) {
-      const res = await fetch(path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-arm-key': state.key },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      return data;
-    }
-
-    function isHumanNeeded(c) {
-      return c.status !== 'ai_active' || Boolean(c.open_handoff);
-    }
-
-    function renderList() {
-      const handoffConvs = state.conversations.filter(isHumanNeeded);
-      const aiConvs = state.conversations.filter((c) => !isHumanNeeded(c));
-      $('cntHandoff').textContent = handoffConvs.length;
-      $('cntAi').textContent = aiConvs.length;
-
-      let list = state.conversations;
-      if (state.filter === 'handoff') list = handoffConvs;
-      if (state.filter === 'ai') list = aiConvs;
-
-      const box = $('convList');
-      if (list.length === 0) {
-        box.innerHTML = '<div class="empty">No hay conversaciones en esta vista.</div>';
-        return;
-      }
-
-      box.innerHTML = list.map((c) => {
-        const contact = c.contact || {};
-        const name = contact.full_name ? `${contact.full_name} · ${contact.external_id}` : (contact.external_id || c.id.slice(0, 8));
-        const prio = c.open_handoff?.priority;
-        const badge = c.status !== 'ai_active'
-          ? `<span class="pill ${prio === 'rojo' ? 'pill-red' : 'pill-amber'}">${prio === 'rojo' ? 'ROJO' : 'PAUSADO'}</span>`
-          : '<span class="pill pill-green">IA</span>';
-        const reason = c.open_handoff?.reason || Object.values(c.collected_slots || {}).slice(0, 2).join(' · ') || c.current_step;
-
-        return `
-          <div class="item ${state.selectedId === c.id ? 'selected' : ''}" data-id="${esc(c.id)}">
-            <div class="item-top">
-              <div class="item-name">${esc(name)}</div>
-              ${badge}
-            </div>
-            <div class="item-sub">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(reason)}</span>
-              <span>${esc(fmtTime(c.updated_at))}</span>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      box.querySelectorAll('.item').forEach((el) => {
-        el.onclick = () => selectConversation(el.dataset.id);
-      });
-    }
-
-    async function loadList() {
-      try {
-        const data = await apiGet(`/api/arm/inbox?tenantSlug=${encodeURIComponent(state.tenant)}`);
-        state.conversations = data.conversations || [];
-        $('tenantBadge').textContent = data.tenant?.slug || state.tenant;
-        renderList();
-        showError('');
-      } catch (err) {
-        showError(err.message);
-      }
-    }
-
-    async function selectConversation(id, silent = false) {
-      state.selectedId = id;
-      renderList();
-      if (!silent) {
-        $('sidebar').classList.add('hidden-mobile');
-        $('chatPane').classList.remove('hidden-mobile');
-      }
-
-      try {
-        const data = await apiGet(`/api/arm/inbox?tenantSlug=${encodeURIComponent(state.tenant)}&conversationId=${encodeURIComponent(id)}`);
-        const { conversation, contact, messages, handoffs } = data;
-        $('emptyChat').style.display = 'none';
-        $('activeChat').style.display = 'flex';
-
-        const title = contact?.full_name ? `${contact.full_name} (${contact.external_id})` : (contact?.external_id || conversation.id);
-        $('chatTitle').textContent = title;
-
-        const isPaused = conversation.status !== 'ai_active';
-        const pill = $('chatStatusPill');
-        pill.className = `pill ${isPaused ? 'pill-amber' : 'pill-green'}`;
-        pill.textContent = isPaused ? 'Atención Humana (Pausado)' : 'Bot IA Activo';
-
-        $('btnPause').style.display = isPaused ? 'none' : 'inline-block';
-        $('btnResume').style.display = isPaused ? 'inline-block' : 'none';
-
-        const openHandoff = (handoffs || []).find((h) => !h.resolved_at);
-        const slots = Object.entries(conversation.collected_slots || {}).filter(([, v]) => v !== null && String(v).trim() !== '');
-
-        const strip = $('infoStrip');
-        strip.style.display = (openHandoff || slots.length > 0) ? 'flex' : 'none';
-
-        const hBox = $('handoffBox');
-        if (openHandoff) {
-          hBox.style.display = 'block';
-          hBox.textContent = `🚨 [${(openHandoff.priority || 'amarillo').toUpperCase()}] ${openHandoff.reason || ''}\n${openHandoff.summary_3_lines || ''}`;
-        } else {
-          hBox.style.display = 'none';
-        }
-
-        $('slotsWrap').innerHTML = slots.map(([k, v]) => `<span class="slot-chip"><b>${esc(k)}:</b> ${esc(v)}</span>`).join('');
-
-        const msgBox = $('messagesBox');
-        const wasAtBottom = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight < 80;
-        const html = [];
-        for (const m of messages || []) {
-          const role = m.sender_type === 'human' ? 'human' : (m.sender_type === 'ai' ? 'ai' : 'user');
-          const label = role === 'human' ? 'Asesor' : (role === 'ai' ? 'IA' : 'Cliente');
-          const parts = role === 'ai' ? String(m.content || '').split('||').map((s) => s.trim()).filter(Boolean) : [m.content || ''];
-          for (const part of parts) {
-            html.push(`
-              <div class="msg ${role}">
-                ${esc(part)}
-                <div class="msg-meta">${label} · ${esc(fmtTime(m.created_at))}</div>
-              </div>
-            `);
-          }
-        }
-        msgBox.innerHTML = html.join('') || '<div class="empty">Sin mensajes aún.</div>';
-        if (!silent || wasAtBottom) msgBox.scrollTop = msgBox.scrollHeight;
-        showError('');
-      } catch (err) {
-        showError(err.message);
-      }
-    }
-
-    async function runAction(action, extra = {}) {
-      if (!state.selectedId) return;
-      try {
-        await apiPost('/api/arm/action', {
-          action,
-          conversationId: state.selectedId,
-          operatorName: state.operator,
-          ...extra,
-        });
-        await Promise.all([loadList(), selectConversation(state.selectedId, true)]);
-      } catch (err) {
-        showError(err.message);
-      }
-    }
-
-    function enterApp() {
-      $('authGate').style.display = 'none';
-      $('appMain').style.display = 'grid';
-      $('headerControls').style.display = 'flex';
-      loadList();
-      if (state.timer) clearInterval(state.timer);
-      state.timer = setInterval(() => {
-        if (document.hidden) return;
-        loadList();
-        if (state.selectedId) selectConversation(state.selectedId, true);
-      }, 8000);
-    }
-
-    $('btnLogin').onclick = () => {
-      state.key = $('inpKey').value.trim();
-      state.tenant = $('inpTenant').value.trim() || 'corralon-piloto-sur';
-      state.operator = $('inpOperator').value.trim() || 'Luis';
-      if (!state.key) return showError('Ingresá tu ARM_PANEL_KEY');
-      localStorage.setItem('arm_panel_key', state.key);
-      localStorage.setItem('arm_tenant_slug', state.tenant);
-      localStorage.setItem('arm_operator', state.operator);
-      enterApp();
-    };
-
-    $('btnLogout').onclick = () => {
-      localStorage.removeItem('arm_panel_key');
-      if (state.timer) clearInterval(state.timer);
-      location.reload();
-    };
-
-    $('btnRefresh').onclick = () => {
-      loadList();
-      if (state.selectedId) selectConversation(state.selectedId, true);
-    };
-
-    $('btnBackMobile').onclick = () => {
-      $('sidebar').classList.remove('hidden-mobile');
-      $('chatPane').classList.add('hidden-mobile');
-    };
-
-    $('btnPause').onclick = () => runAction('pause_bot');
-    $('btnResume').onclick = () => runAction('resume_bot');
-
-    $('replyForm').onsubmit = async (e) => {
-      e.preventDefault();
-      const input = $('replyInput');
-      const text = input.value.trim();
-      if (!text) return;
-      $('btnSend').disabled = true;
-      try {
-        await runAction('send_reply', { text });
-        input.value = '';
-      } finally {
-        $('btnSend').disabled = false;
-      }
-    };
-
-    $('replyInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        $('replyForm').requestSubmit();
-      }
-    });
-
-    document.querySelectorAll('.tab').forEach((t) => {
-      t.onclick = () => {
-        document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
-        t.classList.add('active');
-        state.filter = t.dataset.filter;
-        renderList();
-      };
-    });
-
-    if (state.key) {
-      $('inpKey').value = state.key;
-      $('inpTenant').value = state.tenant;
-      $('inpOperator').value = state.operator;
-      enterApp();
-    }
-  </script>
+  <script src="./arm-inbox.js?v=2" defer></script>
 </body>
 </html>
