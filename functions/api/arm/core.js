@@ -1,4 +1,4 @@
-// Motor ARM Core v2.1 - Multi-Rubro + Multimodal + Modo Voz Fluida + Calculadora Exacta + Retry Anti-503
+// Motor ARM Core v2.2 - Multi-Rubro + Multimodal Rápido + Modo Voz Fluida + Calculadora Exacta + Retry Anti-503
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -310,81 +310,73 @@ async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
 4) Si es foto de un producto, rotura o problema, describí objetivamente lo visible.
 No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respondé en texto plano y conciso.`;
 
-  for (let round = 0; round < 2; round++) {
-    if (round > 0) await sleep(900);
+  // 1 sola pasada con timeout de 8s para no agotar el tiempo límite de Cloudflare Workers
+  for (const model of candidateQueue) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
-    for (const model of candidateQueue) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'x-goog-api-key': env.GEMINI_API_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: cleanMime, data: media.base64 } },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.1 },
+        }),
+      });
 
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'x-goog-api-key': env.GEMINI_API_KEY,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { text: prompt },
-                  { inline_data: { mime_type: cleanMime, data: media.base64 } },
-                ],
-              },
-            ],
-            generationConfig: { temperature: 0.1 },
-          }),
-        });
+      clearTimeout(timeoutId);
 
-        clearTimeout(timeoutId);
+      if (res.ok) {
+        const json = await res.json();
+        const extracted = (json.candidates?.[0]?.content?.parts || [])
+          .map((p) => p.text || '')
+          .join('')
+          .trim();
 
-        if (res.ok) {
-          const json = await res.json();
-          const extracted = (json.candidates?.[0]?.content?.parts || [])
-            .map((p) => p.text || '')
-            .join('')
-            .trim();
-
-          if (extracted) {
-            if (isAudio) {
-              return {
-                text:
-                  extracted === '[AUDIO_INAUDIBLE]'
-                    ? '🎤 [Audio recibido: inaudible o sin voz clara. Pedile amablemente que lo repita o lo escriba.]'
-                    : `🎤 [Audio transcrito]: ${extracted}`,
-                ok: true,
-                modelUsed: model,
-              };
-            }
-            const header = caption
-              ? `🖼️ [Archivo analizado · texto del cliente: "${caption}"]`
-              : '🖼️ [Archivo analizado]';
+        if (extracted) {
+          if (isAudio) {
             return {
-              text: `${header}:\n${extracted}`,
+              text:
+                extracted === '[AUDIO_INAUDIBLE]'
+                  ? '🎤 [Audio recibido: inaudible o sin voz clara. Pedile amablemente que lo repita o lo escriba.]'
+                  : `🎤 [Audio transcrito]: ${extracted}`,
               ok: true,
               modelUsed: model,
             };
           }
-        }
-
-        if (![400, 404, 429, 503].includes(res.status)) {
+          const header = caption
+            ? `🖼️ [Archivo analizado · texto del cliente: "${caption}"]`
+            : '🖼️ [Archivo analizado]';
           return {
-            text: isAudio
-              ? '[El cliente envió un audio, pero el servicio de transcripción falló temporalmente. Pedile amablemente que te lo escriba en dos líneas.]'
-              : caption
-                ? `[El cliente envió una imagen/documento con el texto "${caption}", pero no pudo analizarse visualmente en este momento. Evaluá responder por el texto o derivar a humano.]`
-                : '[El cliente envió una imagen/documento sin texto y no pudo analizarse en este momento. Avisale que se lo pasás a un asesor humano y usá escalate_to_human.]',
-            ok: false,
+            text: `${header}:\n${extracted}`,
+            ok: true,
+            modelUsed: model,
           };
         }
-      } catch {
-        clearTimeout(timeoutId);
-        continue;
+      } else {
+        console.error('Gemini media error:', model, res.status, (await res.text()).slice(0, 220));
+        if (![400, 404, 429, 503].includes(res.status)) {
+          break;
+        }
       }
+    } catch (err) {
+      clearTimeout(timeoutId);
+      console.error('Gemini media exception:', model, err.name || err.message);
+      continue;
     }
   }
 
@@ -584,7 +576,6 @@ async function executeArmTool(env, toolName, args, ctx) {
 
 function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligible = false } = {}) {
   const config = tenant.agent_config || {};
-  const maxBubbles = config?.tone?.max_bubbles ?? 3;
   const requiredSlots = Array.isArray(config?.qualification?.required_slots)
     ? config.qualification.required_slots
     : [];
@@ -606,7 +597,7 @@ MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR HUMANO):
 `
     : `
 FORMATO ESCRITO:
-- Dividí tu respuesta en 1 a ${maxBubbles} burbujas cortas separándolas EXACTAMENTE con "|||" (sin comillas). Si alcanza con 1 burbuja clara, no fuerces 3.
+- Respondé en 1 solo mensaje claro y bien ordenado cuando pases presupuestos o actualizaciones de pedido. Solo usá "|||" si realmente hace falta separar una pregunta corta al final (máximo 2 burbujas).
 `;
 
   return `
@@ -620,7 +611,7 @@ TONO, CRITERIO Y NATURALIDAD HUMANA:
 - Prohibido sonar repetitivo o robótico: NO empieces todos los mensajes con "¡Excelente!", "¡Buenísimo!", "¡Perfecto!" o "¡Anotado!". Variá los arranques o andá directo al grano como una persona real.
 - Aplicá criterio antes de preguntar: hacé como máximo UNA pregunta concreta por turno para avanzar. Si el cliente está armando o corrigiendo una lista de productos, NO le repreguntes en cada turno si retira o quiere envío ni le pidas el nombre hasta que la lista esté cerrada.
 - Si el cliente responde algo mínimo como "Ok" o "Dale" después de un presupuesto, no le vuelvas a recitar los mismos precios desde cero: confirmá en una línea y preguntá el siguiente paso puntual.
-- Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige ("son 3 de arena, 2 cal, 2 cemento" o "cambiame a..."), REEMPLAZÁ las cantidades anteriores de esos ítems (no las sumes). Solo sumá si dice "agregame" o "sumame". Actualizá siempre "pedido_actual" con update_slots.
+- Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige ("son 3 de arena, 2 cal, 2 cemento" o "cambiame a..."), REEMPLAZÁ las cantidades anteriores de esos ítems (no las sumes). Solo sumá si dice "agregame", "sumame" o "más". Actualizá siempre "pedido_actual" con update_slots.
 - Respetá exactamente las unidades del catálogo (si en la base dice "bolsón 1m3", nunca digas "bolsa").
 ${voiceSection}
 
@@ -878,11 +869,11 @@ export async function runArmOrchestrator(env, input) {
     let lastError = '';
 
     for (let round = 0; round < 2 && !json; round++) {
-      if (round > 0) await sleep(1200);
+      if (round > 0) await sleep(800);
 
       for (const candidateModel of candidateQueue) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 13000);
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
         const reasoningEffort = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'].includes(candidateModel)
           ? 'low'
           : 'minimal';
@@ -921,7 +912,7 @@ export async function runArmOrchestrator(env, input) {
         } catch (err) {
           clearTimeout(timeoutId);
           if (err.name === 'AbortError') {
-            lastError = `Timeout (>13s) en ${candidateModel}`;
+            lastError = `Timeout (>10s) en ${candidateModel}`;
             continue;
           }
           throw err;
@@ -963,8 +954,8 @@ export async function runArmOrchestrator(env, input) {
     break;
   }
 
-  // 8. Dividir en burbujas cortas (acepta ||| o ||) y guardar respuesta
-  const maxBubbles = tenant.agent_config?.tone?.max_bubbles ?? 3;
+  // 8. Dividir en máximo 2 burbujas compactas (acepta ||| o ||) y guardar respuesta
+  const maxBubbles = Math.min(tenant.agent_config?.tone?.max_bubbles ?? 2, 2);
   const bubbles = finalReply
     .split(/\|\|\|?/)
     .map((b) => b.trim())
