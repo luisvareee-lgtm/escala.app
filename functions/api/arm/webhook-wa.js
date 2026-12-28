@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Notas de Voz + Alertas)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Notas de Voz Nativas + Alertas)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 
@@ -373,7 +373,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
   let targetTo = msg.from;
   let sentVoice = false;
 
-  // Respuesta en nota de voz (si está habilitada y aplica; si falla, cae a texto)
+  // Respuesta en nota de voz nativa (si está habilitada y aplica; si falla, cae a texto)
   if (
     shouldSendAsVoice({
       mode: result.voiceConfig?.mode,
@@ -388,11 +388,16 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       if (uploaded.ok) {
         const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
           type: 'audio',
-          audio: { id: uploaded.mediaId },
+          audio: {
+            id: uploaded.mediaId,
+            ...(tts.isVoiceNote ? { voice: true } : {}),
+          },
         });
         if (sent.ok) {
           sentVoice = true;
           if (sent.resolvedTo) targetTo = sent.resolvedTo;
+        } else {
+          console.error('Fallback a texto (sendWaMessage audio falló)');
         }
       } else {
         console.error('Fallback a texto (uploadWaMedia falló):', uploaded.error);
