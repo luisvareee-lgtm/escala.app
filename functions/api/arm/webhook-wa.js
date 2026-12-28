@@ -362,7 +362,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       messageText: text,
       mediaType: mediaMeta ? mediaMeta.type : 'text',
       mediaPayload: mediaMeta,
-      debounceMs: DEBOUNCE_WINDOW_MS,
+      debounceMs: mediaMeta ? MEDIA_DEBOUNCE_MS : TEXT_DEBOUNCE_MS,
     });
   } catch (err) {
     console.error('Debounce no disponible (revisá el SQL en Supabase), sigo en modo directo:', err.message);
@@ -381,6 +381,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
   try {
     let mediaAttachment = null;
     if (activeMediaMeta?.id) {
+      console.log('[WA MEDIA] Descargado:', { type: activeMediaMeta.type, ok: downloaded.ok, mime: downloaded.mimeType, error: downloaded.error });
       const downloaded = await downloadWaMedia(
         activeMediaMeta.id,
         tenant.accessToken,
@@ -458,7 +459,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
 
     if (!sentVoice) {
       for (let i = 0; i < (result.bubbles || []).length; i++) {
-        if (i > 0) await sleep(1200);
+        if (i > 0) await sleep(400);
         const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
           type: 'text',
           text: { body: result.bubbles[i] },
