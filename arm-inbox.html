@@ -421,12 +421,12 @@
     .composer { display: flex; gap: 9px; align-items: flex-end; }
     .composer textarea { flex: 1; resize: none; min-height: 46px; max-height: 120px; line-height: 1.4; }
 
-    /* Modal de Voz Glassmorphism */
+    /* Modales Glassmorphism */
     .modal-backdrop {
       position: fixed;
       inset: 0;
       z-index: 40;
-      background: rgba(2, 6, 23, 0.72);
+      background: rgba(2, 6, 23, 0.74);
       backdrop-filter: blur(8px);
       display: grid;
       place-items: center;
@@ -435,8 +435,10 @@
     }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
     .modal-card {
-      width: min(500px, 96vw);
-      background: rgba(13, 20, 38, 0.94);
+      width: min(520px, 96vw);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: rgba(13, 20, 38, 0.95);
       border: 1px solid rgba(148, 163, 184, 0.24);
       box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.12);
       border-radius: 20px;
@@ -446,11 +448,12 @@
       gap: 14px;
       animation: cardEnter 0.3s var(--ease-spring);
     }
+    .modal-card.wide { width: min(740px, 96vw); }
     .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .modal-head h3 { margin: 0; font-size: 16.5px; display: flex; align-items: center; gap: 8px; }
     .field { display: flex; flex-direction: column; gap: 6px; }
     .field label { font-size: 12px; font-weight: 600; color: #cbd5e1; }
-    .field-hint { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+    .field-hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
     .voice-id-row { display: flex; gap: 8px; }
     .voice-id-row input { flex: 1; }
     .warn-box {
@@ -462,7 +465,37 @@
       font-size: 12.5px;
       line-height: 1.4;
     }
-    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+
+    .catalog-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .catalog-textarea {
+      width: 100%;
+      min-height: 140px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .catalog-preview {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(6, 10, 22, 0.65);
+      max-height: 190px;
+      overflow-y: auto;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    .cat-row {
+      display: grid;
+      grid-template-columns: 95px 1fr 90px 70px;
+      gap: 8px;
+      padding: 5px 4px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      align-items: center;
+    }
+    .cat-row:last-child { border-bottom: none; }
+    .cat-row.head { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #cbd5e1; cursor: pointer; }
+    .checkbox-row input { width: auto; padding: 0; }
 
     .empty { margin: auto; color: var(--muted); text-align: center; padding: 32px; max-width: 380px; line-height: 1.5; font-size: 14px; }
     .skeleton {
@@ -514,6 +547,7 @@
       main { grid-template-columns: 1fr; }
       .sidebar.hidden-mobile, .chat-pane.hidden-mobile { display: none; }
       .msg { max-width: 88%; }
+      .cat-row { grid-template-columns: 75px 1fr 75px 55px; }
     }
   </style>
 </head>
@@ -533,9 +567,11 @@
         <span class="brand-logo">⚡</span>
         <span class="brand-title">EskalApp ARM — Handoff &amp; Inbox</span>
         <span id="tenantBadge" class="pill pill-blue">corralon-piloto-sur</span>
+        <span id="roleBadge" class="pill pill-muted hidden">Cliente</span>
         <span id="liveBadge" class="live-pill hidden"><span class="live-dot"></span>En vivo</span>
       </div>
       <div class="controls hidden" id="headerControls">
+        <button type="button" class="btn-ghost" id="btnCatalogModal">📦 Catálogo</button>
         <button type="button" class="btn-ghost" id="btnVoiceConfig">🎙️ Voz: Solo texto</button>
         <span id="syncLabel" class="pill pill-muted">Sincronizado</span>
         <button type="button" class="btn-ghost" id="btnRefresh">🔄 Actualizar</button>
@@ -545,12 +581,12 @@
 
     <div id="authGate" class="auth-gate">
       <h3>Acceso al Panel de Handoff</h3>
-      <p class="auth-sub">Control humano en tiempo real sobre tus agentes de WhatsApp.</p>
+      <p class="auth-sub">Ingresá con la clave del negocio (panel_key) o tu clave maestra de administrador.</p>
       <div id="jsStatus" class="js-status">⏳ Cargando arm-inbox.js...</div>
       <div id="authError" class="auth-error hidden"></div>
       <form id="loginForm" class="auth-form">
-        <input id="inpKey" type="password" placeholder="ARM_PANEL_KEY" autocomplete="current-password" required />
-        <input id="inpTenant" type="text" value="corralon-piloto-sur" placeholder="Slug del tenant" required />
+        <input id="inpKey" type="password" placeholder="Clave del panel (panel_key o ARM_PANEL_KEY)" autocomplete="current-password" required />
+        <input id="inpTenant" type="text" value="corralon-piloto-sur" placeholder="Slug del negocio" required />
         <input id="inpOperator" type="text" value="Luis" placeholder="Tu nombre (asesor)" required />
         <button type="submit" class="btn-primary" id="btnLogin">Entrar al Inbox</button>
       </form>
@@ -676,6 +712,50 @@
     </form>
   </div>
 
-  <script src="./arm-inbox.js?v=4" defer></script>
+  <!-- Modal Carga Rápida de Catálogo -->
+  <div id="catalogModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catalogModalTitle">
+    <form id="catalogImportForm" class="modal-card wide">
+      <div class="modal-head">
+        <h3 id="catalogModalTitle">📦 Carga Rápida de Catálogo</h3>
+        <button type="button" class="btn-ghost" id="btnCloseCatalogModal">✕</button>
+      </div>
+
+      <div class="catalog-toolbar">
+        <span id="catalogCurrentCount" class="pill pill-blue">Cargando catálogo actual...</span>
+        <div class="controls">
+          <button type="button" class="btn-ghost" id="btnDownloadCsvTpl">⬇️ Plantilla CSV</button>
+          <button type="button" class="btn-ghost" id="btnPickCsvFile">📂 Subir archivo CSV</button>
+          <input id="inpCsvFile" type="file" accept=".csv,.tsv,.txt" class="hidden" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="txtCatalogRaw">Pegá desde Excel / Google Sheets o cargá un CSV</label>
+        <textarea id="txtCatalogRaw" class="catalog-textarea" placeholder="sku;titulo;precio;precio_mayorista;stock;descripcion;tipo&#10;CEM-50KG;Cemento Loma Negra 50kg;11500;10200;120;Bolsa de 50kg uso general;product&#10;ARE-BOL;Arena fina bolsón 1m3;38000;34500;40;Bolsón de 1 metro cúbico;product"></textarea>
+        <div class="field-hint">
+          Acepta separadores por <b>punto y coma (;)</b>, <b>coma (,)</b> o <b>tabulación (pegado directo de Excel/Sheets)</b>. Si repetís un <b>sku</b> existente, actualiza precio y stock automáticamente.
+        </div>
+      </div>
+
+      <div class="field">
+        <label id="catalogParseSummary">Vista previa (0 ítems detectados)</label>
+        <div id="catalogPreviewBox" class="catalog-preview">
+          <div class="field-hint">Pegá filas arriba o subí un CSV para previsualizar antes de guardar.</div>
+        </div>
+      </div>
+
+      <label class="checkbox-row">
+        <input id="chkDeactivateMissing" type="checkbox" />
+        Desactivar productos viejos que no estén en esta carga (no afecta políticas de flete/pagos).
+      </label>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" id="btnCancelCatalogModal">Cerrar</button>
+        <button type="submit" class="btn-primary" id="btnImportCatalog" disabled>Importar / Actualizar catálogo</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="./arm-inbox.js?v=5" defer></script>
 </body>
 </html>
