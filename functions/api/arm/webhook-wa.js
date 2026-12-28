@@ -1,0 +1,496 @@
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Notas de Voz Nativas + Alertas)
+import { runArmOrchestrator } from './core.js';
+import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
+
+const GRAPH_API_VERSION = 'v22.0';
+const MAX_MEDIA_BYTES = 7 * 1024 * 1024; // 7 MB límite seguro para Cloudflare Workers
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode.apply(null, chunk);
+  }
+  return btoa(binary);
+}
+
+function getSupabaseConfig(env) {
+  return {
+    baseUrl: (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, ''),
+    serviceKey: env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+}
+
+async function sbGet(env, path) {
+  const { baseUrl, serviceKey } = getSupabaseConfig(env);
+  if (!baseUrl || !serviceKey) return null;
+  const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+    },
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
+  if (!appSecret) return true;
+  if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
+
+  const expectedHex = signatureHeader.slice(7);
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(appSecret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuffer = await crypto.subtle.sign('HMAC', key, enc.encode(rawBody));
+  const actualHex = Array.from(new Uint8Array(sigBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  return actualHex === expectedHex;
+}
+
+async function resolveTenantByPhoneId(env, phoneNumberId) {
+  const defaultSlug = env.WA_DEFAULT_TENANT_SLUG || 'corralon-piloto-sur';
+
+  try {
+    if (phoneNumberId) {
+      const qs = new URLSearchParams({
+        select: 'id,slug,wa_access_token,owner_whatsapp',
+        wa_phone_number_id: `eq.${phoneNumberId}`,
+        is_active: 'eq.true',
+        limit: '1',
+      });
+      const rows = await sbGet(env, `arm_tenants?${qs}`);
+      if (rows?.[0]?.slug) {
+        return {
+          tenantId: rows[0].id,
+          tenantSlug: rows[0].slug,
+          accessToken: rows[0].wa_access_token || env.WA_ACCESS_TOKEN,
+          ownerWhatsapp: rows[0].owner_whatsapp || null,
+        };
+      }
+    }
+
+    const qsFallback = new URLSearchParams({
+      select: 'id,slug,wa_access_token,owner_whatsapp',
+      slug: `eq.${defaultSlug}`,
+      limit: '1',
+    });
+    const fallbackRows = await sbGet(env, `arm_tenants?${qsFallback}`);
+    if (fallbackRows?.[0]?.slug) {
+      return {
+        tenantId: fallbackRows[0].id,
+        tenantSlug: fallbackRows[0].slug,
+        accessToken: fallbackRows[0].wa_access_token || env.WA_ACCESS_TOKEN,
+        ownerWhatsapp: fallbackRows[0].owner_whatsapp || null,
+      };
+    }
+  } catch {
+    // Fallback al tenant por defecto
+  }
+
+  return {
+    tenantId: null,
+    tenantSlug: defaultSlug,
+    accessToken: env.WA_ACCESS_TOKEN,
+    ownerWhatsapp: null,
+  };
+}
+
+async function downloadWaMedia(mediaId, accessToken, fallbackMime) {
+  try {
+    const metaRes = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${mediaId}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!metaRes.ok) {
+      console.error(`Meta media metadata error (${metaRes.status}):`, await metaRes.text());
+      return { ok: false, error: 'metadata_failed' };
+    }
+
+    const meta = await metaRes.json();
+    if (!meta?.url) return { ok: false, error: 'no_url' };
+    if (meta.file_size && Number(meta.file_size) > MAX_MEDIA_BYTES) {
+      return { ok: false, error: 'too_large' };
+    }
+
+    const binRes = await fetch(meta.url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!binRes.ok) {
+      console.error(`Meta media download error (${binRes.status})`);
+      return { ok: false, error: 'download_failed' };
+    }
+
+    const buffer = await binRes.arrayBuffer();
+    if (buffer.byteLength > MAX_MEDIA_BYTES) {
+      return { ok: false, error: 'too_large' };
+    }
+
+    return {
+      ok: true,
+      mimeType: meta.mime_type || fallbackMime,
+      base64: arrayBufferToBase64(buffer),
+    };
+  } catch (err) {
+    console.error('Error descargando media de Meta:', err);
+    return { ok: false, error: 'exception' };
+  }
+}
+
+async function waGraphPost(phoneNumberId, accessToken, payload) {
+  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const text = await res.text();
+  if (!res.ok) {
+    console.error(`Meta Graph API error (${res.status}) to=${payload.to || 'read'}:`, text);
+    return { ok: false, status: res.status, text };
+  }
+
+  return { ok: true, status: res.status, text };
+}
+
+function buildRecipientCandidates(toNumber) {
+  const clean = String(toNumber || '').replace(/\D/g, '');
+  const list = [clean];
+
+  if (clean.startsWith('549')) {
+    list.push('54' + clean.slice(3));
+    if (clean.startsWith('54911') && clean.length === 13) {
+      list.push('541115' + clean.slice(5));
+    }
+  } else if (clean.startsWith('541115') && clean.length === 14) {
+    list.push('54911' + clean.slice(6));
+    list.push('5411' + clean.slice(6));
+  } else if (clean.startsWith('54')) {
+    list.push('549' + clean.slice(2));
+    if (clean.startsWith('5411') && clean.length === 12) {
+      list.push('541115' + clean.slice(4));
+    }
+  }
+
+  return [...new Set(list)];
+}
+
+async function sendWaMessage(phoneNumberId, accessToken, toNumber, messagePayload) {
+  const candidates = buildRecipientCandidates(toNumber);
+
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    const result = await waGraphPost(phoneNumberId, accessToken, {
+      messaging_product: 'whatsapp',
+      to: candidate,
+      ...messagePayload,
+    });
+
+    if (result.ok) {
+      return { ok: true, resolvedTo: candidate };
+    }
+
+    if (!(result.status === 400 && result.text.includes('131030'))) {
+      return { ok: false, resolvedTo: toNumber };
+    }
+  }
+
+  return { ok: false, resolvedTo: toNumber };
+}
+
+async function notifyOwnerIfNewHandoff(env, { tenant, phoneNumberId, accessToken, externalUserId, appOrigin, startedAtIso }) {
+  if (!tenant.ownerWhatsapp || !tenant.tenantId) return;
+
+  try {
+    const contacts = await sbGet(
+      env,
+      `arm_contacts?select=id,full_name,external_id&tenant_id=eq.${tenant.tenantId}&external_id=eq.${encodeURIComponent(externalUserId)}&limit=1`
+    );
+    const contact = contacts?.[0];
+    if (!contact) return;
+
+    const convs = await sbGet(
+      env,
+      `arm_conversations?select=id,status,collected_slots&tenant_id=eq.${tenant.tenantId}&contact_id=eq.${contact.id}&order=updated_at.desc&limit=1`
+    );
+    const conv = convs?.[0];
+    if (!conv) return;
+
+    const handoffs = await sbGet(
+      env,
+      `arm_handoff_events?select=id,priority,reason,summary_3_lines,created_at&conversation_id=eq.${conv.id}&resolved_at=is.null&created_at=gte.${encodeURIComponent(startedAtIso)}&order=created_at.desc&limit=1`
+    );
+    const handoff = handoffs?.[0];
+    if (!handoff) return;
+
+    const priorityEmoji = String(handoff.priority || '').toLowerCase() === 'rojo' ? '🔴 ROJO' : '🟡 AMARILLO';
+    const slots = conv.collected_slots && typeof conv.collected_slots === 'object' ? conv.collected_slots : {};
+    const slotLines = Object.entries(slots)
+      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+      .map(([k, v]) => `• ${k}: ${v}`)
+      .join('\n');
+
+    const lines = [
+      `🚨 *DERIVACIÓN ${priorityEmoji}* — ${tenant.tenantSlug}`,
+      `👤 *Cliente:* ${contact.full_name ? `${contact.full_name} (${contact.external_id})` : contact.external_id}`,
+      `📌 *Motivo:* ${handoff.reason || 'Requiere atención humana'}`,
+      handoff.summary_3_lines ? `📝 *Resumen:*\n${handoff.summary_3_lines}` : null,
+      slotLines ? `📦 *Datos capturados:*\n${slotLines}` : null,
+      appOrigin ? `🔗 *Panel:* ${appOrigin}/arm-inbox.html` : null,
+    ].filter(Boolean);
+
+    await sendWaMessage(phoneNumberId, accessToken, tenant.ownerWhatsapp, {
+      type: 'text',
+      text: { body: lines.join('\n\n') },
+    });
+  } catch (err) {
+    console.error('Error enviando alerta al dueño:', err);
+  }
+}
+
+function extractIncomingPayload(msg) {
+  if (msg.type === 'text') {
+    return { text: msg.text?.body?.trim() || '', mediaMeta: null };
+  }
+  if (msg.type === 'button') {
+    return { text: msg.button?.text?.trim() || '', mediaMeta: null };
+  }
+  if (msg.type === 'interactive') {
+    const title = (
+      msg.interactive?.button_reply?.title ||
+      msg.interactive?.list_reply?.title ||
+      ''
+    ).trim();
+    return { text: title, mediaMeta: null };
+  }
+  if (msg.type === 'audio' && msg.audio?.id) {
+    return {
+      text: '',
+      mediaMeta: {
+        id: msg.audio.id,
+        type: 'audio',
+        mimeType: msg.audio.mime_type || 'audio/ogg',
+        caption: '',
+      },
+    };
+  }
+  if (msg.type === 'image' && msg.image?.id) {
+    return {
+      text: '',
+      mediaMeta: {
+        id: msg.image.id,
+        type: 'image',
+        mimeType: msg.image.mime_type || 'image/jpeg',
+        caption: msg.image.caption?.trim() || '',
+      },
+    };
+  }
+  if (msg.type === 'document' && msg.document?.id) {
+    const mime = String(msg.document.mime_type || '').toLowerCase();
+    const caption = msg.document.caption?.trim() || '';
+    if (mime === 'application/pdf' || mime.startsWith('image/')) {
+      return {
+        text: '',
+        mediaMeta: {
+          id: msg.document.id,
+          type: 'document',
+          mimeType: mime,
+          caption,
+          filename: msg.document.filename || '',
+        },
+      };
+    }
+    return {
+      text: caption
+        ? `[El cliente envió el documento "${msg.document.filename || 'archivo'}" con el texto: "${caption}". Si requiere revisión manual, derivá a un asesor humano.]`
+        : `[El cliente envió el documento "${msg.document.filename || 'archivo'}" en un formato no legible automáticamente. Avisale que se lo pasás a un asesor humano y usá escalate_to_human.]`,
+      mediaMeta: null,
+    };
+  }
+
+  return { text: '', mediaMeta: null };
+}
+
+async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
+  const { text, mediaMeta } = extractIncomingPayload(msg);
+  if ((!text && !mediaMeta) || !msg.from) return;
+
+  const tenant = await resolveTenantByPhoneId(env, phoneNumberId);
+  if (!tenant.accessToken) {
+    console.error('Falta WA_ACCESS_TOKEN en Cloudflare o en el tenant');
+    return;
+  }
+
+  // Marca el mensaje como leído (doble tilde azul)
+  await waGraphPost(phoneNumberId, tenant.accessToken, {
+    messaging_product: 'whatsapp',
+    status: 'read',
+    message_id: msg.id,
+  }).catch(() => {});
+
+  let mediaAttachment = null;
+  if (mediaMeta) {
+    const downloaded = await downloadWaMedia(mediaMeta.id, tenant.accessToken, mediaMeta.mimeType);
+    mediaAttachment = {
+      type: mediaMeta.type,
+      mimeType: downloaded.mimeType || mediaMeta.mimeType,
+      base64: downloaded.ok ? downloaded.base64 : null,
+      caption: mediaMeta.caption || '',
+      error: downloaded.ok ? null : downloaded.error,
+    };
+  }
+
+  const startedAtIso = new Date(Date.now() - 5000).toISOString();
+
+  const result = await runArmOrchestrator(env, {
+    tenantSlug: tenant.tenantSlug,
+    channel: 'whatsapp',
+    externalUserId: msg.from,
+    waMessageId: msg.id,
+    userMessage: text,
+    mediaType: mediaMeta ? mediaMeta.type : 'text',
+    mediaAttachment,
+  });
+
+  if (result.skipped) return;
+
+  let targetTo = msg.from;
+  let sentVoice = false;
+
+  // Respuesta en nota de voz nativa (si está habilitada y aplica; si falla, cae a texto)
+  if (
+    shouldSendAsVoice({
+      mode: result.voiceConfig?.mode,
+      incomingMediaType: mediaMeta ? mediaMeta.type : 'text',
+      bubbles: result.bubbles,
+    })
+  ) {
+    const speechText = cleanTextForSpeech(result.bubbles);
+    const tts = await synthesizeSpeech(env, speechText, result.voiceConfig);
+    if (tts.ok) {
+      const uploaded = await uploadWaMedia(phoneNumberId, tenant.accessToken, tts);
+      if (uploaded.ok) {
+        const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+          type: 'audio',
+          audio: {
+            id: uploaded.mediaId,
+            ...(tts.isVoiceNote ? { voice: true } : {}),
+          },
+        });
+        if (sent.ok) {
+          sentVoice = true;
+          if (sent.resolvedTo) targetTo = sent.resolvedTo;
+        } else {
+          console.error('Fallback a texto (sendWaMessage audio falló)');
+        }
+      } else {
+        console.error('Fallback a texto (uploadWaMedia falló):', uploaded.error);
+      }
+    } else {
+      console.error('Fallback a texto (TTS falló):', tts.error);
+    }
+  }
+
+  if (!sentVoice) {
+    for (let i = 0; i < (result.bubbles || []).length; i++) {
+      if (i > 0) await sleep(1200);
+      const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+        type: 'text',
+        text: { body: result.bubbles[i] },
+      });
+      if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
+    }
+  }
+
+  for (const mediaUrl of result.mediaUrls || []) {
+    await sleep(600);
+    await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+      type: 'image',
+      image: { link: mediaUrl },
+    });
+  }
+
+  await notifyOwnerIfNewHandoff(env, {
+    tenant,
+    phoneNumberId,
+    accessToken: tenant.accessToken,
+    externalUserId: msg.from,
+    appOrigin,
+    startedAtIso,
+  });
+}
+
+export async function onRequestGet({ request, env }) {
+  const url = new URL(request.url);
+  const mode = url.searchParams.get('hub.mode');
+  const token = url.searchParams.get('hub.verify_token');
+  const challenge = url.searchParams.get('hub.challenge');
+
+  if (mode === 'subscribe' && token && token === env.WA_VERIFY_TOKEN) {
+    return new Response(challenge, { status: 200 });
+  }
+
+  return new Response('Forbidden', { status: 403 });
+}
+
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  const rawBody = await request.text();
+  const appOrigin = new URL(request.url).origin;
+
+  const sig = request.headers.get('x-hub-signature-256');
+  const isValid = await verifyMetaSignature(rawBody, sig, env.WA_APP_SECRET);
+  if (!isValid) {
+    return new Response('Invalid signature', { status: 401 });
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return new Response('Bad Request', { status: 400 });
+  }
+
+  if (payload.object !== 'whatsapp_business_account') {
+    return new Response('Ignored', { status: 200 });
+  }
+
+  const tasks = [];
+  for (const entry of payload.entry || []) {
+    for (const change of entry.changes || []) {
+      const value = change.value;
+      const phoneNumberId = value?.metadata?.phone_number_id;
+      const messages = value?.messages || [];
+
+      for (const msg of messages) {
+        tasks.push(
+          processWhatsAppMessage(env, phoneNumberId, msg, appOrigin).catch((err) => {
+            console.error('Error procesando mensaje WA:', err);
+          })
+        );
+      }
+    }
+  }
+
+  if (tasks.length > 0) {
+    context.waitUntil(Promise.all(tasks));
+  }
+
+  return new Response('OK', { status: 200 });
+}
