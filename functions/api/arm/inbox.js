@@ -75,12 +75,22 @@ export async function onRequestGet({ request, env }) {
       return json({ ok: false, error: `Tenant no encontrado: ${tenantSlug}` }, 404);
     }
 
+    const cfg = rawTenant.agent_config && typeof rawTenant.agent_config === 'object'
+      ? rawTenant.agent_config
+      : {};
+
     const tenant = {
       id: rawTenant.id,
       slug: rawTenant.slug,
       wa_phone_number_id: rawTenant.wa_phone_number_id || null,
       owner_whatsapp: rawTenant.owner_whatsapp || null,
       is_active: rawTenant.is_active,
+      voice_config: {
+        mode: cfg.modules_enabled?.voice_replies || 'off',
+        provider: cfg.tone?.tts_provider || 'elevenlabs',
+        voice: cfg.tone?.tts_voice || '',
+        instructions: cfg.tone?.tts_instructions || '',
+      },
     };
 
     if (conversationId) {
