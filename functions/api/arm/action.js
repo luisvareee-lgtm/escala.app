@@ -1,22 +1,44 @@
 // Acciones humanas del Panel de Handoff: send_reply, pause_bot, resume_bot
 const GRAPH_API_VERSION = 'v22.0';
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, x-arm-key',
+};
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
   });
 }
 
-function isAuthorized(request, env) {
-  const expected = env.ARM_PANEL_KEY;
-  const provided = request.headers.get('x-arm-key') || '';
-  return Boolean(expected && provided && provided === expected);
+function checkAuth(request, env) {
+  const expected = String(env.ARM_PANEL_KEY || '').trim();
+  if (!expected) {
+    return {
+      ok: false,
+      status: 500,
+      error: 'Falta configurar ARM_PANEL_KEY en Cloudflare (Vista previa) y reintentar el deploy.',
+    };
+  }
+  const provided = String(request.headers.get('x-arm-key') || '').trim();
+  if (!provided || provided !== expected) {
+    return { ok: false, status: 401, error: 'ARM_PANEL_KEY incorrecta.' };
+  }
+  return { ok: true };
 }
 
 async function sbReq(env, method, path, body = null) {
   const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!baseUrl || !serviceKey) {
+    throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Cloudflare (Vista previa).');
+  }
   const headers = {
     apikey: serviceKey,
     Authorization: `Bearer ${serviceKey}`,
@@ -86,10 +108,13 @@ async function sendWaText(phoneNumberId, accessToken, toNumber, bodyText) {
   return { ok: false, error: lastError || 'Error enviando mensaje a Meta' };
 }
 
+export async function onRequestOptions() {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function onRequestPost({ request, env }) {
-  if (!isAuthorized(request, env)) {
-    return json({ ok: false, error: 'Clave de panel inválida o faltante (ARM_PANEL_KEY)' }, 401);
-  }
+  const auth = checkAuth(request, env);
+  if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
 
   try {
     const body = await request.json();
@@ -99,7 +124,11 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: false, error: 'Faltan action o conversationId' }, 400);
     }
 
-    const convs = await sbReq(env, 'GET', `arm_conversations?select=*&id=eq.${encodeURIComponent(conversationId)}&limit=1`);
+    const convs = await sbReq(
+      env,
+      'GET',
+      `arm_conversations?select=*&id=eq.${encodeURIComponent(conversationId)}&limit=1`
+    );
     const conv = convs?.[0];
     if (!conv) return json({ ok: false, error: 'Conversación no encontrada' }, 404);
 
@@ -132,7 +161,7 @@ export async function onRequestPost({ request, env }) {
       if (!cleanText) return json({ ok: false, error: 'El mensaje no puede estar vacío' }, 400);
 
       const [tenants, contacts] = await Promise.all([
-        sbReq(env, 'GET', `arm_tenants?select=id,slug,wa_phone_number_id,wa_access_token&id=eq.${conv.tenant_id}&limit=1`),
+        sbReq(env, 'GET', `arm_tenants?select=*&id=eq.${conv.tenant_id}&limit=1`),
         sbReq(env, 'GET', `arm_contacts?select=id,external_id,full_name&id=eq.${conv.contact_id}&limit=1`),
       ]);
       const tenant = tenants?.[0];
@@ -144,7 +173,7 @@ export async function onRequestPost({ request, env }) {
       const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
       const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
       if (!phoneNumberId || !accessToken) {
-        return json({ ok: false, error: 'Falta wa_phone_number_id o WA_ACCESS_TOKEN' }, 500);
+        return json({ ok: false, error: 'Falta wa_phone_number_id en arm_tenants o WA_ACCESS_TOKEN en Cloudflare.' }, 500);
       }
 
       const sent = await sendWaText(phoneNumberId, accessToken, contact.external_id, cleanText);
