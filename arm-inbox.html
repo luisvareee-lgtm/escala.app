@@ -2,65 +2,50 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>EskalApp ARM — Centro de Handoff & Inbox</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#0b0c0f" />
+  <title>EskalApp ARM — Inbox</title>
   <style>
     :root {
-      --bg: #050814;
-      --surface: rgba(15, 23, 42, 0.78);
-      --card: rgba(23, 33, 56, 0.68);
-      --card-hover: rgba(32, 46, 78, 0.84);
-      --border: rgba(148, 163, 184, 0.14);
-      --border-strong: rgba(148, 163, 184, 0.28);
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --indigo: #6366f1;
-      --green: #10b981;
-      --red: #f43f5e;
+      --bg: #0b0c0f;
+      --surface: #12141a;
+      --surface-elevated: #181b23;
+      --surface-hover: #1f232e;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f4f4f5;
+      --text-soft: #d4d4d8;
+      --muted: #8b92a5;
+      --primary: #fafafa;
+      --primary-ink: #09090b;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
       --amber: #f59e0b;
-      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --blue: #3b82f6;
+      --blue-soft: rgba(59, 130, 246, 0.14);
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --radius: 12px;
     }
 
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
     html, body {
       margin: 0;
-      min-height: 100dvh;
-      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       -webkit-font-smoothing: antialiased;
-    }
-
-    .ambient-bg {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
+      font-variant-numeric: tabular-nums;
       overflow: hidden;
     }
-    .ambient-grid {
-      position: absolute;
-      inset: 0;
-      background-image:
-        linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
-      background-size: 38px 38px;
-      mask-image: radial-gradient(circle at 50% 25%, #000 20%, transparent 82%);
-    }
-    .orb {
-      position: absolute;
-      border-radius: 999px;
-      filter: blur(90px);
-      opacity: 0.24;
-    }
-    .orb-1 { width: 420px; height: 420px; background: #4f46e5; top: -160px; left: -100px; }
-    .orb-2 { width: 380px; height: 380px; background: #0ea5e9; bottom: -180px; right: -80px; }
+
+    svg { display: block; flex-shrink: 0; }
 
     .app-shell {
-      position: relative;
-      z-index: 1;
       height: 100dvh;
       display: flex;
       flex-direction: column;
@@ -69,731 +54,186 @@
 
     .hidden { display: none !important; }
 
-    /* Header compacto y limpio */
+    /* Header principal sobrio */
     header {
       position: relative;
-      z-index: 25;
+      z-index: 20;
+      height: 54px;
+      padding: 0 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 9px 12px;
-      background: rgba(8, 13, 27, 0.92);
-      backdrop-filter: blur(18px);
-      border-bottom: 1px solid var(--border);
+      gap: 10px;
       flex-shrink: 0;
     }
+
     .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: #1d212b;
+      border: 1px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      color: var(--emerald);
+      flex-shrink: 0;
+    }
+
+    .brand-info {
       display: flex;
       align-items: center;
       gap: 8px;
       min-width: 0;
-      flex: 1;
     }
-    .brand-logo {
-      width: 28px;
-      height: 28px;
-      border-radius: 9px;
-      display: grid;
-      place-items: center;
-      background: linear-gradient(135deg, var(--indigo), var(--accent));
-      font-size: 14px;
-      flex-shrink: 0;
-    }
+
     .brand-title {
-      font-weight: 700;
+      font-weight: 600;
       font-size: 14px;
+      letter-spacing: -0.015em;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .live-pill {
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--emerald);
+      flex-shrink: 0;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+    }
+
+    .badge {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
       border-radius: 999px;
-      background: rgba(16, 185, 129, 0.14);
-      color: #6ee7b7;
-      border: 1px solid rgba(16, 185, 129, 0.35);
-      flex-shrink: 0;
+      white-space: nowrap;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-soft);
     }
-    .live-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--green);
+    .badge-emerald { background: var(--emerald-soft); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.28); }
+    .badge-amber { background: var(--amber-soft); color: #fcd34d; border-color: rgba(245, 158, 11, 0.3); }
+    .badge-rose { background: var(--rose-soft); color: #fda4af; border-color: rgba(244, 63, 94, 0.32); }
+    .badge-blue { background: var(--blue-soft); color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); }
+
+    .controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+    /* Botones táctiles */
+    button, input, textarea, select {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 11px;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s var(--ease-out), opacity 0.16s ease;
     }
 
-    .pill {
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: rgba(255, 255, 255, 0.32);
+      background: #1c202a;
+    }
+
+    button {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 500;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-weight: 600;
+      justify-content: center;
+      gap: 6px;
       white-space: nowrap;
+      user-select: none;
     }
-    .pill-red { background: rgba(244, 63, 94, 0.16); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); }
-    .pill-amber { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
-    .pill-green { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.38); }
-    .pill-blue { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
-    .pill-muted { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24); }
+    button:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
 
-    .controls { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-ink);
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-primary:hover:not(:disabled) { background: #e4e4e7; border-color: transparent; }
 
-    /* Menú desplegable "Más" para no saturar el header */
+    .btn-emerald {
+      background: var(--emerald);
+      color: #042f2e;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-emerald:hover:not(:disabled) { background: #34d399; border-color: transparent; }
+
+    .btn-amber {
+      background: var(--amber-soft);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.32);
+    }
+    .btn-amber:hover:not(:disabled) { background: rgba(245, 158, 11, 0.22); }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--text-soft);
+    }
+    .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); border-color: transparent; color: #fff; }
+
+    .btn-icon {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 9px;
+    }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+
+    /* Menú contextual */
     .more-wrap { position: relative; }
     .more-menu {
       position: absolute;
       top: calc(100% + 6px);
       right: 0;
-      width: 220px;
-      background: rgba(13, 20, 38, 0.98);
+      width: 226px;
+      background: #161922;
       border: 1px solid var(--border-strong);
-      border-radius: 14px;
-      padding: 6px;
+      border-radius: 12px;
+      padding: 5px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
-      z-index: 50;
+      gap: 2px;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
+      z-index: 45;
+      transform-origin: top right;
+      animation: popIn 0.16s var(--ease-out);
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95) translateY(-4px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
     }
     .more-menu button {
-      justify-content: flex-start;
       width: 100%;
+      justify-content: flex-start;
       background: transparent;
       border-color: transparent;
-      padding: 9px 10px;
+      padding: 8px 10px;
       font-size: 12.5px;
+      color: var(--text-soft);
     }
-    .more-menu button:hover { background: rgba(51, 65, 85, 0.55); }
-    .more-meta {
-      padding: 6px 10px;
-      font-size: 11px;
-      color: var(--muted);
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 2px;
-    }
-
-    input, button, textarea, select {
-      font: inherit;
-      color: var(--text);
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 11px;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-    input:focus, textarea:focus, select:focus {
-      outline: none;
-      border-color: rgba(56, 189, 248, 0.65);
-    }
-    button {
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 12.5px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      white-space: nowrap;
-    }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-
-    .btn-primary { background: linear-gradient(135deg, var(--indigo), #2563eb); border-color: rgba(129, 140, 248, 0.5); color: #fff; }
-    .btn-green { background: linear-gradient(135deg, #10b981, #059669); border-color: rgba(110, 231, 183, 0.45); color: #ecfdf5; }
-    .btn-amber { background: linear-gradient(135deg, #f59e0b, #d97706); border-color: rgba(252, 211, 77, 0.45); color: #1c1002; }
-    .btn-review { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.48); color: #fde68a; }
-    .btn-ghost { background: rgba(30, 41, 59, 0.6); }
-    .btn-voice-warn { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
-
-    /* Auth */
-    .auth-gate {
-      margin: auto;
-      width: min(420px, 92vw);
-      background: rgba(13, 20, 38, 0.9);
-      border: 1px solid var(--border-strong);
-      border-radius: 18px;
-      padding: 22px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .auth-gate h3 { margin: 0; font-size: 17px; }
-    .auth-sub { margin: -4px 0 0; font-size: 12.5px; color: var(--muted); }
-    .auth-form { display: flex; flex-direction: column; gap: 9px; }
-    .js-status { font-size: 12px; color: var(--amber); }
-    .js-status.ok { color: #6ee7b7; }
-    .auth-error {
-      background: rgba(244, 63, 94, 0.16);
-      color: #fecdd3;
-      border: 1px solid rgba(244, 63, 94, 0.4);
-      border-radius: 10px;
-      padding: 9px 11px;
-      font-size: 12.5px;
-    }
-
-    /* Layout principal */
-    main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 350px 1fr;
-      min-height: 0;
-      overflow: hidden;
-    }
-
-    .sidebar {
-      border-right: 1px solid var(--border);
-      background: rgba(10, 16, 32, 0.72);
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      overflow: hidden;
-    }
-    .sidebar-top {
-      padding: 10px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-    .search-wrap { position: relative; display: flex; align-items: center; }
-    .search-icon { position: absolute; left: 10px; font-size: 12.5px; color: var(--muted); pointer-events: none; }
-    .search-input { width: 100%; padding: 7px 10px 7px 30px; font-size: 12.5px; }
-
-    .tabs {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 4px;
-      padding: 3px;
-      border-radius: 10px;
-      background: rgba(6, 10, 22, 0.75);
-      border: 1px solid var(--border);
-    }
-    .tabs.two-col { grid-template-columns: repeat(2, 1fr); }
-    .tab {
-      font-size: 11px;
-      padding: 6px 4px;
-      border-radius: 7px;
-      background: transparent;
-      border-color: transparent;
-      color: var(--muted);
-    }
-    .tab.active {
-      background: rgba(99, 102, 241, 0.28);
-      border-color: rgba(129, 140, 248, 0.4);
-      color: #fff;
-    }
-
-    .list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      -webkit-overflow-scrolling: touch;
-    }
-    .item {
-      display: grid;
-      grid-template-columns: 36px 1fr;
-      gap: 9px;
-      align-items: center;
-      padding: 10px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      cursor: pointer;
-    }
-    .item.selected { border-color: rgba(56, 189, 248, 0.6); background: rgba(30, 58, 138, 0.35); }
-    .avatar {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      display: grid;
-      place-items: center;
-      font-weight: 700;
-      font-size: 12.5px;
-      color: #fff;
-      background: #334155;
-    }
-    .avatar.urgent { background: #be123c; }
-    .avatar.paused { background: #b45309; }
-    .avatar.ai { background: #0284c7; }
-    .item-body { min-width: 0; }
-    .item-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 3px; }
-    .item-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .item-badges { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
-    .item-sub { font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-    .item-reason { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    /* Chat pane */
-    .chat-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-    .active-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
-
-    .chat-header {
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(10, 16, 32, 0.85);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-    .chat-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-    .chat-title-text { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .chat-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
-
-    /* Contexto plegable (no tapa los mensajes) */
-    .context-details {
-      border-bottom: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.65);
-      flex-shrink: 0;
-    }
-    .context-summary {
-      list-style: none;
-      cursor: pointer;
-      padding: 7px 12px;
-      font-size: 11.5px;
-      color: #cbd5e1;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .context-summary::-webkit-details-marker { display: none; }
-    .context-summary-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .context-body {
-      padding: 0 12px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .handoff-box {
-      padding: 9px 11px;
-      border-radius: 10px;
-      border: 1px solid rgba(244, 63, 94, 0.42);
-      background: rgba(244, 63, 94, 0.14);
-      font-size: 12px;
-      line-height: 1.4;
-      white-space: pre-wrap;
-    }
-    .slots-wrap { display: flex; gap: 6px; flex-wrap: wrap; }
-    .slot-chip { font-size: 11.5px; padding: 4px 8px; border-radius: 7px; background: rgba(30, 41, 59, 0.8); border: 1px solid var(--border); }
-    .slot-chip b { color: var(--accent); font-weight: 600; }
-
-    .messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      -webkit-overflow-scrolling: touch;
-    }
-    .msg {
-      max-width: min(84%, 640px);
-      padding: 9px 12px;
-      border-radius: 14px;
-      font-size: 13.5px;
-      line-height: 1.44;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .msg.user { align-self: flex-start; background: rgba(30, 41, 59, 0.92); border: 1px solid rgba(148, 163, 184, 0.2); border-bottom-left-radius: 4px; }
-    .msg.ai { align-self: flex-end; background: rgba(30, 58, 138, 0.65); border: 1px solid rgba(99, 102, 241, 0.36); border-bottom-right-radius: 4px; }
-    .msg.human { align-self: flex-end; background: rgba(6, 95, 70, 0.9); border: 1px solid rgba(52, 211, 153, 0.4); border-bottom-right-radius: 4px; }
-    .msg-meta { font-size: 10.5px; color: rgba(203, 213, 225, 0.72); margin-top: 4px; text-align: right; }
-
-    .composer-shell {
-      border-top: 1px solid var(--border);
-      background: rgba(10, 16, 32, 0.92);
-      padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      flex-shrink: 0;
-    }
-    .quick-replies { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-    .qr-chip { font-size: 11px; font-weight: 500; padding: 5px 9px; border-radius: 999px; background: rgba(30, 41, 59, 0.72); color: #cbd5e1; }
-    .composer { display: flex; gap: 7px; align-items: flex-end; }
-    .composer textarea { flex: 1; resize: none; min-height: 42px; max-height: 100px; line-height: 1.35; font-size: 13px; }
-
-    /* Modales */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 60;
-      background: rgba(2, 6, 23, 0.78);
-      backdrop-filter: blur(6px);
-      display: grid;
-      place-items: center;
-      padding: 12px;
-    }
-    .modal-card {
-      width: min(540px, 96vw);
-      max-height: 88dvh;
-      overflow-y: auto;
-      background: rgba(13, 20, 38, 0.98);
-      border: 1px solid var(--border-strong);
-      border-radius: 18px;
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .modal-card.wide { width: min(740px, 96vw); }
-    .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .modal-head h3 { margin: 0; font-size: 15.5px; }
-    .field { display: flex; flex-direction: column; gap: 5px; }
-    .field label { font-size: 12px; font-weight: 600; color: #cbd5e1; }
-    .field-hint { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
-    .voice-id-row { display: flex; gap: 8px; }
-    .voice-id-row input { flex: 1; }
-    .warn-box { padding: 9px 11px; border-radius: 10px; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.42); color: #fde68a; font-size: 12px; }
-    .review-preview-bubble { padding: 10px 12px; border-radius: 12px; background: rgba(6, 95, 70, 0.55); border: 1px solid rgba(52, 211, 153, 0.35); font-size: 12.5px; white-space: pre-wrap; }
-    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-
-    .demo-tenant-list { display: flex; flex-direction: column; gap: 7px; max-height: 290px; overflow-y: auto; }
-    .demo-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; border-radius: 11px; border: 1px solid var(--border); background: rgba(23, 33, 56, 0.7); flex-wrap: wrap; }
-    .demo-card.live { border-color: rgba(16, 185, 129, 0.55); }
-    .demo-card-info { min-width: 0; flex: 1; }
-    .demo-card-name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-    .demo-card-sub { font-size: 11px; color: var(--muted); }
-    .demo-card-actions { display: flex; gap: 5px; }
-    .btn-sm { padding: 6px 9px; font-size: 11.5px; border-radius: 8px; }
-
-    .catalog-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-    .catalog-textarea { width: 100%; min-height: 120px; font-family: ui-monospace, monospace; font-size: 11.5px; }
-    .catalog-preview { border: 1px solid var(--border); border-radius: 10px; max-height: 170px; overflow-y: auto; padding: 8px; font-size: 11.5px; }
-    .cat-row { display: grid; grid-template-columns: 85px 1fr 80px 60px; gap: 6px; padding: 4px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.08); }
-    .cat-row.head { color: var(--muted); font-weight: 600; }
-    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #cbd5e1; }
-    .checkbox-row input { width: auto; padding: 0; }
-
-    .empty { margin: auto; color: var(--muted); text-align: center; padding: 24px; font-size: 13.5px; }
-    .skeleton { height: 58px; border-radius: 12px; background: rgba(30, 41, 59, 0.55); }
-
-    .toast-stack { position: fixed; top: 56px; right: 12px; z-index: 80; display: flex; flex-direction: column; gap: 6px; max-width: min(400px, 92vw); pointer-events: none; }
-    .toast { pointer-events: auto; padding: 10px 12px; border-radius: 11px; font-size: 12.5px; border: 1px solid var(--border-strong); display: flex; gap: 8px; align-items: flex-start; }
-    .toast.error { background: rgba(136, 19, 55, 0.95); color: #ffe4e6; }
-    .toast.success { background: rgba(6, 78, 59, 0.95); color: #d1fae5; }
-    .toast.info { background: rgba(15, 23, 42, 0.96); color: #e0f2fe; }
-    .toast-close { background: transparent; border: none; color: inherit; padding: 0 3px; }
-
-    /* Móvil: sin solapamientos y con máxima altura para el chat */
-    @media (max-width: 860px) {
-      main { grid-template-columns: 1fr; }
-      .sidebar.hidden-mobile, .chat-pane.hidden-mobile { display: none; }
-      .pill-blue, #roleBadge, #liveBadge { display: none; }
-      .btn-label-desktop { display: none; }
-      .msg { max-width: 90%; }
-      .chat-header { padding: 7px 10px; }
-      .chat-actions button { padding: 6px 8px; font-size: 11.5px; }
-    }
-  </style>
-</head>
-<body>
-  <div class="ambient-bg" aria-hidden="true">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="ambient-grid"></div>
-  </div>
-
-  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
-
-  <div class="app-shell">
-    <header>
-      <div class="brand">
-        <span class="brand-logo">⚡</span>
-        <span class="brand-title">ARM Inbox</span>
-        <span id="tenantBadge" class="pill pill-blue">corralon-piloto-sur</span>
-        <span id="roleBadge" class="pill pill-muted hidden">Cliente</span>
-        <span id="liveBadge" class="live-pill hidden"><span class="live-dot"></span>En vivo</span>
-      </div>
-
-      <div class="controls hidden" id="headerControls">
-        <button type="button" class="btn-primary hidden" id="btnDemoSwitcher">⚡ Demos</button>
-        <div class="more-wrap">
-          <button type="button" class="btn-ghost" id="btnMoreMenu" aria-expanded="false">⋯ <span class="btn-label-desktop">Menú</span></button>
-          <div class="more-menu hidden" id="moreMenu">
-            <div class="more-meta" id="syncLabel">Sincronizado</div>
-            <button type="button" id="btnCatalogModal">📦 Catálogo</button>
-            <button type="button" id="btnReviewConfig">⭐ Reseñas</button>
-            <button type="button" id="btnVoiceConfig">🎙️ Voz: Solo texto</button>
-            <button type="button" id="btnRefresh">🔄 Actualizar</button>
-            <button type="button" id="btnLogout">🚪 Salir</button>
-          </div>
-        </div>
-      </div>
-    </header>
-
-    <div id="authGate" class="auth-gate">
-      <h3>Acceso al Panel de Handoff</h3>
-      <p class="auth-sub">Ingresá con la clave del negocio (panel_key) o tu clave maestra de administrador.</p>
-      <div id="jsStatus" class="js-status">⏳ Cargando arm-inbox.js...</div>
-      <div id="authError" class="auth-error hidden"></div>
-      <form id="loginForm" class="auth-form">
-        <input id="inpKey" type="password" placeholder="Clave del panel (panel_key o ARM_PANEL_KEY)" autocomplete="current-password" required />
-        <input id="inpTenant" type="text" value="corralon-piloto-sur" placeholder="Slug del negocio" required />
-        <input id="inpOperator" type="text" value="Luis" placeholder="Tu nombre (asesor)" required />
-        <button type="submit" class="btn-primary" id="btnLogin">Entrar al Inbox</button>
-      </form>
-    </div>
-
-    <main id="appMain" class="hidden">
-      <aside class="sidebar" id="sidebar">
-        <div class="sidebar-top">
-          <div class="search-wrap">
-            <span class="search-icon">🔍</span>
-            <input id="searchInput" class="search-input" type="search" placeholder="Buscar teléfono, nombre o motivo..." />
-          </div>
-          <div class="tabs">
-            <button type="button" class="tab active" data-filter="handoff">🚨 Humano (<span id="cntHandoff">0</span>)</button>
-            <button type="button" class="tab" data-filter="ai">🤖 Bot (<span id="cntAi">0</span>)</button>
-            <button type="button" class="tab" data-filter="all">Todos (<span id="cntAll">0</span>)</button>
-          </div>
-        </div>
-        <div class="list" id="convList">
-          <div class="skeleton"></div>
-          <div class="skeleton"></div>
-          <div class="skeleton"></div>
-        </div>
-      </aside>
-
-      <section class="chat-pane hidden-mobile" id="chatPane">
-        <div class="empty" id="emptyChat">
-          <div style="font-size:30px; margin-bottom:8px;">💬</div>
-          Elegí una conversación para ver el chat, responder o devolver el control al bot.
-        </div>
-
-        <div id="activeChat" class="active-chat hidden">
-          <div class="chat-header">
-            <div class="chat-title-wrap">
-              <button type="button" class="btn-ghost btn-sm" id="btnBackMobile">←</button>
-              <strong id="chatTitle" class="chat-title-text">-</strong>
-              <span id="chatStatusPill" class="pill hidden"></span>
-              <span id="chatTestPill" class="pill pill-muted hidden">TEST</span>
-            </div>
-            <div class="chat-actions">
-              <button type="button" class="btn-review btn-sm" id="btnSendReview">⭐ Reseña</button>
-              <button type="button" class="btn-amber btn-sm hidden" id="btnPause">⏸ Pausar</button>
-              <button type="button" class="btn-green btn-sm hidden" id="btnResume">🤖 Bot</button>
-            </div>
-          </div>
-
-          <details class="context-details hidden" id="infoStrip">
-            <summary class="context-summary">
-              <span id="contextSummaryText" class="context-summary-text">Contexto del cliente</span>
-              <span class="pill pill-muted">Ver datos</span>
-            </summary>
-            <div class="context-body">
-              <div id="handoffBox" class="handoff-box hidden"></div>
-              <div id="slotsWrap" class="slots-wrap"></div>
-            </div>
-          </details>
-
-          <div class="messages" id="messagesBox"></div>
-
-          <div class="composer-shell">
-            <div class="quick-replies" id="quickReplies">
-              <button type="button" class="qr-chip" data-text="¡Hola! Ya tomo tu caso personalmente para resolverlo ahora mismo.">👋 Tomo el caso</button>
-              <button type="button" class="qr-chip" data-text="Estoy armando tu presupuesto actualizado, en 2 minutos te lo paso por acá.">🧾 Presupuesto</button>
-              <button type="button" class="qr-chip" data-text="¿Me confirmás la dirección exacta y una franja horaria para coordinar el envío?">🚚 Dirección</button>
-            </div>
-            <form class="composer" id="replyForm">
-              <textarea id="replyInput" placeholder="Responder como asesor..."></textarea>
-              <button type="submit" class="btn-primary" id="btnSend">Enviar ↗</button>
-            </form>
-          </div>
-        </div>
-      </section>
-    </main>
-  </div>
-
-  <!-- Modal Admin Demo Switcher -->
-  <div id="demoModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="demoModalTitle">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h3 id="demoModalTitle">⚡ Modo Demostración Rápida</h3>
-        <button type="button" class="btn-ghost" id="btnCloseDemoModal">✕</button>
-      </div>
-
-      <div class="tabs two-col">
-        <button type="button" class="tab active" id="tabDemoList">🔄 Cambiar negocio</button>
-        <button type="button" class="tab" id="tabDemoCreate">➕ Crear en 30 seg</button>
-      </div>
-
-      <div class="field">
-        <label for="inpDemoPhoneId">Línea WhatsApp Demo (Phone Number ID)</label>
-        <input id="inpDemoPhoneId" type="text" placeholder="Ej: 1607404792445423" />
-      </div>
-
-      <div id="demoListPane" class="field">
-        <div class="field-hint">
-          Tocá <b>Activar</b> antes de entrar a un local. Usá <b>🧹 Reiniciar</b> para arrancar como cliente nuevo.
-        </div>
-        <div id="demoTenantList" class="demo-tenant-list">
-          <div class="field-hint">Cargando negocios...</div>
-        </div>
-      </div>
-
-      <form id="demoCreateForm" class="field hidden" style="gap:10px;">
-        <div class="field">
-          <label for="inpNewDemoName">Nombre del local</label>
-          <input id="inpNewDemoName" type="text" placeholder="Ej: Veterinaria Patitas Sur" required />
-        </div>
-        <div class="field">
-          <label for="selNewDemoVertical">Rubro base</label>
-          <select id="selNewDemoVertical">
-            <option value="corralon">Corralón / Mayorista</option>
-            <option value="bazar">Bazar / Hogar / Comercio</option>
-            <option value="veterinaria">Veterinaria / Peluquería Canina</option>
-            <option value="estetica">Estética / Peluquería / Consultorio</option>
-            <option value="servicios">Servicio Técnico / Fletes / Oficios</option>
-            <option value="gastronomia">Gastronomía / Rotisería / Delivery</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="selNewDemoVoice">Modo de voz inicial</label>
-          <select id="selNewDemoVoice">
-            <option value="mirror">🪞 Espejo</option>
-            <option value="always">🔊 Siempre voz en respuestas cortas</option>
-            <option value="off">🔇 Solo texto</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="inpNewDemoItems">Productos / servicios (1 por línea: Nombre; Precio)</label>
-          <textarea id="inpNewDemoItems" rows="4" placeholder="Baño y corte chico; 22000
-Consulta clínica; 18000"></textarea>
-        </div>
-        <div class="field">
-          <label for="inpNewDemoReview">Link de reseñas de Google (opcional)</label>
-          <input id="inpNewDemoReview" type="url" placeholder="https://g.page/r/..." />
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn-ghost" id="btnCancelDemoCreate">Cancelar</button>
-          <button type="submit" class="btn-primary" id="btnCreateQuickDemo">🚀 Crear y activar</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Modal Configuración de Voz -->
-  <div id="voiceModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="voiceModalTitle">
-    <form id="voiceConfigForm" class="modal-card">
-      <div class="modal-head">
-        <h3 id="voiceModalTitle">🎙️ Voz y Audio del Agente</h3>
-        <button type="button" class="btn-ghost" id="btnCloseVoiceModal">✕</button>
-      </div>
-      <div id="voicePlaceholderWarn" class="warn-box hidden">
-        ⚠️ Tenés guardado un Voice ID de ejemplo. Pegá uno real o tocá <b>Usar global</b>.
-      </div>
-      <div class="field">
-        <label for="selVoiceMode">Modo de respuesta por audio</label>
-        <select id="selVoiceMode">
-          <option value="off">🔇 Desactivado (siempre texto)</option>
-          <option value="mirror">🪞 Espejo</option>
-          <option value="always">🔊 Siempre voz</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="selVoiceProvider">Proveedor de voz (TTS)</label>
-        <select id="selVoiceProvider">
-          <option value="elevenlabs">ElevenLabs</option>
-          <option value="openai">OpenAI (gpt-4o-mini-tts)</option>
-        </select>
-      </div>
-      <div class="field hidden" id="voicePresetWrap">
-        <label for="selVoicePreset">Voces disponibles en ElevenLabs</label>
-        <select id="selVoicePreset"></select>
-      </div>
-      <div class="field">
-        <label for="inpVoiceId">Voice ID del tenant (opcional)</label>
-        <div class="voice-id-row">
-          <input id="inpVoiceId" type="text" placeholder="Vacío = usa ELEVENLABS_VOICE_ID de Cloudflare" />
-          <button type="button" class="btn-ghost" id="btnClearVoiceId">Usar global</button>
-        </div>
-        <div id="voiceListHint" class="field-hint">Si dejás vacío, usa la voz global de Cloudflare.</div>
-      </div>
-      <div class="field hidden" id="voiceInstructionsWrap">
-        <label for="inpVoiceInstructions">Estilo de locución (OpenAI)</label>
-        <textarea id="inpVoiceInstructions" rows="2"></textarea>
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="btn-ghost" id="btnCancelVoiceModal">Cancelar</button>
-        <button type="submit" class="btn-primary" id="btnSaveVoice">Guardar</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- Modal Reseñas de Google -->
-  <div id="reviewModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reviewModalTitle">
-    <form id="reviewConfigForm" class="modal-card">
-      <div class="modal-head">
-        <h3 id="reviewModalTitle">⭐ Reseñas de Google</h3>
-        <button type="button" class="btn-ghost" id="btnCloseReviewModal">✕</button>
-      </div>
-      <div class="field">
-        <label for="inpReviewUrl">Link directo de reseñas</label>
-        <input id="inpReviewUrl" type="url" placeholder="https://g.page/r/XXXXXXXX/review" />
-      </div>
-      <div class="field">
-        <label for="inpReviewTemplate">Mensaje personalizado (opcional)</label>
-        <textarea id="inpReviewTemplate" rows="4"></textarea>
-      </div>
-      <div class="field">
-        <label>Vista previa</label>
-        <div id="reviewPreviewBox" class="review-preview-bubble"></div>
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="btn-ghost" id="btnCancelReviewModal">Cancelar</button>
-        <button type="submit" class="btn-primary" id="btnSaveReview">Guardar</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- Modal Carga Rápida de Catálogo -->
-  <div id="catalogModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catalogModalTitle">
-    <form id="catalogImportForm" class="modal-card wide">
-      <div class="modal-head">
-        <h3 id="catalogModalTitle">📦 Carga Rápida de Catálogo</h3>
-        <button type="button" class="btn-ghost" id="btnCloseCatalogModal">✕</button>
-      </div>
-      <div class="catalog-toolbar">
-        <span id="catalogCurrentCount" class="pill pill-blue">Cargando...</span>
-        <div class="controls">
-          <button type="button" class="btn-ghost" id="btnDownloadCsvTpl">⬇️ CSV</button>
-          <button type="button" class="btn-ghost" id="btnPickCsvFile">📂 Subir</button>
-          <input id="inpCsvFile" type="file" accept=".csv,.tsv,.txt" class="hidden" />
-        </div>
-      </div>
-      <div class="field">
-        <label for="txtCatalogRaw">Pegá desde Excel / Sheets o CSV</label>
-        <textarea id="txtCatalogRaw" class="catalog-textarea"></textarea>
-      </div>
-      <div class="field">
-        <label id="catalogParseSummary">Vista previa (0 ítems)</label>
-        <div id="catalogPreviewBox" class="catalog-preview"></div>
-      </div>
-      <label class="checkbox-row">
-        <input id="chkDeactivateMissing" type="checkbox" />
-        Desactivar productos viejos que no estén en esta carga.
-      </label>
-      <div class="modal-actions">
-        <button type="button" class="btn-ghost" id="btnCancelCatalogModal">Cerrar</button>
-        <button type="submit" class="btn-primary" id="btnImportCatalog" disabled>Importar</button>
-      </div>
-    </form>
-  </div>
-
-  <script src="./arm-inbox.js?v=8" defer></script>
-</body>
-</html>
+    .more-menu button:hover { background: rgba(255, 255, 255, 0.
