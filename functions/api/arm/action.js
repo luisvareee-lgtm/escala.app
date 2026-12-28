@@ -17,6 +17,12 @@ function json(data, status = 200) {
   });
 }
 
+function isUuid(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    String(value || '').trim()
+  );
+}
+
 function checkAuth(request, env) {
   const expected = String(env.ARM_PANEL_KEY || '').trim();
   if (!expected) {
@@ -76,6 +82,7 @@ function buildRecipientCandidates(toNumber) {
 async function sendWaText(phoneNumberId, accessToken, toNumber, bodyText) {
   const candidates = buildRecipientCandidates(toNumber);
   let lastError = '';
+  let isNotAllowed = false;
 
   for (const candidate of candidates) {
     const res = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`, {
@@ -100,9 +107,18 @@ async function sendWaText(phoneNumberId, accessToken, toNumber, bodyText) {
     }
 
     lastError = `Meta ${res.status}: ${text}`;
-    if (!(res.status === 400 && text.includes('131030'))) {
-      return { ok: false, error: lastError };
+    if (res.status === 400 && text.includes('131030')) {
+      isNotAllowed = true;
+      continue;
     }
+    return { ok: false, error: lastError };
+  }
+
+  if (isNotAllowed) {
+    return {
+      ok: false,
+      error: `Número ${toNumber} no autorizado en el sandbox de Meta (#131030). Si es un chat ficticio de prueba, respondé sobre tu propio WhatsApp real.`,
+    };
   }
 
   return { ok: false, error: lastError || 'Error enviando mensaje a Meta' };
@@ -118,7 +134,7 @@ export async function onRequestPost({ request, env }) {
 
   try {
     const body = await request.json();
-    const { action, conversationId, text, operatorName } = body || {};
+    const { action, conversationId, text, operatorId } = body || {};
 
     if (!conversationId || !action) {
       return json({ ok: false, error: 'Faltan action o conversationId' }, 400);
@@ -143,15 +159,22 @@ export async function onRequestPost({ request, env }) {
     }
 
     if (action === 'resume_bot') {
+      const handoffPatch = { resolved_at: nowIso };
+      if (isUuid(operatorId)) {
+        handoffPatch.resolved_by = operatorId.trim();
+      }
+
       await Promise.all([
         sbReq(env, 'PATCH', `arm_conversations?id=eq.${conv.id}`, {
           status: 'ai_active',
           updated_at: nowIso,
         }),
-        sbReq(env, 'PATCH', `arm_handoff_events?conversation_id=eq.${conv.id}&resolved_at=is.null`, {
-          resolved_at: nowIso,
-          resolved_by: (operatorName || 'operador').trim().slice(0, 80),
-        }),
+        sbReq(
+          env,
+          'PATCH',
+          `arm_handoff_events?conversation_id=eq.${conv.id}&resolved_at=is.null`,
+          handoffPatch
+        ),
       ]);
       return json({ ok: true, status: 'ai_active' });
     }
