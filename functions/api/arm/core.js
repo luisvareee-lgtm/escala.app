@@ -1,91 +1,131 @@
-// Motor ARM Core v1 - Cloudflare Pages Functions (Gemini API + Fallback + Debug de Tools)
+// Motor ARM Core v2 - Multi-Rubro Dinámico + Multimodal (Audio/Imagen/PDF) con Gemini
 
-const ARM_TOOL_DEFINITIONS = [
-  {
-    type: 'function',
-    function: {
-      name: 'search_knowledge',
-      description:
-        'Busca productos, precios reales, stock, precios mayoristas y políticas (fletes, pagos, horarios) en la base oficial del negocio. INVOCALA OBLIGATORIAMENTE antes de dar cualquier precio, stock o condición de entrega.',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: {
-            type: 'string',
-            description:
-              'Palabra clave a buscar (ej: cemento, arena, ladrillo, flete, pago). Dejar vacío "" para listar todo el catálogo y políticas.',
+function buildCandidateModels(env) {
+  const rawModel = (env.ARM_LLM_MODEL || '').trim();
+  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.5-flash-lite';
+  return [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash'])];
+}
+
+function getLocalDateTimeString(timezone) {
+  const tz = timezone || 'America/Argentina/Buenos_Aires';
+  try {
+    return new Intl.DateTimeFormat('es-AR', {
+      timeZone: tz,
+      weekday: 'long',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
+function buildToolDefinitions(tenant) {
+  const config = tenant.agent_config || {};
+  const modules = config.modules_enabled || {};
+  const requiredSlots = Array.isArray(config.qualification?.required_slots)
+    ? config.qualification.required_slots
+    : [];
+  const triggers = Array.isArray(config.handoff_triggers) ? config.handoff_triggers : [];
+
+  const slotProperties = {};
+  const slotKeys = [];
+  for (const s of requiredSlots) {
+    const key = String(s?.key || '').trim();
+    if (!key) continue;
+    slotKeys.push(key);
+    slotProperties[key] = {
+      type: 'string',
+      description: s.label || `Dato requerido: ${key}`,
+    };
+  }
+
+  slotProperties.notas_adicionales = {
+    type: 'string',
+    description: 'Cualquier otro dato útil o preferencia que haya mencionado el cliente.',
+  };
+  slotProperties.customer_name = {
+    type: 'string',
+    description: 'Nombre y/o apellido del cliente si lo mencionó.',
+  };
+  slotProperties.funnel_stage = {
+    type: 'string',
+    enum: ['nuevo', 'calificando', 'cotizado', 'derivado', 'vendido', 'frio'],
+  };
+  slotProperties.smart_tags = {
+    type: 'array',
+    items: { type: 'string' },
+    description: 'Etiquetas cortas relevantes para CRM según el rubro y la consulta.',
+  };
+
+  const triggerCodes = triggers.map((t) => t.code).filter(Boolean).join(', ');
+  const tools = [];
+
+  if (modules.catalog_search !== false) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'search_knowledge',
+        description:
+          'Busca productos, servicios, aranceles, precios reales, disponibilidad y políticas oficiales en la base de conocimiento del negocio. INVOCALA OBLIGATORIAMENTE antes de dar cualquier precio, disponibilidad o condición.',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: {
+              type: 'string',
+              description:
+                'Palabra clave principal a buscar. Dejar vacío "" para listar toda la base de ítems y políticas activas.',
+            },
           },
+          required: ['query'],
         },
-        required: ['query'],
       },
-    },
-  },
-  {
+    });
+  }
+
+  tools.push({
     type: 'function',
     function: {
       name: 'update_slots',
-      description:
-        'Guarda en la base de datos los datos que el cliente informó (tipo_cliente, zona_entrega, lista_o_cantidad, nombre) y actualiza su etapa CRM. INVOCALA SIEMPRE que el cliente aporte cualquier dato nuevo.',
+      description: `Guarda en la base los datos aportados por el cliente (${slotKeys.join(', ') || 'datos del caso'}, nombre) y actualiza su etapa CRM. INVOCALA SIEMPRE que el cliente brinde cualquier dato nuevo.`,
       parameters: {
         type: 'object',
-        properties: {
-          tipo_cliente: {
-            type: 'string',
-            description: 'Si es particular, obra, albañil, constructora o mayorista.',
-          },
-          zona_entrega: {
-            type: 'string',
-            description: 'Localidad de entrega o si retira por el local.',
-          },
-          lista_o_cantidad: {
-            type: 'string',
-            description: 'Resumen de materiales y cantidades solicitadas.',
-          },
-          notas_adicionales: {
-            type: 'string',
-            description: 'Cualquier otro dato útil del cliente.',
-          },
-          customer_name: {
-            type: 'string',
-            description: 'Nombre del cliente si lo mencionó.',
-          },
-          funnel_stage: {
-            type: 'string',
-            enum: ['nuevo', 'calificando', 'cotizado', 'derivado', 'vendido', 'frio'],
-          },
-          smart_tags: {
-            type: 'array',
-            items: { type: 'string' },
-            description: 'Etiquetas cortas para CRM (ej: ["obra", "burzaco", "cemento"]).',
-          },
-        },
+        properties: slotProperties,
       },
     },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'send_verified_media',
-      description:
-        'Marca fotos verificadas de un producto existente en la base para enviarlas al cliente. Nunca inventes URLs.',
-      parameters: {
-        type: 'object',
-        properties: {
-          external_sku_id: {
-            type: 'string',
-            description: 'Código external_sku_id devuelto por search_knowledge (ej: CEM-50KG).',
+  });
+
+  if (modules.catalog_search !== false) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'send_verified_media',
+        description:
+          'Marca imágenes verificadas de un ítem existente en la base para enviarlas al cliente. Nunca inventes URLs.',
+        parameters: {
+          type: 'object',
+          properties: {
+            external_sku_id: {
+              type: 'string',
+              description: 'Código external_sku_id devuelto por search_knowledge.',
+            },
           },
+          required: ['external_sku_id'],
         },
-        required: ['external_sku_id'],
       },
-    },
-  },
-  {
+    });
+  }
+
+  tools.push({
     type: 'function',
     function: {
       name: 'escalate_to_human',
       description:
-        'Pausa la IA en esta conversación y crea la alerta real para el dueño/vendedor humano. INVOCALA OBLIGATORIAMENTE ante reclamos, pedidos grandes, descuentos fuera de lista, comprobantes o dudas fuera de la base.',
+        'Pausa la IA en esta conversación y dispara la alerta real al dueño/equipo humano. INVOCALA OBLIGATORIAMENTE cuando se cumpla cualquier handoff_trigger configurado (reclamos, casos complejos, comprobantes, excepciones o dudas fuera de base).',
       parameters: {
         type: 'object',
         properties: {
@@ -95,19 +135,23 @@ const ARM_TOOL_DEFINITIONS = [
           },
           reason: {
             type: 'string',
-            description: 'Motivo corto de la derivación (ej: reclamo_entrega, pedido_grande).',
+            description: triggerCodes
+              ? `Código corto del motivo. Preferí uno de: ${triggerCodes}.`
+              : 'Motivo corto de la derivación.',
           },
           summary_3_lines: {
             type: 'string',
             description:
-              'Resumen concreto en máximo 3 líneas para el dueño: quién es, qué necesita y por qué se deriva.',
+              'Resumen concreto en máximo 3 líneas para el equipo humano: quién es, qué necesita y por qué se deriva.',
           },
         },
         required: ['priority', 'reason', 'summary_3_lines'],
       },
     },
-  },
-];
+  });
+
+  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'notas_adicionales'])] };
+}
 
 async function supabaseRest(env, table, { method = 'GET', params = null, body = null, prefer = null } = {}) {
   const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
@@ -151,6 +195,140 @@ async function supabaseRest(env, table, { method = 'GET', params = null, body = 
   return data;
 }
 
+async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
+  const config = tenant.agent_config || {};
+  const modules = config.modules_enabled || {};
+  const guardrails = config.guardrails || {};
+  const isAudio = media.type === 'audio';
+  const caption = String(media.caption || '').trim();
+
+  if (media.error === 'too_large') {
+    return {
+      text: isAudio
+        ? '[El cliente envió un audio demasiado largo/pesado para procesarlo. Pedile amablemente que te lo resuma por escrito o en un audio más corto.]'
+        : '[El cliente envió un archivo demasiado pesado (>7MB). Pedile que mande una captura más liviana o te escriba los datos.]',
+      ok: false,
+    };
+  }
+
+  if (!media.base64) {
+    return {
+      text: isAudio
+        ? '[El cliente envió un audio pero no se pudo descargar. Pedile amablemente que te lo escriba en dos líneas.]'
+        : caption
+          ? `[El cliente adjuntó un archivo con texto "${caption}" pero no se pudo descargar la imagen. Evaluá pedir reenvío o derivar a humano.]`
+          : '[El cliente envió una imagen/documento que no se pudo descargar. Pedile que la reenvíe o te escriba el detalle.]',
+      ok: false,
+    };
+  }
+
+  if (isAudio && modules.audio_transcription === false) {
+    return {
+      text: '[El cliente envió una nota de voz, pero la transcripción está desactivada para este negocio. Pedile amablemente que lo escriba.]',
+      ok: false,
+    };
+  }
+
+  if (!isAudio && modules.vision_lists_and_receipts === false) {
+    return {
+      text: caption
+        ? `[El cliente adjuntó un archivo con el texto: "${caption}". La lectura automática de imágenes está desactivada; si es comprobante o lista compleja, derivá a humano.]`
+        : '[El cliente envió una imagen o documento sin texto. La lectura automática está desactivada; derivá a un asesor humano si requiere revisión.]',
+      ok: false,
+    };
+  }
+
+  const cleanMime = String(media.mimeType || (isAudio ? 'audio/ogg' : 'image/jpeg'))
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+
+  const prompt = isAudio
+    ? `Transcribí con máxima fidelidad al español este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). No inventes palabras, cantidades ni nombres; solo limpiá puntuación mínima para legibilidad. Si está vacío o es completamente inaudible, respondé exactamente "[AUDIO_INAUDIBLE]". Devolvé únicamente la transcripción.`
+    : `Analizá esta imagen o documento enviado por WhatsApp a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}).
+1) Clasificá el tipo: LISTA_PEDIDO, COMPROBANTE_PAGO, PRODUCTO_O_RECLAMO, DOCUMENTO u OTRO.
+2) Si es una lista (incluso manuscrita), transcribí cada ítem y cantidad con precisión.
+3) Si es un comprobante de transferencia/pago, extraé: monto, fecha/hora, emisor, destinatario/CBU/alias y número de operación (recordando que el modo es "${guardrails.receipt_vision_mode || 'pre_validate_only'}": solo pre-validación, nunca confirmar acreditación).
+4) Si es foto de un producto, rotura o problema, describí objetivamente lo visible.
+No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respondé en texto plano y conciso.`;
+
+  for (const model of candidateQueue) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'x-goog-api-key': env.GEMINI_API_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: cleanMime, data: media.base64 } },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.1 },
+        }),
+      });
+
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        const json = await res.json();
+        const extracted = (json.candidates?.[0]?.content?.parts || [])
+          .map((p) => p.text || '')
+          .join('')
+          .trim();
+
+        if (extracted) {
+          if (isAudio) {
+            return {
+              text:
+                extracted === '[AUDIO_INAUDIBLE]'
+                  ? '🎤 [Audio recibido: inaudible o sin voz clara. Pedile amablemente que lo repita o lo escriba.]'
+                  : `🎤 [Audio transcrito]: ${extracted}`,
+              ok: true,
+              modelUsed: model,
+            };
+          }
+          const header = caption
+            ? `🖼️ [Archivo analizado · texto del cliente: "${caption}"]`
+            : '🖼️ [Archivo analizado]';
+          return {
+            text: `${header}:\n${extracted}`,
+            ok: true,
+            modelUsed: model,
+          };
+        }
+      }
+
+      if (![400, 404, 429, 503].includes(res.status)) {
+        break;
+      }
+    } catch {
+      clearTimeout(timeoutId);
+      continue;
+    }
+  }
+
+  return {
+    text: isAudio
+      ? '[El cliente envió un audio, pero el servicio de transcripción falló temporalmente. Pedile amablemente que te lo escriba en dos líneas.]'
+      : caption
+        ? `[El cliente envió una imagen/documento con el texto "${caption}", pero no pudo analizarse visualmente en este momento. Evaluá responder por el texto o derivar a humano.]`
+        : '[El cliente envió una imagen/documento sin texto y no pudo analizarse en este momento. Avisale que se lo pasás a un asesor humano y usá escalate_to_human.]',
+    ok: false,
+  };
+}
+
 async function executeArmTool(env, toolName, args, ctx) {
   ctx.toolsCalled.push({ name: toolName, args });
 
@@ -167,7 +345,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       select: 'external_sku_id,item_type,title,description,price,currency,stock_qty,metadata,media_urls',
       tenant_id: `eq.${ctx.tenantId}`,
       is_active: 'eq.true',
-      limit: '10',
+      limit: '15',
     };
 
     if (words.length > 0) {
@@ -181,7 +359,8 @@ async function executeArmTool(env, toolName, args, ctx) {
     if (!items || items.length === 0) {
       return JSON.stringify({
         found: false,
-        message: 'No se encontraron ítems exactos en la base. Probá con query "" para ver todo o NO inventes precios.',
+        message:
+          'No se encontraron ítems exactos en la base. Probá con query "" para revisar toda la base o NO inventes precios/datos.',
       });
     }
     return JSON.stringify({ found: true, items });
@@ -189,8 +368,11 @@ async function executeArmTool(env, toolName, args, ctx) {
 
   if (toolName === 'update_slots') {
     const incomingSlots = {};
-    for (const key of ['tipo_cliente', 'zona_entrega', 'lista_o_cantidad', 'notas_adicionales']) {
-      if (args[key]) incomingSlots[key] = args[key];
+    for (const key of ctx.allowedSlotKeys) {
+      const val = args[key];
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        incomingSlots[key] = typeof val === 'string' ? val.trim() : val;
+      }
     }
 
     const mergedSlots = { ...ctx.collectedSlots, ...incomingSlots };
@@ -206,8 +388,9 @@ async function executeArmTool(env, toolName, args, ctx) {
     });
 
     const contactUpdate = { last_interaction_at: new Date().toISOString() };
-    if (args.customer_name) contactUpdate.full_name = args.customer_name;
-    if (args.tipo_cliente) contactUpdate.customer_type = args.tipo_cliente;
+    if (args.customer_name) contactUpdate.full_name = String(args.customer_name).trim();
+    const customerType = args.tipo_cliente || args.customer_type;
+    if (customerType) contactUpdate.customer_type = String(customerType).trim();
     if (args.funnel_stage) contactUpdate.funnel_stage = args.funnel_stage;
     if (Array.isArray(args.smart_tags) && args.smart_tags.length > 0) {
       contactUpdate.smart_tags = args.smart_tags;
@@ -278,40 +461,54 @@ async function executeArmTool(env, toolName, args, ctx) {
       ok: true,
       status: 'human_paused',
       instruction:
-        'Derivación registrada con éxito. Ahora despedite amablemente avisando que ya pasaste el caso con el resumen a un asesor del equipo.',
+        'Derivación registrada con éxito. Despedite amablemente avisando que ya pasaste el caso con el resumen a una persona del equipo.',
     });
   }
 
   return JSON.stringify({ error: `Herramienta desconocida: ${toolName}` });
 }
 
-function buildSystemPrompt(tenantName, config, memorySummary, collectedSlots) {
+function buildSystemPrompt(tenant, memorySummary, collectedSlots) {
+  const config = tenant.agent_config || {};
   const maxBubbles = config?.tone?.max_bubbles ?? 3;
+  const requiredSlots = Array.isArray(config?.qualification?.required_slots)
+    ? config.qualification.required_slots
+    : [];
+  const missingSlots = requiredSlots.filter(
+    (s) => !collectedSlots || !collectedSlots[s.key] || String(collectedSlots[s.key]).trim() === ''
+  );
+  const localNow = getLocalDateTimeString(config?.business_hours?.timezone);
+  const hasCatalog = config?.modules_enabled?.catalog_search !== false;
 
   return `
-Sos ${config?.assistant_name || 'el asistente'}, ${config?.assistant_role || 'asesor comercial'} de "${tenantName}".
+Sos ${config?.assistant_name || 'el asistente'}, ${config?.assistant_role || 'asesor de atención'} de "${tenant.name}" (rubro: ${tenant.vertical || 'servicios'}, país: ${tenant.country || 'AR'}).
+
+FECHA Y HORA LOCAL ACTUAL DEL NEGOCIO: ${localNow}
 
 TONO Y FORMATO:
 - Dialecto: ${config?.tone?.dialect || 'es-AR'} (voseo: ${config?.tone?.voseo ? 'SÍ' : 'NO'}).
-- Estilo: ${config?.tone?.style || 'cercano, claro y humano'}.
+- Estilo: ${config?.tone?.style || 'cercano, claro y resolutivo'}.
 - Escribí como una persona real en WhatsApp: mensajes breves, naturales, sin bloques largos ni menús numerados.
 - Dividí tu respuesta en 1 a ${maxBubbles} burbujas cortas separándolas EXACTAMENTE con "|||" (sin comillas).
 
 USO OBLIGATORIO DE HERRAMIENTAS (NO SIMULAR ACCIONES EN TEXTO):
-1. SIEMPRE que el cliente mencione tipo de compra, zona, materiales o cantidades, debés ejecutar primero la herramienta "update_slots" en este mismo turno.
-2. SIEMPRE que necesites cotizar, revisar precios mayoristas, stock o fletes, debés ejecutar primero "search_knowledge" (podés llamarla con query "" para ver todo el catálogo y la política de fletes). NUNCA inventes precios ni condiciones.
-3. NUNCA le digas al cliente "te derivo / te paso con un vendedor humano" si NO ejecutaste primero la herramienta "escalate_to_human". Si el caso cumple un handoff_trigger, ejecutá "escalate_to_human" ANTES de escribir tu respuesta final.
+1. SIEMPRE que el cliente aporte cualquier dato nuevo (incluyendo datos que vengan de un audio transcrito o una foto/lista analizada), ejecutá primero "update_slots" en este mismo turno.
+${hasCatalog ? '2. SIEMPRE que necesites consultar precios, aranceles, disponibilidad, descuentos por volumen o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
+3. NUNCA le digas al cliente "te derivo / te paso con un asesor humano" si NO ejecutaste primero "escalate_to_human". Si el caso cumple un handoff_trigger (o si envió un comprobante de pago para acreditar), ejecutá "escalate_to_human" ANTES de escribir tu respuesta final.
+4. Si un mensaje empieza con "🎤 [Audio transcrito]:" o "🖼️ [Archivo analizado]:", tratalo como contenido real enviado por el cliente y actuá sobre él con naturalidad (sin repetir el prefijo técnico).
 
 HORARIOS DEL NEGOCIO:
 ${JSON.stringify(config?.business_hours || {})}
 
 REGLAS DE CALIFICACIÓN (CRÍTICO):
 ${JSON.stringify(config?.qualification || {})}
-- Si ask_before_price es true y faltan datos de required_slots, preguntá máximo 1 o 2 datos de forma amable ANTES de dar una cotización final.
-- Cuando ya tengas los datos requeridos (tipo_cliente, zona_entrega y lista_o_cantidad), consultá "search_knowledge", calculá el presupuesto real aplicando precio_mayorista si corresponde e informá si aplica flete sin cargo.
+- Datos aún faltantes para calificar: ${missingSlots.length > 0 ? JSON.stringify(missingSlots) : 'NINGUNO (ya están todos los datos requeridos)'}.
+- Si ask_before_price es true y todavía faltan datos requeridos, pedí máximo 1 o 2 datos faltantes de forma natural ANTES de cerrar una cotización o respuesta definitiva.
+- Cuando ya tengas los datos requeridos, consultá la base oficial (si aplica) y resolvé aplicando exactamente las condiciones vigentes del negocio.
 
 REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
+${config?.custom_instructions ? `\nINSTRUCCIONES ESPECÍFICAS DEL RUBRO:\n${config.custom_instructions}` : ''}
 
 DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
 ${JSON.stringify(config?.handoff_triggers || [])}
@@ -345,6 +542,28 @@ export async function runArmOrchestrator(env, input) {
   const tenant = tenants?.[0];
   if (!tenant) {
     throw new Error(`Tenant no encontrado o inactivo: ${input.tenantSlug}`);
+  }
+
+  // 1b. Chequear duplicado ANTES de gastar Gemini en audios/imágenes
+  if (input.waMessageId) {
+    const existing = await supabaseRest(env, 'arm_messages', {
+      params: {
+        select: 'id,conversation_id',
+        wa_message_id: `eq.${input.waMessageId}`,
+        limit: '1',
+      },
+    });
+    if (existing && existing.length > 0) {
+      return {
+        skipped: true,
+        reason: 'duplicate_message',
+        conversationId: existing[0].conversation_id,
+        status: 'duplicate',
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: {},
+      };
+    }
   }
 
   // 2. Buscar o crear contacto
@@ -398,6 +617,30 @@ export async function runArmOrchestrator(env, input) {
     conversation = createdConv?.[0];
   }
 
+  // 3b. Procesamiento multimodal (audio / imagen / PDF) si llegó adjunto
+  let candidateQueue = buildCandidateModels(env);
+  let effectiveMessage = String(input.userMessage || '').trim();
+  const effectiveMediaType = input.mediaAttachment?.type || input.mediaType || 'text';
+  let mediaAnalysisMeta = null;
+
+  if (input.mediaAttachment) {
+    const analyzed = await analyzeIncomingMedia(env, tenant, input.mediaAttachment, candidateQueue);
+    effectiveMessage = analyzed.text;
+    mediaAnalysisMeta = { ok: analyzed.ok, modelUsed: analyzed.modelUsed || null };
+  }
+
+  if (!effectiveMessage) {
+    return {
+      skipped: true,
+      reason: 'empty_message',
+      conversationId: conversation.id,
+      status: conversation.status,
+      bubbles: [],
+      mediaUrls: [],
+      collectedSlots: conversation.collected_slots || {},
+    };
+  }
+
   // 4. Guardar mensaje entrante (idempotente)
   try {
     await supabaseRest(env, 'arm_messages', {
@@ -407,8 +650,8 @@ export async function runArmOrchestrator(env, input) {
         conversation_id: conversation.id,
         wa_message_id: input.waMessageId || null,
         sender_type: 'user',
-        content: input.userMessage,
-        media_type: 'text',
+        content: effectiveMessage,
+        media_type: effectiveMediaType,
       },
     });
   } catch (err) {
@@ -431,6 +674,7 @@ export async function runArmOrchestrator(env, input) {
     params: { id: `eq.${conversation.id}` },
     body: {
       last_user_msg_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
       followup_count: 0,
     },
   });
@@ -466,9 +710,9 @@ export async function runArmOrchestrator(env, input) {
       content: m.content,
     }));
 
+  const { tools, allowedSlotKeys } = buildToolDefinitions(tenant);
   const systemPrompt = buildSystemPrompt(
-    tenant.name,
-    tenant.agent_config || {},
+    tenant,
     contact.memory_summary || '',
     conversation.collected_slots || {}
   );
@@ -480,17 +724,14 @@ export async function runArmOrchestrator(env, input) {
     contactId: contact.id,
     conversationId: conversation.id,
     collectedSlots: conversation.collected_slots || {},
+    allowedSlotKeys,
     mediaQueue: [],
     escalated: false,
     toolsCalled: [],
   };
 
   // 7. Ciclo LLM + Tool Calling rápido (reasoning minimal + timeout 12s + fallback sticky)
-  const rawModel = (env.ARM_LLM_MODEL || '').trim();
-  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.5-flash-lite';
-  let candidateQueue = [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash'])];
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
-
   let finalReply = '';
   let modelUsed = '';
 
@@ -518,7 +759,7 @@ export async function runArmOrchestrator(env, input) {
             temperature: 0.2,
             reasoning_effort: reasoningEffort,
             messages,
-            tools: ARM_TOOL_DEFINITIONS,
+            tools,
             tool_choice: 'auto',
           }),
         });
@@ -528,7 +769,6 @@ export async function runArmOrchestrator(env, input) {
         if (res.ok) {
           json = await res.json();
           modelUsed = candidateModel;
-          // Deja primero el modelo que respondió bien para las siguientes rondas
           candidateQueue = [candidateModel, ...candidateQueue.filter((m) => m !== candidateModel)];
           break;
         }
@@ -581,10 +821,10 @@ export async function runArmOrchestrator(env, input) {
     break;
   }
 
-  // 8. Dividir en burbujas cortas y guardar respuesta
+  // 8. Dividir en burbujas cortas (acepta ||| o ||) y guardar respuesta
   const maxBubbles = tenant.agent_config?.tone?.max_bubbles ?? 3;
   const bubbles = finalReply
-    .split('|||')
+    .split(/\|\|\|?/)
     .map((b) => b.trim())
     .filter(Boolean)
     .slice(0, maxBubbles);
@@ -604,7 +844,10 @@ export async function runArmOrchestrator(env, input) {
     await supabaseRest(env, 'arm_conversations', {
       method: 'PATCH',
       params: { id: `eq.${conversation.id}` },
-      body: { last_ai_msg_at: new Date().toISOString() },
+      body: {
+        last_ai_msg_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
     });
   }
 
@@ -617,6 +860,7 @@ export async function runArmOrchestrator(env, input) {
     collectedSlots: toolCtx.collectedSlots,
     debug: {
       modelUsed,
+      mediaAnalysis: mediaAnalysisMeta,
       toolsCalled: toolCtx.toolsCalled,
     },
   };
