@@ -4,8 +4,10 @@
     tenant: localStorage.getItem('arm_tenant_slug') || 'corralon-piloto-sur',
     operator: localStorage.getItem('arm_operator') || 'Luis',
     filter: 'handoff',
+    search: '',
     conversations: [],
     selectedId: null,
+    lastMsgCount: 0,
     timer: null,
   };
 
@@ -20,29 +22,54 @@
       .replace(/'/g, '&' + '#39;');
   }
 
-  function showError(msg) {
-    const bar = $('errorBar');
-    const authErr = $('authError');
-    if (!msg) {
-      bar.classList.add('hidden');
-      bar.textContent = '';
-      authErr.classList.add('hidden');
-      authErr.textContent = '';
-      return;
-    }
-    if (!$('authGate').classList.contains('hidden')) {
+  function showToast(msg, type = 'info', ttl = 5500) {
+    if (!msg) return;
+    if (!$('authGate').classList.contains('hidden') && type === 'error') {
+      const authErr = $('authError');
       authErr.textContent = msg;
       authErr.classList.remove('hidden');
-    } else {
-      bar.textContent = msg;
-      bar.classList.remove('hidden');
+      return;
     }
+
+    const stack = $('toastStack');
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-close" aria-label="Cerrar">✕</button>`;
+    el.querySelector('.toast-close').addEventListener('click', () => el.remove());
+    stack.appendChild(el);
+
+    if (ttl > 0) {
+      setTimeout(() => {
+        if (el.isConnected) el.remove();
+      }, ttl);
+    }
+  }
+
+  function clearAuthError() {
+    const authErr = $('authError');
+    authErr.classList.add('hidden');
+    authErr.textContent = '';
   }
 
   function fmtTime(iso) {
     if (!iso) return '';
     const d = new Date(iso);
     return d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function isSimulatedNumber(externalId) {
+    const clean = String(externalId || '').replace(/\D/g, '');
+    return clean.startsWith('549110000') || clean.startsWith('54110000');
+  }
+
+  function getInitials(contact) {
+    const name = String(contact?.full_name || '').trim();
+    if (name && name.toLowerCase() !== 'cliente') {
+      const parts = name.split(/\s+/).slice(0, 2);
+      return parts.map((p) => p[0]?.toUpperCase() || '').join('');
+    }
+    const digits = String(contact?.external_id || '').replace(/\D/g, '');
+    return digits.slice(-2) || 'WA';
   }
 
   async function apiRequest(path, options = {}) {
@@ -52,9 +79,7 @@
     try {
       data = raw ? JSON.parse(raw) : {};
     } catch {
-      throw new Error(
-        `El endpoint ${path.split('?')[0]} devolvió formato inválido (HTTP ${res.status}). Verificá que functions/api/arm/inbox.js y action.js estén desplegados en esta rama.`
-      );
+      throw new Error(`El endpoint ${path.split('?')[0]} devolvió respuesta inválida (HTTP ${res.status}).`);
     }
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `Error HTTP ${res.status}`);
@@ -84,19 +109,39 @@
     return c.status !== 'ai_active' || Boolean(c.open_handoff);
   }
 
+  function matchesSearch(c, term) {
+    if (!term) return true;
+    const q = term.toLowerCase();
+    const hay = [
+      c.contact?.full_name,
+      c.contact?.external_id,
+      c.open_handoff?.reason,
+      c.open_handoff?.summary_3_lines,
+      c.current_step,
+      ...Object.values(c.collected_slots || {}),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  }
+
   function renderList() {
     const handoffConvs = state.conversations.filter(isHumanNeeded);
     const aiConvs = state.conversations.filter((c) => !isHumanNeeded(c));
+
     $('cntHandoff').textContent = handoffConvs.length;
     $('cntAi').textContent = aiConvs.length;
+    $('cntAll').textContent = state.conversations.length;
 
     let list = state.conversations;
     if (state.filter === 'handoff') list = handoffConvs;
     if (state.filter === 'ai') list = aiConvs;
+    list = list.filter((c) => matchesSearch(c, state.search));
 
     const box = $('convList');
     if (list.length === 0) {
-      box.innerHTML = '<div class="empty">No hay conversaciones en esta vista.</div>';
+      box.innerHTML = '<div class="empty">No hay conversaciones que coincidan con este filtro.</div>';
       return;
     }
 
@@ -106,9 +151,20 @@
         ? `${contact.full_name} · ${contact.external_id}`
         : (contact.external_id || c.id.slice(0, 8));
       const prio = c.open_handoff?.priority;
-      const badge = c.status !== 'ai_active'
-        ? `<span class="pill ${prio === 'rojo' ? 'pill-red' : 'pill-amber'}">${prio === 'rojo' ? 'ROJO' : 'PAUSADO'}</span>`
-        : '<span class="pill pill-green">IA</span>';
+      const isUrgent = prio === 'rojo';
+      const isPaused = c.status !== 'ai_active';
+      const avatarClass = isUrgent ? 'urgent' : (isPaused ? 'paused' : 'ai');
+
+      const statusBadge = isPaused
+        ? `<span class="pill ${isUrgent ? 'pill-red' : 'pill-amber'}">${isUrgent ? 'ROJO' : 'PAUSADO'}</span>`
+        : (c.open_handoff
+          ? '<span class="pill pill-red">ALERTA</span>'
+          : '<span class="pill pill-green">IA</span>');
+
+      const testBadge = isSimulatedNumber(contact.external_id)
+        ? '<span class="pill pill-muted">TEST</span>'
+        : '';
+
       const reason = c.open_handoff?.reason
         || Object.values(c.collected_slots || {}).slice(0, 2).join(' · ')
         || c.current_step
@@ -116,13 +172,16 @@
 
       return `
         <div class="item ${state.selectedId === c.id ? 'selected' : ''}" data-id="${esc(c.id)}">
-          <div class="item-top">
-            <div class="item-name">${esc(name)}</div>
-            ${badge}
-          </div>
-          <div class="item-sub">
-            <span class="item-reason">${esc(reason)}</span>
-            <span>${esc(fmtTime(c.updated_at))}</span>
+          <div class="avatar ${avatarClass}">${esc(getInitials(contact))}</div>
+          <div class="item-body">
+            <div class="item-top">
+              <div class="item-name">${esc(name)}</div>
+              <div class="item-badges">${testBadge}${statusBadge}</div>
+            </div>
+            <div class="item-sub">
+              <span class="item-reason">${esc(reason)}</span>
+              <span>${esc(fmtTime(c.updated_at))}</span>
+            </div>
           </div>
         </div>
       `;
@@ -130,7 +189,7 @@
 
     box.querySelectorAll('.item').forEach((el) => {
       el.addEventListener('click', () => {
-        selectConversation(el.dataset.id).catch((err) => showError(err.message));
+        selectConversation(el.dataset.id).catch((err) => showToast(err.message, 'error'));
       });
     });
   }
@@ -139,12 +198,13 @@
     const data = await apiGet(`/api/arm/inbox?tenantSlug=${encodeURIComponent(state.tenant)}`);
     state.conversations = data.conversations || [];
     $('tenantBadge').textContent = data.tenant?.slug || state.tenant;
+    $('syncLabel').textContent = `Actualizado ${fmtTime(new Date().toISOString())}`;
     renderList();
-    showError('');
     return data;
   }
 
   async function selectConversation(id, silent = false) {
+    const changed = state.selectedId !== id;
     state.selectedId = id;
     renderList();
     if (!silent) {
@@ -164,16 +224,18 @@
       ? `${contact.full_name} (${contact.external_id})`
       : (contact?.external_id || conversation.id);
     $('chatTitle').textContent = title;
+    $('chatTestPill').classList.toggle('hidden', !isSimulatedNumber(contact?.external_id));
 
     const isPaused = conversation.status !== 'ai_active';
+    const openHandoff = (handoffs || []).find((h) => !h.resolved_at);
+
     const pill = $('chatStatusPill');
     pill.className = `pill ${isPaused ? 'pill-amber' : 'pill-green'}`;
     pill.textContent = isPaused ? 'Atención Humana (Pausado)' : 'Bot IA Activo';
 
     $('btnPause').classList.toggle('hidden', isPaused);
-    $('btnResume').classList.toggle('hidden', !isPaused);
+    $('btnResume').classList.toggle('hidden', !isPaused && !openHandoff);
 
-    const openHandoff = (handoffs || []).find((h) => !h.resolved_at);
     const slots = Object.entries(conversation.collected_slots || {})
       .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '');
 
@@ -192,26 +254,29 @@
       .join('');
 
     const msgBox = $('messagesBox');
-    const wasAtBottom = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight < 80;
-    const html = [];
-    for (const m of messages || []) {
-      const role = m.sender_type === 'human' ? 'human' : (m.sender_type === 'ai' ? 'ai' : 'user');
-      const label = role === 'human' ? 'Asesor' : (role === 'ai' ? 'IA' : 'Cliente');
-      const parts = role === 'ai'
-        ? String(m.content || '').split('||').map((s) => s.trim()).filter(Boolean)
-        : [m.content || ''];
-      for (const part of parts) {
-        html.push(`
-          <div class="msg ${role}">
-            ${esc(part)}
-            <div class="msg-meta">${label} · ${esc(fmtTime(m.created_at))}</div>
-          </div>
-        `);
+    const totalMsgs = (messages || []).length;
+    if (!silent || changed || totalMsgs !== state.lastMsgCount) {
+      const wasAtBottom = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight < 90;
+      const html = [];
+      for (const m of messages || []) {
+        const role = m.sender_type === 'human' ? 'human' : (m.sender_type === 'ai' ? 'ai' : 'user');
+        const label = role === 'human' ? 'Asesor' : (role === 'ai' ? 'IA' : 'Cliente');
+        const parts = role === 'ai'
+          ? String(m.content || '').split('||').map((s) => s.trim()).filter(Boolean)
+          : [m.content || ''];
+        for (const part of parts) {
+          html.push(`
+            <div class="msg ${role}">
+              ${esc(part)}
+              <div class="msg-meta">${label} · ${esc(fmtTime(m.created_at))}</div>
+            </div>
+          `);
+        }
       }
+      msgBox.innerHTML = html.join('') || '<div class="empty">Sin mensajes aún.</div>';
+      state.lastMsgCount = totalMsgs;
+      if (changed || !silent || wasAtBottom) msgBox.scrollTop = msgBox.scrollHeight;
     }
-    msgBox.innerHTML = html.join('') || '<div class="empty">Sin mensajes aún.</div>';
-    if (!silent || wasAtBottom) msgBox.scrollTop = msgBox.scrollHeight;
-    showError('');
   }
 
   async function runAction(action, extra = {}) {
@@ -223,9 +288,14 @@
         operatorName: state.operator,
         ...extra,
       });
+
+      if (action === 'pause_bot') showToast('Bot pausado: ahora atendés en modo humano.', 'info');
+      if (action === 'resume_bot') showToast('Handoff cerrado y bot IA reactivado.', 'success');
+      if (action === 'send_reply') showToast('Respuesta enviada al WhatsApp del cliente.', 'success');
+
       await Promise.all([loadList(), selectConversation(state.selectedId, true)]);
     } catch (err) {
-      showError(err.message);
+      showToast(err.message, 'error', 7500);
     }
   }
 
@@ -233,7 +303,7 @@
     const btn = $('btnLogin');
     btn.disabled = true;
     btn.textContent = 'Conectando...';
-    showError('');
+    clearAuthError();
 
     try {
       await loadList();
@@ -244,17 +314,18 @@
       $('authGate').classList.add('hidden');
       $('appMain').classList.remove('hidden');
       $('headerControls').classList.remove('hidden');
+      $('liveBadge').classList.remove('hidden');
 
       if (state.timer) clearInterval(state.timer);
       state.timer = setInterval(() => {
         if (document.hidden) return;
-        loadList().catch((err) => showError(err.message));
+        loadList().catch((err) => showToast(err.message, 'error'));
         if (state.selectedId) {
-          selectConversation(state.selectedId, true).catch((err) => showError(err.message));
+          selectConversation(state.selectedId, true).catch((err) => showToast(err.message, 'error'));
         }
       }, 8000);
     } catch (err) {
-      showError(err.message);
+      showToast(err.message, 'error');
     } finally {
       btn.disabled = false;
       btn.textContent = 'Entrar al Inbox';
@@ -272,7 +343,7 @@
       state.tenant = $('inpTenant').value.trim() || 'corralon-piloto-sur';
       state.operator = $('inpOperator').value.trim() || 'Luis';
       if (!state.key) {
-        showError('Ingresá tu ARM_PANEL_KEY');
+        showToast('Ingresá tu ARM_PANEL_KEY', 'error');
         return;
       }
       enterApp();
@@ -285,9 +356,11 @@
     });
 
     $('btnRefresh').addEventListener('click', () => {
-      loadList().catch((err) => showError(err.message));
+      loadList()
+        .then(() => showToast('Bandeja actualizada.', 'info', 2200))
+        .catch((err) => showToast(err.message, 'error'));
       if (state.selectedId) {
-        selectConversation(state.selectedId, true).catch((err) => showError(err.message));
+        selectConversation(state.selectedId, true).catch((err) => showToast(err.message, 'error'));
       }
     });
 
@@ -298,6 +371,27 @@
 
     $('btnPause').addEventListener('click', () => runAction('pause_bot'));
     $('btnResume').addEventListener('click', () => runAction('resume_bot'));
+
+    $('searchInput').addEventListener('input', (e) => {
+      state.search = e.target.value.trim();
+      renderList();
+    });
+
+    $('searchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.target.value = '';
+        state.search = '';
+        renderList();
+      }
+    });
+
+    $('quickReplies').querySelectorAll('.qr-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const input = $('replyInput');
+        input.value = chip.dataset.text || '';
+        input.focus();
+      });
+    });
 
     $('replyForm').addEventListener('submit', async (e) => {
       e.preventDefault();
