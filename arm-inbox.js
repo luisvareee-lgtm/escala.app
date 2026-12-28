@@ -2,6 +2,13 @@
   const DEFAULT_REVIEW_TEMPLATE =
     '¡Hola{nombre}! Gracias por elegirnos 🙌 Si tenés 10 segundos y nos contás en Google cómo te fue con la atención y tu pedido, nos ayudás un montón a seguir mejorando:\n\n{url}';
 
+  const ICONS = {
+    mic: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>',
+    file: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+    checks: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 6 7 17 2 12"/><polyline points="22 10 13 19 11 17"/></svg>',
+    clock: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  };
+
   const state = {
     key: localStorage.getItem('arm_panel_key') || '',
     tenant: localStorage.getItem('arm_tenant_slug') || 'corralon-piloto-sur',
@@ -12,8 +19,9 @@
     conversations: [],
     selectedId: null,
     selectedConv: null,
+    selectedContact: null,
     selectedHandoff: null,
-    lastMsgCount: 0,
+    lastMsgSignature: '',
     voiceConfig: { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' },
     reviewConfig: { google_review_url: '', message_template: '' },
     demoTenants: [],
@@ -27,14 +35,14 @@
 
   function esc(s) {
     return String(s ?? '')
-      .replace(/&/g, '&' + 'amp;')
-      .replace(/</g, '&' + 'lt;')
-      .replace(/>/g, '&' + 'gt;')
-      .replace(/"/g, '&' + 'quot;')
-      .replace(/'/g, '&' + '#39;');
+      .replace(/&/g, '&')
+      .replace(/</g, '<')
+      .replace(/>/g, '>')
+      .replace(/"/g, '"')
+      .replace(/'/g, ''');
   }
 
-  function showToast(msg, type = 'info', ttl = 5500) {
+  function showToast(msg, type = 'info', ttl = 4200) {
     if (!msg) return;
     if (!$('authGate').classList.contains('hidden') && type === 'error') {
       const authErr = $('authError');
@@ -52,7 +60,12 @@
 
     if (ttl > 0) {
       setTimeout(() => {
-        if (el.isConnected) el.remove();
+        if (el.isConnected) {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(-6px)';
+          el.style.transition = 'opacity 0.18s ease, transform 0.18s ease';
+          setTimeout(() => el.remove(), 180);
+        }
       }, ttl);
     }
   }
@@ -65,8 +78,53 @@
 
   function fmtTime(iso) {
     if (!iso) return '';
+    return new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function fmtRelativeTime(iso) {
+    if (!iso) return '';
     const d = new Date(iso);
-    return d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+    const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+    if (diffMin < 1) return 'ahora';
+    if (diffMin < 60) return `${diffMin}m`;
+    const today = new Date();
+    if (d.toDateString() === today.toDateString()) return fmtTime(iso);
+    return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+  }
+
+  function fmtDateDivider(iso) {
+    const d = new Date(iso);
+    const today = new Date();
+    const yesterday = new Date(Date.now() - 86400000);
+    if (d.toDateString() === today.toDateString()) return 'Hoy';
+    if (d.toDateString() === yesterday.toDateString()) return 'Ayer';
+    return d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
+  }
+
+  function formatMsgHtml(rawText) {
+    let text = String(rawText || '');
+    let tagHtml = '';
+
+    if (/^🎤\s*\[Audio transcrito\]:\s*/i.test(text)) {
+      text = text.replace(/^🎤\s*\[Audio transcrito\]:\s*/i, '').trim();
+      tagHtml = `<div class="msg-tag">${ICONS.mic}<span>Audio transcrito</span></div>`;
+    } else if (/^🖼️\s*\[Archivo analizado[^\]]*\]:?\s*/i.test(text)) {
+      text = text.replace(/^🖼️\s*\[Archivo analizado[^\]]*\]:?\s*/i, '').trim();
+      tagHtml = `<div class="msg-tag">${ICONS.file}<span>Archivo analizado</span></div>`;
+    }
+
+    let safe = esc(text);
+    // Links clicables
+    safe = safe.replace(
+      /(https?:\/\/[^\s<]+)/gi,
+      '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
+    );
+    // Negritas (*texto* y **texto**) y cursivas (_texto_)
+    safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    safe = safe.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,!?:;)]|$)/g, '$1<strong>$2</strong>');
+    safe = safe.replace(/(^|[\s(])_([^_\n]+)_(?=[\s.,!?:;)]|$)/g, '$1<em>$2</em>');
+
+    return `${tagHtml}<div>${safe}</div>`;
   }
 
   function isSimulatedNumber(externalId) {
@@ -78,51 +136,68 @@
     return /PEGA_ACA/i.test(String(voiceId || ''));
   }
 
-  function updateVoiceButton() {
-    const btn = $('btnVoiceConfig');
-    const vc = state.voiceConfig || {};
-    const modeLabels = { off: 'Solo texto', mirror: 'Espejo', always: 'Siempre' };
-    const label = modeLabels[vc.mode] || 'Solo texto';
-
-    if (hasPlaceholderVoiceId(vc.voice)) {
-      btn.textContent = '⚠️ Voz: revisar ID';
-      btn.classList.add('btn-voice-warn');
-      btn.classList.remove('btn-ghost');
-    } else {
-      btn.textContent = `🎙️ Voz: ${label}`;
-      btn.classList.remove('btn-voice-warn');
-      btn.classList.add('btn-ghost');
-    }
-  }
-
-  function updateReviewHeaderButton() {
-    const btn = $('btnReviewConfig');
-    const hasUrl = Boolean(String(state.reviewConfig?.google_review_url || '').trim());
-    btn.textContent = hasUrl ? '⭐ Reseñas ✓' : '⭐ Reseñas';
-  }
-
-  function updateChatReviewButton() {
-    const btn = $('btnSendReview');
-    const alreadySent = Boolean(state.selectedConv?.collected_slots?.review_requested_at);
-    if (alreadySent) {
-      btn.textContent = '✅ Reseña pedida';
-      btn.classList.remove('btn-review');
-      btn.classList.add('btn-ghost');
-    } else {
-      btn.textContent = '⭐ Pedir reseña';
-      btn.classList.add('btn-review');
-      btn.classList.remove('btn-ghost');
-    }
+  function getAvatarColor(seed) {
+    const palette = ['#2a3347', '#1f3a3d', '#332d45', '#3d2c2e', '#26382e', '#2e3440'];
+    const str = String(seed || '0');
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) hash = (hash * 31 + str.charCodeAt(i)) | 0;
+    return palette[Math.abs(hash) % palette.length];
   }
 
   function getInitials(contact) {
     const name = String(contact?.full_name || '').trim();
-    if (name && name.toLowerCase() !== 'cliente') {
+    if (name && !/^(cliente|usuario|user|sin nombre)$/i.test(name)) {
       const parts = name.split(/\s+/).slice(0, 2);
       return parts.map((p) => p[0]?.toUpperCase() || '').join('');
     }
     const digits = String(contact?.external_id || '').replace(/\D/g, '');
     return digits.slice(-2) || 'WA';
+  }
+
+  function updateVoiceButton() {
+    const btn = $('btnVoiceConfig');
+    const lbl = $('voiceMenuLabel');
+    const vc = state.voiceConfig || {};
+    const modeLabels = { off: 'Solo texto', mirror: 'Espejo', always: 'Siempre' };
+
+    if (hasPlaceholderVoiceId(vc.voice)) {
+      lbl.textContent = 'Voz: revisar Voice ID';
+      btn.classList.add('warn-item');
+    } else {
+      lbl.textContent = `Voz: ${modeLabels[vc.mode] || 'Solo texto'}`;
+      btn.classList.remove('warn-item');
+    }
+  }
+
+  function updateReviewHeaderButton() {
+    const hasUrl = Boolean(String(state.reviewConfig?.google_review_url || '').trim());
+    $('reviewMenuLabel').textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
+  }
+
+  function updateChatReviewButton() {
+    const btn = $('btnSendReview');
+    const alreadySent = Boolean(state.selectedConv?.collected_slots?.review_requested_at);
+    btn.style.color = alreadySent ? 'var(--emerald)' : 'var(--amber)';
+    btn.title = alreadySent ? 'Reseña ya enviada (tocar para reenviar)' : 'Pedir reseña en Google';
+  }
+
+  function closeMoreMenu() {
+    $('moreMenu').classList.add('hidden');
+    $('btnMoreMenu').setAttribute('aria-expanded', 'false');
+  }
+
+  function openMobileChat() {
+    $('chatPane').classList.add('open-mobile');
+  }
+
+  function closeMobileChat() {
+    $('chatPane').classList.remove('open-mobile');
+  }
+
+  function autoResizeComposer() {
+    const ta = $('replyInput');
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 112)}px`;
   }
 
   async function apiRequest(path, options = {}) {
@@ -132,7 +207,7 @@
     try {
       data = raw ? JSON.parse(raw) : {};
     } catch {
-      throw new Error(`El endpoint ${path.split('?')[0]} devolvió respuesta inválida (HTTP ${res.status}).`);
+      throw new Error(`Respuesta inválida en ${path.split('?')[0]} (HTTP ${res.status}).`);
     }
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `Error HTTP ${res.status}`);
@@ -158,13 +233,27 @@
     });
   }
 
-  // --- Admin Demo Switcher ---
-  function setDemoModalTab(tab) {
-    const isList = tab === 'list';
-    $('tabDemoList').classList.toggle('active', isList);
-    $('tabDemoCreate').classList.toggle('active', !isList);
-    $('demoListPane').classList.toggle('hidden', !isList);
-    $('demoCreateForm').classList.toggle('hidden', isList);
+  // --- Parser numérico y de listas ---
+  function parseArgentineNumber(raw) {
+    let s = String(raw ?? '').replace(/[^0-9.,-]/g, '').trim();
+    if (!s) return null;
+    const hasComma = s.includes(',');
+    const hasDot = s.includes('.');
+    if (hasComma && hasDot) {
+      s = s.lastIndexOf(',') > s.lastIndexOf('.')
+        ? s.replace(/\./g, '').replace(',', '.')
+        : s.replace(/,/g, '');
+    } else if (hasComma) {
+      const parts = s.split(',');
+      s = parts[1] && parts[1].length <= 2 ? s.replace(',', '.') : s.replace(/,/g, '');
+    } else if (hasDot) {
+      const parts = s.split('.');
+      if (parts.length > 2 || (parts[1] && parts[1].length === 3)) {
+        s = s.replace(/\./g, '');
+      }
+    }
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
   }
 
   function parseQuickDemoLines(rawText) {
@@ -176,15 +265,41 @@
 
     const items = [];
     for (const line of lines) {
-      const sep = line.includes(';') ? ';' : (line.includes('\t') ? '\t' : (line.includes('-') ? '-' : ','));
-      const parts = line.split(sep).map((s) => s.trim()).filter(Boolean);
-      const title = parts[0] || '';
-      if (!title) continue;
-      const price = parts[1] ? parseArgentineNumber(parts[1]) : null;
-      const description = parts.slice(2).join(' · ');
-      items.push({ title, price, description, item_type: 'product' });
+      // Soporta "Lavado; 20000", "Lavado - 20000" y también "Lavado $20000" sin separador
+      if (/[;\t,-]/.test(line)) {
+        const sep = line.includes(';') ? ';' : (line.includes('\t') ? '\t' : (line.includes('-') ? '-' : ','));
+        const parts = line.split(sep).map((s) => s.trim()).filter(Boolean);
+        if (!parts[0]) continue;
+        items.push({
+          title: parts[0],
+          price: parts[1] ? parseArgentineNumber(parts[1]) : null,
+          description: parts.slice(2).join(' · '),
+          item_type: 'product',
+        });
+      } else {
+        const m = line.match(/^(.+?)\s+\$?\s*([\d.,]+)$/);
+        if (m) {
+          items.push({
+            title: m[1].trim(),
+            price: parseArgentineNumber(m[2]),
+            description: '',
+            item_type: 'product',
+          });
+        } else {
+          items.push({ title: line, price: null, description: '', item_type: 'product' });
+        }
+      }
     }
     return items;
+  }
+
+  // --- Admin Demo Switcher ---
+  function setDemoModalTab(tab) {
+    const isList = tab === 'list';
+    $('tabDemoList').classList.toggle('active', isList);
+    $('tabDemoCreate').classList.toggle('active', !isList);
+    $('demoListPane').classList.toggle('hidden', !isList);
+    $('demoCreateForm').classList.toggle('hidden', isList);
   }
 
   function switchActiveTenantView(nextSlug) {
@@ -192,12 +307,12 @@
     localStorage.setItem('arm_tenant_slug', nextSlug);
     state.selectedId = null;
     state.selectedConv = null;
+    state.selectedContact = null;
     state.selectedHandoff = null;
-    state.lastMsgCount = 0;
+    state.lastMsgSignature = '';
     $('activeChat').classList.add('hidden');
     $('emptyChat').classList.remove('hidden');
-    $('sidebar').classList.remove('hidden-mobile');
-    $('chatPane').classList.add('hidden-mobile');
+    closeMobileChat();
   }
 
   function renderDemoTenants() {
@@ -216,14 +331,14 @@
           <div class="demo-card-info">
             <div class="demo-card-name">
               <span>${esc(t.name || t.slug)}</span>
-              ${isLive ? '<span class="pill pill-green">EN VIVO WA</span>' : ''}
-              ${isViewing ? '<span class="pill pill-blue">VIENDO</span>' : ''}
+              ${isLive ? '<span class="badge badge-emerald">En vivo WA</span>' : ''}
+              ${isViewing ? '<span class="badge badge-blue">Abierto</span>' : ''}
             </div>
             <div class="demo-card-sub">${esc(t.slug)} · ${esc(t.vertical || 'general')}</div>
           </div>
           <div class="demo-card-actions">
-            <button type="button" class="btn-ghost btn-sm btn-reset-demo" data-slug="${esc(t.slug)}">🧹 Reiniciar</button>
-            <button type="button" class="${isLive ? 'btn-green' : 'btn-primary'} btn-sm btn-activate-demo" data-slug="${esc(t.slug)}">
+            <button type="button" class="btn-ghost btn-sm btn-reset-demo" data-slug="${esc(t.slug)}">Reiniciar</button>
+            <button type="button" class="${isLive ? 'btn-emerald' : 'btn-primary'} btn-sm btn-activate-demo" data-slug="${esc(t.slug)}">
               ${isLive ? 'Ver panel' : 'Activar'}
             </button>
           </div>
@@ -245,9 +360,9 @@
           switchActiveTenantView(slug);
           await loadList();
           closeDemoModal();
-          showToast(`⚡ Listo: tu línea demo ahora responde como "${slug}".`, 'success', 6000);
+          showToast(`Línea demo apuntada a "${slug}".`, 'success');
         } catch (err) {
-          showToast(err.message, 'error', 7000);
+          showToast(err.message, 'error', 6500);
           btn.disabled = false;
           btn.textContent = 'Activar';
         }
@@ -264,7 +379,7 @@
             action: 'reset_demo_chats',
             targetSlug: slug,
           });
-          showToast(`🧹 Reiniciado (${res.closedCount} chats cerrados). Tu Teléfono 1 arranca de cero.`, 'success');
+          showToast(`Reiniciado (${res.closedCount} chats cerrados).`, 'success');
           if (slug === state.tenant) {
             switchActiveTenantView(slug);
             await loadList();
@@ -273,13 +388,14 @@
           showToast(err.message, 'error');
         } finally {
           btn.disabled = false;
-          btn.textContent = '🧹 Reiniciar';
+          btn.textContent = 'Reiniciar';
         }
       });
     });
   }
 
   async function openDemoModal() {
+    closeMoreMenu();
     setDemoModalTab('list');
     $('demoModalBackdrop').classList.remove('hidden');
     $('demoTenantList').innerHTML = '<div class="field-hint">Cargando negocios...</div>';
@@ -300,20 +416,17 @@
     $('demoModalBackdrop').classList.add('hidden');
   }
 
-  // Modal de Reseñas de Google
+  // --- Modal Reseñas ---
   function renderReviewPreview() {
     const url = $('inpReviewUrl').value.trim() || 'https://g.page/r/tu-negocio/review';
     const tpl = $('inpReviewTemplate').value.trim() || DEFAULT_REVIEW_TEMPLATE;
     let msg = tpl.replace(/\s*\{nombre\}/gi, ' Juan');
-    if (/\{url\}/i.test(msg)) {
-      msg = msg.replace(/\{url\}/gi, url);
-    } else {
-      msg = `${msg}\n\n${url}`;
-    }
+    msg = /\{url\}/i.test(msg) ? msg.replace(/\{url\}/gi, url) : `${msg}\n\n${url}`;
     $('reviewPreviewBox').textContent = msg;
   }
 
   function openReviewModal() {
+    closeMoreMenu();
     $('inpReviewUrl').value = state.reviewConfig?.google_review_url || '';
     $('inpReviewTemplate').value = state.reviewConfig?.message_template || '';
     renderReviewPreview();
@@ -324,31 +437,7 @@
     $('reviewModalBackdrop').classList.add('hidden');
   }
 
-  // Parser flexible de CSV / TSV (Excel y Google Sheets en español)
-  function parseArgentineNumber(raw) {
-    let s = String(raw ?? '').replace(/[^0-9.,-]/g, '').trim();
-    if (!s) return null;
-    const hasComma = s.includes(',');
-    const hasDot = s.includes('.');
-    if (hasComma && hasDot) {
-      if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
-        s = s.replace(/\./g, '').replace(',', '.');
-      } else {
-        s = s.replace(/,/g, '');
-      }
-    } else if (hasComma) {
-      const parts = s.split(',');
-      s = parts[1] && parts[1].length <= 2 ? s.replace(',', '.') : s.replace(/,/g, '');
-    } else if (hasDot) {
-      const parts = s.split('.');
-      if (parts.length > 2 || (parts[1] && parts[1].length === 3)) {
-        s = s.replace(/\./g, '');
-      }
-    }
-    const n = Number(s);
-    return Number.isFinite(n) ? n : null;
-  }
-
+  // --- Modal Catálogo ---
   function splitDelimitedLine(line, delimiter) {
     const cols = [];
     let cur = '';
@@ -452,12 +541,12 @@
   function renderCatalogPreview() {
     const items = parseCatalogText($('txtCatalogRaw').value);
     state.parsedCatalog = items;
-    $('catalogParseSummary').textContent = `Vista previa (${items.length} ítems detectados)`;
+    $('catalogParseSummary').textContent = `Vista previa (${items.length} ítems)`;
     $('btnImportCatalog').disabled = items.length === 0;
 
     const box = $('catalogPreviewBox');
     if (items.length === 0) {
-      box.innerHTML = '<div class="field-hint">Pegá filas arriba o subí un CSV para previsualizar antes de guardar.</div>';
+      box.innerHTML = '<div class="field-hint">Pegá filas arriba o subí un CSV para previsualizar.</div>';
       return;
     }
 
@@ -475,15 +564,16 @@
   }
 
   async function openCatalogModal() {
+    closeMoreMenu();
     $('catalogModalBackdrop').classList.remove('hidden');
-    $('catalogCurrentCount').textContent = 'Consultando catálogo actual...';
+    $('catalogCurrentCount').textContent = 'Consultando...';
     renderCatalogPreview();
     try {
       const res = await apiPost('/api/arm/action', { action: 'list_catalog' });
       const activeCount = (res.items || []).filter((i) => i.is_active !== false).length;
-      $('catalogCurrentCount').textContent = `${activeCount} ítems activos en este negocio`;
+      $('catalogCurrentCount').textContent = `${activeCount} ítems activos`;
     } catch (err) {
-      $('catalogCurrentCount').textContent = 'No se pudo consultar el total actual';
+      $('catalogCurrentCount').textContent = 'Sin datos';
       showToast(err.message, 'error');
     }
   }
@@ -510,6 +600,7 @@
     URL.revokeObjectURL(url);
   }
 
+  // --- Conversaciones y renderizado de mensajes ---
   function isHumanNeeded(c) {
     return c.status !== 'ai_active' || Boolean(c.open_handoff);
   }
@@ -524,10 +615,7 @@
       c.open_handoff?.summary_3_lines,
       c.current_step,
       ...Object.values(c.collected_slots || {}),
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
+    ].filter(Boolean).join(' ').toLowerCase();
     return hay.includes(q);
   }
 
@@ -546,29 +634,23 @@
 
     const box = $('convList');
     if (list.length === 0) {
-      box.innerHTML = '<div class="empty">No hay conversaciones que coincidan con este filtro.</div>';
+      box.innerHTML = '<div class="empty">No hay conversaciones en esta vista.</div>';
       return;
     }
 
     box.innerHTML = list.map((c) => {
       const contact = c.contact || {};
-      const name = contact.full_name
-        ? `${contact.full_name} · ${contact.external_id}`
+      const name = contact.full_name && !/^(cliente|usuario)$/i.test(contact.full_name)
+        ? contact.full_name
         : (contact.external_id || c.id.slice(0, 8));
       const prio = c.open_handoff?.priority;
       const isUrgent = prio === 'rojo';
       const isPaused = c.status !== 'ai_active';
-      const avatarClass = isUrgent ? 'urgent' : (isPaused ? 'paused' : 'ai');
+      const dotClass = isUrgent ? 'urgent' : (isPaused ? 'paused' : '');
 
-      const statusBadge = isPaused
-        ? `<span class="pill ${isUrgent ? 'pill-red' : 'pill-amber'}">${isUrgent ? 'ROJO' : 'PAUSADO'}</span>`
-        : (c.open_handoff
-          ? '<span class="pill pill-red">ALERTA</span>'
-          : '<span class="pill pill-green">IA</span>');
-
-      const testBadge = isSimulatedNumber(contact.external_id)
-        ? '<span class="pill pill-muted">TEST</span>'
-        : '';
+      const badgeHtml = isPaused
+        ? `<span class="badge ${isUrgent ? 'badge-rose' : 'badge-amber'}">${isUrgent ? 'Urgente' : 'Pausado'}</span>`
+        : (c.open_handoff ? '<span class="badge badge-rose">Alerta</span>' : '');
 
       const reason = c.open_handoff?.reason
         || Object.entries(c.collected_slots || {})
@@ -576,20 +658,23 @@
           .map(([, v]) => v)
           .slice(0, 2)
           .join(' · ')
-        || c.current_step
+        || contact.external_id
         || '';
 
       return `
         <div class="item ${state.selectedId === c.id ? 'selected' : ''}" data-id="${esc(c.id)}">
-          <div class="avatar ${avatarClass}">${esc(getInitials(contact))}</div>
+          <div class="avatar" style="background:${getAvatarColor(contact.external_id || c.id)}">
+            ${esc(getInitials(contact))}
+            <span class="avatar-dot ${dotClass}"></span>
+          </div>
           <div class="item-body">
             <div class="item-top">
               <div class="item-name">${esc(name)}</div>
-              <div class="item-badges">${testBadge}${statusBadge}</div>
+              <span class="item-time">${esc(fmtRelativeTime(c.updated_at))}</span>
             </div>
             <div class="item-sub">
               <span class="item-reason">${esc(reason)}</span>
-              <span>${esc(fmtTime(c.updated_at))}</span>
+              ${badgeHtml}
             </div>
           </div>
         </div>
@@ -611,7 +696,7 @@
 
     const isAdmin = state.accessRole === 'admin';
     const roleBadge = $('roleBadge');
-    roleBadge.textContent = isAdmin ? 'Admin' : 'Cliente';
+    roleBadge.textContent = isAdmin ? 'Admin' : 'Operador';
     roleBadge.classList.remove('hidden');
     $('btnDemoSwitcher').classList.toggle('hidden', !isAdmin);
 
@@ -628,13 +713,56 @@
     return data;
   }
 
+  function renderMessages(messages, { forceScroll = false } = {}) {
+    const msgBox = $('messagesBox');
+    const wasAtBottom = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight < 100;
+
+    const html = [];
+    let lastDateKey = '';
+    let lastSender = '';
+
+    for (const m of messages || []) {
+      const dateKey = m.created_at ? new Date(m.created_at).toDateString() : '';
+      if (dateKey && dateKey !== lastDateKey) {
+        html.push(`<div class="date-divider">${esc(fmtDateDivider(m.created_at))}</div>`);
+        lastDateKey = dateKey;
+        lastSender = '';
+      }
+
+      const role = m.sender_type === 'human' ? 'human' : (m.sender_type === 'ai' ? 'ai' : 'user');
+      const label = role === 'human' ? 'Vos' : (role === 'ai' ? 'Asistente' : '');
+      const parts = role === 'ai'
+        ? String(m.content || '').split(/\|\|\|?/).map((s) => s.trim()).filter(Boolean)
+        : [m.content || ''];
+
+      for (const part of parts) {
+        const grouped = lastSender === role;
+        lastSender = role;
+        const metaParts = [label, fmtTime(m.created_at)].filter(Boolean).join(' · ');
+        const checkSvg = role !== 'user' ? ICONS.checks : '';
+        html.push(`
+          <div class="msg ${role} ${grouped ? 'grouped' : ''}">
+            ${formatMsgHtml(part)}
+            <div class="msg-meta"><span>${esc(metaParts)}</span>${checkSvg}</div>
+          </div>
+        `);
+      }
+    }
+
+    msgBox.innerHTML = html.join('') || '<div class="empty">Sin mensajes aún.</div>';
+    if (forceScroll || wasAtBottom) {
+      msgBox.scrollTop = msgBox.scrollHeight;
+      $('btnScrollBottom').classList.add('hidden');
+    }
+  }
+
   async function selectConversation(id, silent = false) {
     const changed = state.selectedId !== id;
     state.selectedId = id;
     renderList();
+
     if (!silent) {
-      $('sidebar').classList.add('hidden-mobile');
-      $('chatPane').classList.remove('hidden-mobile');
+      openMobileChat();
     }
 
     const data = await apiGet(
@@ -644,23 +772,22 @@
 
     const openHandoff = (handoffs || []).find((h) => !h.resolved_at) || null;
     state.selectedConv = conversation;
+    state.selectedContact = contact;
     state.selectedHandoff = openHandoff;
     updateChatReviewButton();
 
     $('emptyChat').classList.add('hidden');
     $('activeChat').classList.remove('hidden');
 
-    const title = contact?.full_name
-      ? `${contact.full_name} (${contact.external_id})`
-      : (contact?.external_id || conversation.id);
-    $('chatTitle').textContent = title;
+    const hasRealName = contact?.full_name && !/^(cliente|usuario)$/i.test(contact.full_name);
+    $('chatTitle').textContent = hasRealName ? contact.full_name : (contact?.external_id || conversation.id);
     $('chatTestPill').classList.toggle('hidden', !isSimulatedNumber(contact?.external_id));
 
     const isPaused = conversation.status !== 'ai_active';
-
-    const pill = $('chatStatusPill');
-    pill.className = `pill ${isPaused ? 'pill-amber' : 'pill-green'}`;
-    pill.textContent = isPaused ? 'Atención Humana (Pausado)' : 'Bot IA Activo';
+    $('chatStatusDot').className = `inline-dot ${isPaused ? 'paused' : ''}`;
+    $('chatSublineText').textContent = isPaused
+      ? `Atención humana · ${contact?.external_id || ''}`
+      : `Bot activo · ${contact?.external_id || ''}`;
 
     $('btnPause').classList.toggle('hidden', isPaused);
     $('btnResume').classList.toggle('hidden', !isPaused && !openHandoff);
@@ -668,49 +795,53 @@
     const slots = Object.entries(conversation.collected_slots || {})
       .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '');
 
-    $('infoStrip').classList.toggle('hidden', !openHandoff && slots.length === 0);
+    const infoStrip = $('infoStrip');
+    infoStrip.classList.toggle('hidden', !openHandoff && slots.length === 0);
+    if (changed) infoStrip.open = false;
 
-    const hBox = $('handoffBox');
+    const ctxBadge = $('contextBadge');
     if (openHandoff) {
+      const isRed = String(openHandoff.priority || '').toLowerCase() === 'rojo';
+      ctxBadge.className = `badge ${isRed ? 'badge-rose' : 'badge-amber'}`;
+      ctxBadge.textContent = isRed ? 'Urgente' : 'Derivado';
+      ctxBadge.classList.remove('hidden');
+      $('contextSummaryText').textContent = openHandoff.reason || 'Requiere atención humana';
+
+      const hBox = $('handoffBox');
+      hBox.className = `handoff-box ${isRed ? '' : 'amber'}`;
+      hBox.textContent = `${openHandoff.reason || 'Derivación'}\n${openHandoff.summary_3_lines || ''}`.trim();
       hBox.classList.remove('hidden');
-      hBox.textContent = `🚨 [${(openHandoff.priority || 'amarillo').toUpperCase()}] ${openHandoff.reason || ''}\n${openHandoff.summary_3_lines || ''}`;
     } else {
-      hBox.classList.add('hidden');
+      ctxBadge.classList.add('hidden');
+      $('handoffBox').classList.add('hidden');
+      $('contextSummaryText').textContent = `${slots.length} ${slots.length === 1 ? 'dato capturado' : 'datos capturados'}`;
     }
 
     $('slotsWrap').innerHTML = slots
       .map(([k, v]) => {
         if (k === 'review_requested_at') {
-          return `<span class="slot-chip"><b>⭐ Reseña pedida:</b> ${esc(fmtTime(v))}</span>`;
+          return `<span class="slot-chip"><b>Reseña pedida</b>${esc(fmtTime(v))}</span>`;
         }
-        return `<span class="slot-chip"><b>${esc(k)}:</b> ${esc(v)}</span>`;
+        return `<span class="slot-chip"><b>${esc(k.replace(/_/g, ' '))}</b>${esc(v)}</span>`;
       })
       .join('');
 
-    const msgBox = $('messagesBox');
-    const totalMsgs = (messages || []).length;
-    if (!silent || changed || totalMsgs !== state.lastMsgCount) {
-      const wasAtBottom = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight < 90;
-      const html = [];
-      for (const m of messages || []) {
-        const role = m.sender_type === 'human' ? 'human' : (m.sender_type === 'ai' ? 'ai' : 'user');
-        const label = role === 'human' ? 'Asesor' : (role === 'ai' ? 'IA' : 'Cliente');
-        const parts = role === 'ai'
-          ? String(m.content || '').split('||').map((s) => s.trim()).filter(Boolean)
-          : [m.content || ''];
-        for (const part of parts) {
-          html.push(`
-            <div class="msg ${role}">
-              ${esc(part)}
-              <div class="msg-meta">${label} · ${esc(fmtTime(m.created_at))}</div>
-            </div>
-          `);
-        }
-      }
-      msgBox.innerHTML = html.join('') || '<div class="empty">Sin mensajes aún.</div>';
-      state.lastMsgCount = totalMsgs;
-      if (changed || !silent || wasAtBottom) msgBox.scrollTop = msgBox.scrollHeight;
+    const lastId = messages?.at(-1)?.id || '';
+    const sig = `${conversation.id}:${(messages || []).length}:${lastId}`;
+    if (!silent || changed || sig !== state.lastMsgSignature) {
+      renderMessages(messages, { forceScroll: changed || !silent });
+      state.lastMsgSignature = sig;
     }
+  }
+
+  function appendOptimisticBubble(text) {
+    const msgBox = $('messagesBox');
+    const el = document.createElement('div');
+    el.className = 'msg human optimistic';
+    el.innerHTML = `${formatMsgHtml(text)}<div class="msg-meta"><span>Enviando...</span>${ICONS.clock}</div>`;
+    msgBox.appendChild(el);
+    msgBox.scrollTop = msgBox.scrollHeight;
+    return el;
   }
 
   async function runAction(action, extra = {}) {
@@ -723,17 +854,18 @@
         ...extra,
       });
 
-      if (action === 'pause_bot') showToast('Bot pausado: ahora atendés en modo humano.', 'info');
-      if (action === 'resume_bot') showToast('Handoff cerrado y bot IA reactivado.', 'success');
-      if (action === 'send_reply') showToast('Respuesta enviada al WhatsApp del cliente.', 'success');
-      if (action === 'send_review_request') showToast('⭐ Invitación de reseña enviada al WhatsApp del cliente.', 'success');
+      if (action === 'pause_bot') showToast('Bot pausado en este chat.', 'info');
+      if (action === 'resume_bot') showToast('Bot reactivado.', 'success');
+      if (action === 'send_review_request') showToast('Link de reseña enviado por WhatsApp.', 'success');
 
       await Promise.all([loadList(), selectConversation(state.selectedId, true)]);
     } catch (err) {
-      showToast(err.message, 'error', 7500);
+      showToast(err.message, 'error', 7000);
+      throw err;
     }
   }
 
+  // --- Modal Voz ---
   function syncVoiceModalFields() {
     const provider = $('selVoiceProvider').value;
     $('voiceInstructionsWrap').classList.toggle('hidden', provider !== 'openai');
@@ -741,6 +873,7 @@
   }
 
   async function openVoiceModal() {
+    closeMoreMenu();
     const vc = state.voiceConfig || {};
     $('selVoiceMode').value = vc.mode || 'off';
     $('selVoiceProvider').value = vc.provider || 'elevenlabs';
@@ -762,9 +895,7 @@
         } else if (res.note) {
           $('voiceListHint').textContent = res.note;
         }
-      } catch {
-        // Degrada silenciosamente a entrada manual
-      }
+      } catch {}
     }
   }
 
@@ -792,11 +923,11 @@
       if (state.timer) clearInterval(state.timer);
       state.timer = setInterval(() => {
         if (document.hidden) return;
-        loadList().catch((err) => showToast(err.message, 'error'));
+        loadList().catch(() => {});
         if (state.selectedId) {
-          selectConversation(state.selectedId, true).catch((err) => showToast(err.message, 'error'));
+          selectConversation(state.selectedId, true).catch(() => {});
         }
-      }, 8000);
+      }, 7000);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -805,20 +936,80 @@
     }
   }
 
+  function setupMobileSwipeBack() {
+    const pane = $('chatPane');
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+
+    pane.addEventListener('touchstart', (e) => {
+      if (window.innerWidth > 860 || !pane.classList.contains('open-mobile')) return;
+      const t = e.touches[0];
+      if (t.clientX <= 36) {
+        startX = t.clientX;
+        startY = t.clientY;
+        tracking = true;
+      }
+    }, { passive: true });
+
+    pane.addEventListener('touchend', (e) => {
+      if (!tracking) return;
+      tracking = false;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - startX;
+      const dy = Math.abs(t.clientY - startY);
+      if (dx > 75 && dy < 60) {
+        closeMobileChat();
+      }
+    }, { passive: true });
+  }
+
   function init() {
     const status = $('jsStatus');
-    status.textContent = '✅ Panel listo — ingresá tu clave de acceso';
+    status.textContent = 'Listo para ingresar';
     status.classList.add('ok');
+
+    // Menú desplegable
+    $('btnMoreMenu').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hidden = $('moreMenu').classList.toggle('hidden');
+      $('btnMoreMenu').setAttribute('aria-expanded', String(!hidden));
+    });
+    document.addEventListener('click', (e) => {
+      if (!$('moreMenu').contains(e.target) && e.target !== $('btnMoreMenu')) {
+        closeMoreMenu();
+      }
+    });
+
+    // Copiar teléfono tocando el título del chat
+    $('chatHeaderMeta').addEventListener('click', async () => {
+      const phone = state.selectedContact?.external_id;
+      if (!phone || !navigator.clipboard) return;
+      try {
+        await navigator.clipboard.writeText(phone);
+        showToast(`Número copiado: ${phone}`, 'info', 2200);
+      } catch {}
+    });
+
+    // Botón flotante para bajar al último mensaje
+    const msgBox = $('messagesBox');
+    const scrollFab = $('btnScrollBottom');
+    msgBox.addEventListener('scroll', () => {
+      const dist = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight;
+      scrollFab.classList.toggle('hidden', dist < 160);
+    }, { passive: true });
+    scrollFab.addEventListener('click', () => {
+      msgBox.scrollTop = msgBox.scrollHeight;
+    });
+
+    setupMobileSwipeBack();
 
     $('loginForm').addEventListener('submit', (e) => {
       e.preventDefault();
       state.key = $('inpKey').value.trim();
       state.tenant = $('inpTenant').value.trim() || 'corralon-piloto-sur';
       state.operator = $('inpOperator').value.trim() || 'Luis';
-      if (!state.key) {
-        showToast('Ingresá tu clave de acceso', 'error');
-        return;
-      }
+      if (!state.key) return showToast('Ingresá tu clave de acceso', 'error');
       enterApp();
     });
 
@@ -829,15 +1020,16 @@
     });
 
     $('btnRefresh').addEventListener('click', () => {
+      closeMoreMenu();
       loadList()
-        .then(() => showToast('Bandeja actualizada.', 'info', 2200))
+        .then(() => showToast('Bandeja actualizada.', 'info', 2000))
         .catch((err) => showToast(err.message, 'error'));
       if (state.selectedId) {
-        selectConversation(state.selectedId, true).catch((err) => showToast(err.message, 'error'));
+        selectConversation(state.selectedId, true).catch(() => {});
       }
     });
 
-    // Modal Admin Demo Switcher
+    // Modales
     $('btnDemoSwitcher').addEventListener('click', openDemoModal);
     $('btnCloseDemoModal').addEventListener('click', closeDemoModal);
     $('btnCancelDemoCreate').addEventListener('click', () => setDemoModalTab('list'));
@@ -854,7 +1046,7 @@
 
       const btn = $('btnCreateQuickDemo');
       btn.disabled = true;
-      btn.textContent = 'Creando y activando...';
+      btn.textContent = 'Creando...';
       try {
         const items = parseQuickDemoLines($('inpNewDemoItems').value);
         const res = await apiPost('/api/arm/action', {
@@ -874,20 +1066,15 @@
         switchActiveTenantView(res.tenant.slug);
         await loadList();
         closeDemoModal();
-        showToast(
-          `🚀 "${res.tenant.name}" creado con ${res.itemsCreated} ítems y activado en WhatsApp.`,
-          'success',
-          6500
-        );
+        showToast(`"${res.tenant.name}" activado (${res.itemsCreated} ítems).`, 'success');
       } catch (err) {
-        showToast(err.message, 'error', 7500);
+        showToast(err.message, 'error', 7000);
       } finally {
         btn.disabled = false;
-        btn.textContent = '🚀 Crear y activar ahora';
+        btn.textContent = 'Crear y activar';
       }
     });
 
-    // Modal de Voz
     $('btnVoiceConfig').addEventListener('click', openVoiceModal);
     $('btnCloseVoiceModal').addEventListener('click', closeVoiceModal);
     $('btnCancelVoiceModal').addEventListener('click', closeVoiceModal);
@@ -914,8 +1101,7 @@
       const saveBtn = $('btnSaveVoice');
       const voiceVal = $('inpVoiceId').value.trim();
       if (hasPlaceholderVoiceId(voiceVal)) {
-        showToast('Reemplazá el texto PEGA_ACA... por un Voice ID real o tocá "Usar global".', 'error');
-        return;
+        return showToast('Reemplazá el Voice ID de ejemplo o tocá "Usar global".', 'error');
       }
       saveBtn.disabled = true;
       saveBtn.textContent = 'Guardando...';
@@ -930,16 +1116,15 @@
         state.voiceConfig = res.voice_config;
         updateVoiceButton();
         closeVoiceModal();
-        showToast('Configuración de voz guardada en Supabase.', 'success');
+        showToast('Voz actualizada.', 'success');
       } catch (err) {
-        showToast(err.message, 'error', 7000);
+        showToast(err.message, 'error', 6500);
       } finally {
         saveBtn.disabled = false;
-        saveBtn.textContent = 'Guardar cambios';
+        saveBtn.textContent = 'Guardar';
       }
     });
 
-    // Modal de Reseñas de Google
     $('btnReviewConfig').addEventListener('click', openReviewModal);
     $('btnCloseReviewModal').addEventListener('click', closeReviewModal);
     $('btnCancelReviewModal').addEventListener('click', closeReviewModal);
@@ -963,50 +1148,44 @@
         state.reviewConfig = res.review_config;
         updateReviewHeaderButton();
         closeReviewModal();
-        showToast('Configuración de reseñas de Google guardada.', 'success');
+        showToast('Reseñas configuradas.', 'success');
       } catch (err) {
-        showToast(err.message, 'error', 7000);
+        showToast(err.message, 'error', 6500);
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Guardar configuración';
+        btn.textContent = 'Guardar';
       }
     });
 
-    // Botón Pedir reseña dentro del chat
     $('btnSendReview').addEventListener('click', async () => {
       if (!state.selectedId) return;
       if (!String(state.reviewConfig?.google_review_url || '').trim()) {
-        showToast('Primero pegá el link de Google Reviews de este negocio.', 'info');
+        showToast('Primero cargá el link de Google Reviews.', 'info');
         openReviewModal();
         return;
       }
 
       const isRedHandoff = state.selectedHandoff &&
         String(state.selectedHandoff.priority || '').toLowerCase() === 'rojo';
-      if (isRedHandoff) {
-        const ok = window.confirm(
-          '⚠️ Esta conversación tiene una alerta ROJA abierta (posible reclamo). ¿Seguro que querés pedirle una reseña pública en Google ahora?'
-        );
-        if (!ok) return;
+      if (isRedHandoff && !window.confirm('Esta conversación tiene una alerta urgente abierta. ¿Querés pedir reseña igual?')) {
+        return;
       }
 
-      if (state.selectedConv?.collected_slots?.review_requested_at) {
-        const ok = window.confirm('Ya se le envió el link de reseña a este cliente. ¿Querés reenviárselo?');
-        if (!ok) return;
+      if (state.selectedConv?.collected_slots?.review_requested_at &&
+          !window.confirm('Ya se le envió el link de reseña a este cliente. ¿Reenviar?')) {
+        return;
       }
 
       const btn = $('btnSendReview');
       btn.disabled = true;
-      btn.textContent = 'Enviando...';
       try {
         await runAction('send_review_request');
-      } finally {
+      } catch {} finally {
         btn.disabled = false;
         updateChatReviewButton();
       }
     });
 
-    // Modal de Catálogo
     $('btnCatalogModal').addEventListener('click', openCatalogModal);
     $('btnCloseCatalogModal').addEventListener('click', closeCatalogModal);
     $('btnCancelCatalogModal').addEventListener('click', closeCatalogModal);
@@ -1036,24 +1215,21 @@
           items: state.parsedCatalog,
           deactivateMissing: $('chkDeactivateMissing').checked,
         });
-        showToast(
-          `Catálogo actualizado: ${res.created} nuevos, ${res.updated} actualizados${res.deactivated ? `, ${res.deactivated} desactivados` : ''}.`,
-          'success',
-          6500
-        );
+        showToast(`Catálogo: ${res.created} nuevos, ${res.updated} actualizados.`, 'success');
         $('txtCatalogRaw').value = '';
         renderCatalogPreview();
         await openCatalogModal();
       } catch (err) {
-        showToast(err.message, 'error', 7500);
+        showToast(err.message, 'error', 7000);
       } finally {
         btn.disabled = state.parsedCatalog.length === 0;
-        btn.textContent = 'Importar / Actualizar catálogo';
+        btn.textContent = 'Importar catálogo';
       }
     });
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        closeMoreMenu();
         if (!$('demoModalBackdrop').classList.contains('hidden')) closeDemoModal();
         if (!$('voiceModalBackdrop').classList.contains('hidden')) closeVoiceModal();
         if (!$('reviewModalBackdrop').classList.contains('hidden')) closeReviewModal();
@@ -1061,33 +1237,30 @@
       }
     });
 
-    $('btnBackMobile').addEventListener('click', () => {
-      $('sidebar').classList.remove('hidden-mobile');
-      $('chatPane').classList.add('hidden-mobile');
-    });
-
-    $('btnPause').addEventListener('click', () => runAction('pause_bot'));
-    $('btnResume').addEventListener('click', () => runAction('resume_bot'));
+    $('btnBackMobile').addEventListener('click', closeMobileChat);
+    $('btnPause').addEventListener('click', () => runAction('pause_bot').catch(() => {}));
+    $('btnResume').addEventListener('click', () => runAction('resume_bot').catch(() => {}));
 
     $('searchInput').addEventListener('input', (e) => {
       state.search = e.target.value.trim();
       renderList();
     });
 
-    $('searchInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.target.value = '';
-        state.search = '';
-        renderList();
-      }
-    });
-
     $('quickReplies').querySelectorAll('.qr-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         const input = $('replyInput');
         input.value = chip.dataset.text || '';
+        autoResizeComposer();
         input.focus();
       });
+    });
+
+    $('replyInput').addEventListener('input', autoResizeComposer);
+    $('replyInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        $('replyForm').requestSubmit();
+      }
     });
 
     $('replyForm').addEventListener('submit', async (e) => {
@@ -1095,19 +1268,20 @@
       const input = $('replyInput');
       const text = input.value.trim();
       if (!text) return;
+
+      input.value = '';
+      autoResizeComposer();
       $('btnSend').disabled = true;
+      const tempEl = appendOptimisticBubble(text);
+
       try {
         await runAction('send_reply', { text });
-        input.value = '';
+      } catch {
+        tempEl.remove();
+        input.value = text;
+        autoResizeComposer();
       } finally {
         $('btnSend').disabled = false;
-      }
-    });
-
-    $('replyInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        $('replyForm').requestSubmit();
       }
     });
 
