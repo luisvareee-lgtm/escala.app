@@ -13,6 +13,7 @@
     key: localStorage.getItem('arm_panel_key') || '',
     tenant: localStorage.getItem('arm_tenant_slug') || 'corralon-piloto-sur',
     operator: localStorage.getItem('arm_operator') || 'Luis',
+    theme: document.documentElement.getAttribute('data-theme') || 'dark',
     accessRole: 'tenant',
     filter: 'handoff',
     search: '',
@@ -32,6 +33,23 @@
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function applyTheme(theme, persist = true) {
+    const next = theme === 'light' ? 'light' : 'dark';
+    state.theme = next;
+    document.documentElement.setAttribute('data-theme', next);
+    if (persist) {
+      try { localStorage.setItem('arm_theme', next); } catch {}
+    }
+
+    const meta = $('metaThemeColor');
+    if (meta) meta.setAttribute('content', next === 'light' ? '#ffffff' : '#0b0c0f');
+
+    const isDark = next === 'dark';
+    $('iconSun')?.classList.toggle('hidden', !isDark);
+    $('iconMoon')?.classList.toggle('hidden', isDark);
+    $('btnThemeToggle')?.setAttribute('title', isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro');
+  }
 
   function esc(s) {
     return String(s ?? '')
@@ -114,12 +132,10 @@
     }
 
     let safe = esc(text);
-    // Links clicables
     safe = safe.replace(
       /(https?:\/\/[^\s<]+)/gi,
       '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
     );
-    // Negritas (*texto* y **texto**) y cursivas (_texto_)
     safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
     safe = safe.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,!?:;)]|$)/g, '$1<strong>$2</strong>');
     safe = safe.replace(/(^|[\s(])_([^_\n]+)_(?=[\s.,!?:;)]|$)/g, '$1<em>$2</em>');
@@ -137,7 +153,7 @@
   }
 
   function getAvatarColor(seed) {
-    const palette = ['#2a3347', '#1f3a3d', '#332d45', '#3d2c2e', '#26382e', '#2e3440'];
+    const palette = ['#334155', '#0f766e', '#4338ca', '#9f1239', '#15803d', '#1d4ed8'];
     const str = String(seed || '0');
     let hash = 0;
     for (let i = 0; i < str.length; i++) hash = (hash * 31 + str.charCodeAt(i)) | 0;
@@ -265,7 +281,6 @@
 
     const items = [];
     for (const line of lines) {
-      // Soporta "Lavado; 20000", "Lavado - 20000" y también "Lavado $20000" sin separador
       if (/[;\t,-]/.test(line)) {
         const sep = line.includes(';') ? ';' : (line.includes('\t') ? '\t' : (line.includes('-') ? '-' : ','));
         const parts = line.split(sep).map((s) => s.trim()).filter(Boolean);
@@ -600,7 +615,7 @@
     URL.revokeObjectURL(url);
   }
 
-  // --- Conversaciones y renderizado de mensajes ---
+  // --- Conversaciones y mensajes ---
   function isHumanNeeded(c) {
     return c.status !== 'ai_active' || Boolean(c.open_handoff);
   }
@@ -965,6 +980,13 @@
   }
 
   function init() {
+    // Sincronizar ícono del tema inicial
+    applyTheme(state.theme, false);
+
+    $('btnThemeToggle').addEventListener('click', () => {
+      applyTheme(state.theme === 'dark' ? 'light' : 'dark', true);
+    });
+
     const status = $('jsStatus');
     status.textContent = 'Listo para ingresar';
     status.classList.add('ok');
