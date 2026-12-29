@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.1 (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.2 (Interactive Agenda) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -346,11 +346,21 @@ function extractIncomingPayload(msg) {
     return { text: msg.button?.text?.trim() || '', mediaMeta: null };
   }
   if (msg.type === 'interactive') {
-    const title = (
-      msg.interactive?.button_reply?.title ||
-      msg.interactive?.list_reply?.title ||
-      ''
-    ).trim();
+    const listReply = msg.interactive?.list_reply;
+    const btnReply = msg.interactive?.button_reply;
+    const replyId = String(listReply?.id || btnReply?.id || '').trim();
+    const title = String(listReply?.title || btnReply?.title || '').trim();
+    const desc = String(listReply?.description || '').trim();
+
+    if (replyId.startsWith('slot|')) {
+      const slotIso = replyId.slice(5).trim();
+      const label = desc ? `${title} (${desc})` : title;
+      return {
+        text: `Elijo el horario ${label} [slot_iso:${slotIso}]`,
+        mediaMeta: null,
+      };
+    }
+
     return { text: title, mediaMeta: null };
   }
   if (msg.type === 'audio' && msg.audio?.id) {
@@ -566,6 +576,18 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
           text: { body: formatWhatsAppText(bubbles[i]) },
         });
         if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
+      }
+    }
+
+    // Enviar Lista Interactiva con botón "Elegir horario" (si get_available_slots la preparó)
+    if (result.interactivePayload) {
+      await sleep(350);
+      const sentInteractive = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+        type: 'interactive',
+        interactive: result.interactivePayload,
+      });
+      if (!sentInteractive.ok) {
+        console.error('No se pudo enviar lista interactiva de horarios');
       }
     }
 

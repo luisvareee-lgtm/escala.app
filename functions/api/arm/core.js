@@ -1,4 +1,4 @@
-// Motor ARM Core v2.6 - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v2.7 - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -24,6 +24,206 @@ function isAppointmentsEnabled(tenant) {
   if (rawMods.appointments === true) return true;
   if (rawMods.appointments === false) return false;
   return APPOINTMENT_VERTICALS.has(String(tenant.vertical || '').toLowerCase().trim());
+}
+
+
+// ===========================================================================
+// AGENDA REAL: LECTURA DE DISPONIBILIDAD + LISTA INTERACTIVA DE WHATSAPP (v24)
+// ===========================================================================
+const AR_OFFSET_MS = -3 * 60 * 60 * 1000; // America/Argentina/Buenos_Aires (-03:00, sin DST)
+const DAY_SHORT_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const DAY_KEYS_MAP = [
+  ['domingo', 'dom', 'sunday', 'sun', '0'],
+  ['lunes', 'lun', 'monday', 'mon', '1'],
+  ['martes', 'mar', 'tuesday', 'tue', '2'],
+  ['miercoles', 'miércoles', 'mie', 'mié', 'wednesday', 'wed', '3'],
+  ['jueves', 'jue', 'thursday', 'thu', '4'],
+  ['viernes', 'vie', 'friday', 'fri', '5'],
+  ['sabado', 'sábado', 'sab', 'sáb', 'saturday', 'sat', '6'],
+];
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function toArgentinaDateParts(utcMs) {
+  const shifted = new Date(utcMs + AR_OFFSET_MS);
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+    dow: shifted.getUTCDay(), // 0=Dom ... 6=Sáb
+    hour: shifted.getUTCHours(),
+    minute: shifted.getUTCMinutes(),
+  };
+}
+
+function makeArgentinaIso(year, month, day, hour, minute) {
+  return `${year}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:00-03:00`;
+}
+
+function parseTimeRangeList(val) {
+  if (!val) return [];
+  if (typeof val === 'string') {
+    const low = val.toLowerCase();
+    if (/cerrado|closed|off|no\s*abre|sin\s*atenci/.test(low)) return [];
+    const ranges = [];
+    const re = /(\d{1,2})(?::(\d{2}))?\s*(?:a|-|–|hasta)\s*(\d{1,2})(?::(\d{2}))?/gi;
+    let m;
+    while ((m = re.exec(val)) !== null) {
+      const sh = Number(m[1]);
+      const sm = Number(m[2] || 0);
+      const eh = Number(m[3]);
+      const em = Number(m[4] || 0);
+      if (sh >= 0 && sh <= 23 && eh >= 0 && eh <= 24 && (eh * 60 + em) > (sh * 60 + sm)) {
+        ranges.push([sh * 60 + sm, eh * 60 + em]);
+      }
+    }
+    return ranges;
+  }
+  if (typeof val === 'object') {
+    if (val.closed === true || val.is_open === false || val.open === false) return [];
+    if (typeof val.open === 'string' && typeof val.close === 'string') {
+      return parseTimeRangeList(`${val.open}-${val.close}`);
+    }
+    if (typeof val.start === 'string' && typeof val.end === 'string') {
+      return parseTimeRangeList(`${val.start}-${val.end}`);
+    }
+  }
+  return [];
+}
+
+function getBusinessWindowsForDay(businessHours, dow) {
+  const bh = businessHours && typeof businessHours === 'object' ? businessHours : {};
+  const keysForDay = DAY_KEYS_MAP[dow] || [];
+
+  // 1. Buscar clave directa por día en business_hours o business_hours.schedule / days
+  const containers = [bh, bh.schedule, bh.days, bh.hours].filter((c) => c && typeof c === 'object');
+  for (const obj of containers) {
+    for (const [k, v] of Object.entries(obj)) {
+      const normK = String(k || '').toLowerCase().trim();
+      if (keysForDay.includes(normK)) {
+        return parseTimeRangeList(v);
+      }
+    }
+  }
+
+  // 2. Buscar texto general tipo "Lunes a Viernes 9 a 18, Sábados 9 a 13"
+  const rawSummary = String(bh.summary || bh.text || bh.label || '').trim();
+  if (rawSummary) {
+    const parsed = parseTimeRangeList(rawSummary);
+    if (parsed.length > 0) {
+      if (dow === 0 && !/domingo/i.test(rawSummary)) return [];
+      return parsed;
+    }
+  }
+
+  // 3. Fallback sensato para comercios en Argentina (Lun-Vie 9-19, Sáb 9-14, Dom cerrado)
+  if (dow === 0) return [];
+  if (dow === 6) return [[9 * 60, 14 * 60]];
+  return [[9 * 60, 19 * 60]];
+}
+
+function computeAvailableSlots(tenant, bookedAppointments, { daysAhead = 4, durationMin = 60, preferredPeriod = 'any', maxSlots = 10 } = {}) {
+  const bh = tenant?.agent_config?.business_hours || {};
+  const safeDuration = Math.min(180, Math.max(20, Math.round(Number(durationMin) || 60)));
+  const stepMin = safeDuration >= 60 ? 60 : (safeDuration >= 45 ? 45 : 30);
+  const safeDays = Math.min(7, Math.max(1, Math.round(Number(daysAhead) || 4)));
+  const safeMax = Math.min(10, Math.max(1, Math.round(Number(maxSlots) || 10)));
+
+  const nowMs = Date.now();
+  const minStartMs = nowMs + 45 * 60 * 1000; // al menos 45 min de anticipación
+  const activeBooked = (bookedAppointments || [])
+    .filter((ap) => ap && ap.status !== 'cancelled' && ap.status !== 'no_show' && ap.starts_at)
+    .map((ap) => {
+      const s = new Date(ap.starts_at).getTime();
+      const e = s + (Number(ap.duration_min || 30) * 60000);
+      return { s, e };
+    })
+    .filter((b) => Number.isFinite(b.s));
+
+  const slots = [];
+  const todayAr = toArgentinaDateParts(nowMs);
+  const baseMiddayUtc = Date.UTC(todayAr.year, todayAr.month - 1, todayAr.day, 15, 0, 0); // mediodía AR
+
+  for (let d = 0; d < safeDays && slots.length < safeMax; d++) {
+    const dayParts = toArgentinaDateParts(baseMiddayUtc + d * 86400000);
+    const windows = getBusinessWindowsForDay(bh, dayParts.dow);
+    if (windows.length === 0) continue;
+
+    const dayLabel = `${DAY_SHORT_ES[dayParts.dow]} ${pad2(dayParts.day)}/${pad2(dayParts.month)}`;
+    let perDayCount = 0;
+    const perDayCap = safeDays <= 2 ? 6 : 4; // repartir opciones en varios días
+
+    for (const [startMin, endMin] of windows) {
+      for (let m = startMin; m + safeDuration <= endMin; m += stepMin) {
+        if (slots.length >= safeMax || perDayCount >= perDayCap) break;
+
+        const hh = Math.floor(m / 60);
+        const mm = m % 60;
+        if (preferredPeriod === 'manana' && hh >= 13) continue;
+        if (preferredPeriod === 'tarde' && hh < 13) continue;
+
+        const iso = makeArgentinaIso(dayParts.year, dayParts.month, dayParts.day, hh, mm);
+        const slotStartMs = new Date(iso).getTime();
+        const slotEndMs = slotStartMs + safeDuration * 60000;
+
+        if (slotStartMs < minStartMs) continue;
+        const collides = activeBooked.some((b) => slotStartMs < b.e && slotEndMs > b.s);
+        if (collides) continue;
+
+        slots.push({
+          id: `slot|${iso}`,
+          starts_at_iso: iso,
+          day_label: dayLabel,
+          time_label: `${pad2(hh)}:${pad2(mm)} hs`,
+          description: `${dayLabel} · Disponible (${safeDuration} min)`,
+        });
+        perDayCount++;
+      }
+    }
+  }
+
+  return slots;
+}
+
+function buildWhatsAppSlotsInteractive(tenantName, serviceLabel, slots) {
+  if (!Array.isArray(slots) || slots.length === 0) return null;
+  const limited = slots.slice(0, 10);
+
+  const byDay = new Map();
+  for (const s of limited) {
+    if (!byDay.has(s.day_label)) byDay.set(s.day_label, []);
+    byDay.get(s.day_label).push({
+      id: String(s.id).slice(0, 200),
+      title: String(s.time_label).slice(0, 24),
+      description: String(s.description || 'Disponible').slice(0, 72),
+    });
+  }
+
+  const sections = [];
+  for (const [dayTitle, rows] of byDay.entries()) {
+    sections.push({
+      title: String(dayTitle).slice(0, 24),
+      rows,
+    });
+  }
+
+  const cleanService = String(serviceLabel || '').trim();
+  const bodyText = cleanService
+    ? `Tocá el botón para elegir el horario de ${cleanService} en ${tenantName}:`
+    : `Tocá el botón para elegir el día y horario que mejor te quede en ${tenantName}:`;
+
+  return {
+    type: 'list',
+    header: { type: 'text', text: 'Horarios disponibles' },
+    body: { text: bodyText.slice(0, 1000) },
+    footer: { text: 'Confirmación instantánea en agenda' },
+    action: {
+      button: 'Elegir horario',
+      sections,
+    },
+  };
 }
 
 function buildCandidateModels(env) {
@@ -300,6 +500,29 @@ function buildToolDefinitions(tenant) {
       apProps.special_notes = { type: 'string', description: 'Nudos, piel sensible, vacunas o indicaciones especiales.' };
       apProps.weight_confirmed_by_user = { type: 'boolean', description: 'true solo si ya repreguntaste y el cliente reconfirmó un peso atípico.' };
     }
+
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'get_available_slots',
+        description:
+          'Consulta la agenda REAL del negocio (/arm-agenda) y devuelve horarios libres según días y horarios de atención, enviando además un botón interactivo "Elegir horario" por WhatsApp. INVOCALA OBLIGATORIAMENTE antes de proponer días u horarios al cliente. NUNCA inventes disponibilidad.',
+        parameters: {
+          type: 'object',
+          properties: {
+            service_title: { type: 'string', description: 'Servicio solicitado (ej: Baño y corte, Consulta).' },
+            duration_min: { type: 'number', description: 'Duración estimada en minutos (30, 45, 60 o 90).' },
+            days_ahead: { type: 'number', description: 'Cantidad de días hacia adelante a consultar (por defecto 4, máx 7).' },
+            preferred_period: {
+              type: 'string',
+              enum: ['any', 'manana', 'tarde'],
+              description: 'Filtrar por mañana (<13hs), tarde (>=13hs) o cualquiera (any).',
+            },
+          },
+          required: [],
+        },
+      },
+    });
 
     tools.push({
       type: 'function',
@@ -777,6 +1000,67 @@ async function executeArmTool(env, toolName, args, ctx) {
     return JSON.stringify({ sent: true, count: item.media_urls.length, title: item.title });
   }
 
+  // NUEVA HERRAMIENTA v24: Leer disponibilidad real de arm_appointments + armar Lista Interactiva WhatsApp
+  if (toolName === 'get_available_slots') {
+    if (!ctx.appointmentsEnabled) {
+      return JSON.stringify({ ok: false, note: 'El módulo de agenda no corresponde a este rubro.' });
+    }
+
+    const serviceTitle = String(args.service_title || ctx.collectedSlots?.pedido_actual || '').trim();
+    const durationMin = Math.min(180, Math.max(20, Math.round(Number(args.duration_min) || 60)));
+    const daysAhead = Math.min(7, Math.max(1, Math.round(Number(args.days_ahead) || 4)));
+    const preferredPeriod = ['manana', 'tarde', 'any'].includes(args.preferred_period)
+      ? args.preferred_period
+      : 'any';
+
+    const nowIso = new Date().toISOString();
+    let booked = [];
+    try {
+      booked = (await supabaseRest(env, 'arm_appointments', {
+        params: {
+          select: 'id,starts_at,duration_min,status',
+          tenant_id: `eq.${ctx.tenantId}`,
+          starts_at: `gte.${nowIso}`,
+          order: 'starts_at.asc',
+          limit: '150',
+        },
+      })) || [];
+    } catch (err) {
+      console.error('Error leyendo arm_appointments:', err.message);
+    }
+
+    const slots = computeAvailableSlots(ctx.tenant, booked, {
+      daysAhead,
+      durationMin,
+      preferredPeriod,
+      maxSlots: 10,
+    });
+
+    if (slots.length === 0) {
+      return JSON.stringify({
+        ok: true,
+        available_count: 0,
+        slots: [],
+        instruction: 'No hay horarios libres en esa ventana. Preguntale al cliente si prefiere probar otra franja o más días adelante.',
+      });
+    }
+
+    ctx.interactivePayload = buildWhatsAppSlotsInteractive(ctx.tenant?.name || 'el local', serviceTitle, slots);
+
+    return JSON.stringify({
+      ok: true,
+      available_count: slots.length,
+      interactive_button_queued: true,
+      slots: slots.map((s) => ({
+        day: s.day_label,
+        time: s.time_label,
+        starts_at_iso: s.starts_at_iso,
+      })),
+      instruction:
+        'Se enviará automáticamente el botón interactivo "Elegir horario" con estos turnos reales debajo de tu respuesta. Mencioná brevemente 2 o 3 opciones destacadas e invitá al cliente a tocar el botón "Elegir horario" (o decirte cuál prefiere). NO invoques escalate_to_human.',
+    });
+  }
+
   // NUEVA HERRAMIENTA v2.6: Agendamiento real en arm_appointments (solo rubros con agenda)
   if (toolName === 'book_appointment') {
     if (!ctx.appointmentsEnabled) {
@@ -877,6 +1161,7 @@ async function executeArmTool(env, toolName, args, ctx) {
 
       const saved = Array.isArray(created) ? created[0] : apRow;
       ctx.lastAppointmentId = saved?.id || null;
+      ctx.interactivePayload = null;
 
       await supabaseRest(env, 'arm_contacts', {
         method: 'PATCH',
@@ -1019,6 +1304,17 @@ async function executeArmTool(env, toolName, args, ctx) {
     const priority = args.priority === 'rojo' ? 'rojo' : 'amarillo';
     const reason = String(args.reason || 'derivacion_agente');
     const summary = String(args.summary_3_lines || '');
+
+    // Candado v24: si el negocio tiene Agenda Real activa, PROHIBIDO pausar el bot para "confirmar turno"
+    if (ctx.appointmentsEnabled && priority !== 'rojo' && /turno|agenda|horario|cita|peluquer/i.test(`${reason} ${summary}`)) {
+      return JSON.stringify({
+        ok: false,
+        blocked: true,
+        instruction: ctx.lastAppointmentId
+          ? 'El turno YA quedó guardado en la agenda real (/arm-agenda). NO derives ni pauses el bot: simplemente confirmale día y hora al cliente.'
+          : 'NO derives a humano para confirmar turnos. Usá "get_available_slots" para mostrar horarios reales con el botón interactivo, o "book_appointment" si el cliente ya eligió día y hora.',
+      });
+    }
 
     ctx.escalated = true;
 
@@ -1167,7 +1463,7 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
 
   const vetSection = isVet ? `\n${VET_INTAKE_SYSTEM_PROMPT}\n` : '';
   const agendaRule = hasAppointments
-    ? '4. AGENDA REAL ACTIVA: Cuando el cliente confirme día, hora y los datos mínimos del servicio, ejecutá obligatoriamente "book_appointment" (que guarda el turno real en /arm-agenda y chequea disponibilidad). NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment". Si el turno se guardó bien, NO invoques "escalate_to_human" (el bot sigue activo).'
+    ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y NUNCA llames a "escalate_to_human" para agendar o confirmar turnos normales (solo para urgencias médicas/reclamos rojos).'
     : (hasKitchenKds
         ? '4. Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". NUNCA ejecutes "create_order" ni "escalate_to_human" en el mismo turno en que todavía preguntás si confirma.'
         : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.');
@@ -1531,6 +1827,7 @@ export async function runArmOrchestrator(env, input) {
   const messages = [{ role: 'system', content: systemPrompt }, ...historyMessages];
 
   const toolCtx = {
+    tenant,
     tenantId: tenant.id,
     tenantVertical: tenant.vertical || 'general',
     kitchenKdsEnabled: getEnabledModules(tenant).kitchen_kds,
@@ -1548,6 +1845,7 @@ export async function runArmOrchestrator(env, input) {
     lastOrderId: null,
     lastOrderNumber: null,
     lastAppointmentId: null,
+    interactivePayload: null,
     toolsCalled: [],
   };
 
@@ -1710,6 +2008,7 @@ export async function runArmOrchestrator(env, input) {
     status: toolCtx.escalated ? 'human_paused' : 'ai_active',
     bubbles,
     mediaUrls: toolCtx.mediaQueue,
+    interactivePayload: toolCtx.interactivePayload || null,
     collectedSlots: toolCtx.collectedSlots,
     voiceConfig: {
       mode: voiceMode,
