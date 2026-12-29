@@ -1204,7 +1204,7 @@
         return `
           <div style="background:var(--surface-elevated);border:1px solid var(--border);border-left:3px solid ${borderColor};border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div style="min-width:190px;flex:1;">
-              <div style="font-size:13.5px;font-weight:700;">${esc(whenStr)} · ${esc(ap.customer_name)}</div>
+              <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${esc(whenStr)} · ${esc(ap.customer_name)}</span>${ap.reminder_confirmed_at ? '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(16,185,129,0.16);color:#6ee7b7;font-weight:600;">Asistencia OK</span>' : ''}</div>
               <div style="font-size:12px;color:var(--muted);margin-top:2px;">
                 ${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
               </div>
@@ -1280,6 +1280,28 @@
       on('btnAgendaMenu', 'click', openAgendaModal);
       on('btnCloseAgendaModal', 'click', closeAgendaModal);
       on('btnAgRefresh', 'click', loadEmbeddedAgenda);
+      on('btnAgRunAuto', 'click', async () => {
+        const btn = $('btnAgRunAuto');
+        if (btn) { btn.disabled = true; btn.textContent = 'Ejecutando...'; }
+        try {
+          const data = await apiAgenda('/api/arm/cron-automations', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tenantSlug: state.tenant || '' }),
+          });
+          const t = data.totals || {};
+          showToast(
+            `Listo: ${t.reminders_sent || 0} recordatorios, ${t.followups_sent || 0} seguimientos, ${t.expired_holds || 0} vencidos.`,
+            'success',
+            5000
+          );
+          loadEmbeddedAgenda();
+        } catch (err) {
+          showToast(err.message, 'error', 5000);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Recordatorios'; }
+        }
+      });
       on('agRangeSel', 'change', loadEmbeddedAgenda);
       on('agStatusSel', 'change', loadEmbeddedAgenda);
       on('btnAgToggleNew', 'click', () => {
