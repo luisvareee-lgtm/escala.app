@@ -155,7 +155,12 @@
     try { data = raw ? JSON.parse(raw) : {}; } catch {
       throw new Error(`Respuesta inválida en ${path} (HTTP ${res.status})`);
     }
-    if (!res.ok || !data.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
+    if (!res.ok || !data.ok) {
+      const err = new Error(data.error || `Error HTTP ${res.status}`);
+      err.code = data.code || '';
+      err.tenantName = data.tenant_name || '';
+      throw err;
+    }
     return data;
   }
 
@@ -513,7 +518,17 @@
         if (!document.hidden) loadOrders().catch(() => {});
       }, 5000);
     } catch (err) {
-      showToast(err.message, 'error', 7000);
+      if (err.code === 'module_disabled') {
+        if (state.timer) clearInterval(state.timer);
+        toggleHidden('authGate', true);
+        toggleHidden('appBody', true);
+        setText('tenantTitle', `${err.tenantName || state.tenant}`);
+        setText('disabledTitle', `Comandas no activo en "${err.tenantName || state.tenant}"`);
+        setText('disabledSub', err.message || 'Este módulo opcional corresponde solo a negocios de gastronomía.');
+        toggleHidden('moduleDisabledCard', false);
+      } else {
+        showToast(err.message, 'error', 7000);
+      }
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = 'Abrir Comandas'; }
     }

@@ -59,6 +59,7 @@
     lastMsgSignature: '',
     voiceConfig: { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' },
     reviewConfig: { google_review_url: '', message_template: '' },
+    modules: {},
     demoTenants: [],
     demoPhoneNumberId: '',
     voicesLoaded: false,
@@ -264,6 +265,11 @@
     lbl.textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
   }
 
+  function updateModuleButtons() {
+    const mods = state.modules || {};
+    toggleHidden('btnGoKitchen', !Boolean(mods.kitchen_kds));
+  }
+
   function updateChatReviewButton() {
     const btn = $('btnSendReview');
     if (!btn) return;
@@ -409,8 +415,10 @@
     // Limpiar configs del negocio anterior para no arrastrar datos cruzados
     state.reviewConfig = { google_review_url: '', message_template: '' };
     state.voiceConfig = { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' };
+    state.modules = {};
     updateReviewHeaderButton();
     updateVoiceButton();
+    updateModuleButtons();
     toggleHidden('activeChat', true);
     toggleHidden('emptyChat', false);
     closeMobileChat();
@@ -814,6 +822,9 @@
     setText('roleBadge', isAdmin ? 'Admin' : 'Operador');
     toggleHidden('roleBadge', false);
     toggleHidden('btnDemoSwitcher', !isAdmin);
+
+    state.modules = data.tenant?.modules || {};
+    updateModuleButtons();
 
     if (data.tenant?.voice_config) {
       state.voiceConfig = data.tenant.voice_config;

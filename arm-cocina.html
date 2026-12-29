@@ -613,6 +613,12 @@
       </form>
     </div>
 
+    <div id="moduleDisabledCard" class="auth-gate hidden" style="text-align:center;">
+      <h3 id="disabledTitle">Módulo no activo en este rubro</h3>
+      <p class="auth-sub" id="disabledSub">El tablero de Comandas y Cocina solo se habilita para negocios de gastronomía.</p>
+      <a href="/arm-inbox" class="btn-link btn-primary" style="justify-content:center;">Volver al Inbox</a>
+    </div>
+
     <div id="appBody" class="hidden">
       <section class="stats-bar">
         <div class="stat-card">
@@ -759,7 +765,7 @@
   </div>
 
   <script
-    src="/arm-cocina.js?v=1"
+    src="/arm-cocina.js?v=2"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-cocina.js';"
   ></script>
