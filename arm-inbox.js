@@ -265,10 +265,20 @@
     lbl.textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
   }
 
+  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios']);
+  function isAgendaTenant() {
+    const mods = state.modules || {};
+    if (mods.kitchen_kds) return false;
+    if (mods.appointments === true) return true;
+    return AGENDA_VERTICALS.has(String(state.tenantVertical || '').toLowerCase().trim());
+  }
+
   function updateModuleButtons() {
     const mods = state.modules || {};
+    const showAgenda = isAgendaTenant();
     toggleHidden('btnGoKitchen', !Boolean(mods.kitchen_kds));
-    toggleHidden('btnGoAgenda', !Boolean(mods.appointments));
+    toggleHidden('btnGoAgenda', !showAgenda);
+    toggleHidden('btnAgendaMenu', !showAgenda);
   }
 
   function updateChatReviewButton() {
@@ -826,6 +836,8 @@
     toggleHidden('btnGoProspector', !isAdmin);
 
     state.modules = data.tenant?.modules || {};
+    state.tenantVertical = String(data.tenant?.vertical || '').toLowerCase().trim();
+    state.tenantName = data.tenant?.name || data.tenant?.slug || state.tenant;
     updateModuleButtons();
 
     if (data.tenant?.voice_config) {
@@ -1116,6 +1128,138 @@
       const dy = Math.abs(t.clientY - startY);
       if (dx > 75 && dy < 60) closeMobileChat();
     }, { passive: true });
+  }
+
+
+  // =========================================================================
+  // AGENDA EMBEBIDA EN /arm-inbox (v25 — sin salir del panel)
+  // =========================================================================
+  function buildAgWaReminder(phone, ap) {
+    const digits = String(phone || '').replace(/\D+/g, '');
+    if (digits.length < 8) return '';
+    let n = digits.startsWith('0') ? digits.slice(1) : digits;
+    if (!n.startsWith('54')) n = '549' + n;
+    const dt = new Date(ap.starts_at);
+    const fecha = dt.toLocaleString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const msg = `Hola ${ap.customer_name}, te recordamos tu turno en ${state.tenantName || 'nuestro local'} para "${ap.service_title}" el ${fecha}. ¿Confirmás asistencia?`;
+    return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;
+  }
+
+  async function apiAgenda(path, options = {}) {
+    const headers = {
+      'x-arm-key': state.key,
+      ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+      ...(options.headers || {}),
+    };
+    const res = await fetch(path, { ...options, headers });
+    const raw = await res.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function loadEmbeddedAgenda() {
+    const body = $('agListBody');
+    if (!body) return;
+    body.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Cargando agenda...</div>';
+
+    const range = $('agRangeSel')?.value || 'week';
+    const st = $('agStatusSel')?.value || 'all';
+    const now = new Date();
+    const qs = [];
+    if (range === 'today') {
+      const s = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+      const e = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+      qs.push(`from=${encodeURIComponent(s.toISOString())}`, `to=${encodeURIComponent(e.toISOString())}`);
+    } else if (range === 'week') {
+      const s = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+      const e = new Date(s.getTime() + 7 * 86400000);
+      qs.push(`from=${encodeURIComponent(s.toISOString())}`, `to=${encodeURIComponent(e.toISOString())}`);
+    }
+    if (st !== 'all') qs.push(`status=${encodeURIComponent(st)}`);
+
+    try {
+      const data = await apiAgenda(`/api/arm/agenda${qs.length ? '?' + qs.join('&') : ''}`);
+      const list = data.appointments || [];
+      setText('agStatsBadge', `${list.length} turno${list.length === 1 ? '' : 's'} · ${data.stats?.confirmed || 0} conf.`);
+      toggleHidden('agVetFields', String(data.tenant?.vertical || state.tenantVertical || '').toLowerCase() !== 'veterinaria');
+
+      if (!list.length) {
+        body.innerHTML = '<div style="padding:24px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin turnos en este rango. Cuando un cliente elija horario por WhatsApp aparecerá acá al instante.</div>';
+        return;
+      }
+
+      body.innerHTML = list.map((ap) => {
+        const dt = new Date(ap.starts_at);
+        const whenStr = dt.toLocaleString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        const waUrl = buildAgWaReminder(ap.customer_phone, ap);
+        const borderColor = ap.status === 'confirmed' ? '#10b981' : (ap.status === 'pending' ? '#f59e0b' : (ap.status === 'cancelled' || ap.status === 'no_show' ? '#f43f5e' : '#3b82f6'));
+        return `
+          <div style="background:var(--surface-elevated);border:1px solid var(--border);border-left:3px solid ${borderColor};border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="min-width:190px;flex:1;">
+              <div style="font-size:13.5px;font-weight:700;">${esc(whenStr)} · ${esc(ap.customer_name)}</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+                ${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
+              </div>
+              ${(ap.pet_name || ap.pet_weight_kg || ap.needs_muzzle !== null || ap.is_first_visit !== null) ? `
+                <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;font-size:11px;">
+                  ${ap.pet_name ? `<span style="padding:1px 6px;border-radius:6px;background:rgba(59,130,246,0.15);color:#93c5fd;">${esc(ap.pet_name)}</span>` : ''}
+                  ${ap.pet_weight_kg ? `<span style="padding:1px 6px;border-radius:6px;border:1px solid var(--border);">${esc(ap.pet_weight_kg)} kg</span>` : ''}
+                  ${ap.needs_muzzle === true ? `<span style="padding:1px 6px;border-radius:6px;background:rgba(244,63,94,0.15);color:#fda4af;">Bozal</span>` : ''}
+                  ${ap.is_first_visit === true ? `<span style="padding:1px 6px;border-radius:6px;background:rgba(245,158,11,0.15);color:#fcd34d;">1ra vez</span>` : (ap.is_first_visit === false ? `<span style="padding:1px 6px;border-radius:6px;background:rgba(16,185,129,0.15);color:#6ee7b7;">Frecuente</span>` : '')}
+                </div>
+              ` : ''}
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              ${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener" class="btn-ghost btn-sm" style="text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11.5px;">Recordar WA</a>` : ''}
+              <select class="btn-sm ag-st-sel" data-id="${esc(ap.id)}" style="padding:5px 7px;font-size:11.5px;">
+                <option value="pending" ${ap.status === 'pending' ? 'selected' : ''}>Pendiente</option>
+                <option value="confirmed" ${ap.status === 'confirmed' ? 'selected' : ''}>Confirmado</option>
+                <option value="completed" ${ap.status === 'completed' ? 'selected' : ''}>Completado</option>
+                <option value="cancelled" ${ap.status === 'cancelled' ? 'selected' : ''}>Cancelado</option>
+                <option value="no_show" ${ap.status === 'no_show' ? 'selected' : ''}>Ausente</option>
+              </select>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      body.querySelectorAll('.ag-st-sel').forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          try {
+            await apiAgenda('/api/arm/agenda', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'update_appointment', id: sel.dataset.id, status: sel.value }),
+            });
+            showToast('Turno actualizado.', 'success');
+            loadEmbeddedAgenda();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      });
+    } catch (err) {
+      body.innerHTML = `<div style="padding:16px;color:#fda4af;font-size:12.5px;">${esc(err.message)}</div>`;
+    }
+  }
+
+  function openAgendaModal() {
+    toggleHidden('moreMenu', true);
+    toggleHidden('agendaModalBackdrop', false);
+    const d = new Date();
+    d.setMinutes(0, 0, 0);
+    d.setHours(d.getHours() + 1);
+    const pad = (n) => String(n).padStart(2, '0');
+    if ($('agStart') && !$('agStart').value) {
+      $('agStart').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+    }
+    loadEmbeddedAgenda();
+  }
+
+  function closeAgendaModal() {
+    toggleHidden('agendaModalBackdrop', true);
   }
 
   function init() {

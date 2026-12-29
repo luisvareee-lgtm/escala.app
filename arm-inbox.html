@@ -909,10 +909,10 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
             <span class="hide-mobile">Comandas</span>
           </a>
-          <a href="/arm-agenda" class="btn-ghost btn-sm hidden" id="btnGoAgenda" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Abrir agenda de turnos y visitas">
+          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoAgenda" style="display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Abrir agenda de turnos en este panel">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             <span class="hide-mobile">Agenda</span>
-          </a>
+          </button>
           <a href="/arm-prospector" class="btn-ghost btn-sm hidden" id="btnGoProspector" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Prospector de Google Maps (Solo Admin)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <span class="hide-mobile">Prospector</span>
@@ -928,6 +928,10 @@
             </button>
             <div class="more-menu hidden" id="moreMenu">
               <div class="more-meta" id="syncLabel">Sincronizado</div>
+              <button type="button" id="btnAgendaMenu" class="hidden">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span>Agenda de turnos</span>
+              </button>
               <button type="button" id="btnCatalogModal">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
                 <span>Catálogo</span>
@@ -1245,8 +1249,77 @@
     </form>
   </div>
 
+
+  <!-- Modal Embebido: Agenda de Turnos y Visitas (sin salir de /arm-inbox) -->
+  <div id="agendaModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="agendaModalTitle">
+    <div class="modal-card" style="width:min(760px,95vw);max-height:90dvh;display:flex;flex-direction:column;gap:12px;overflow:hidden;">
+      <div class="modal-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h3 id="agendaModalTitle" style="margin:0;">Agenda de turnos</h3>
+          <span id="agStatsBadge" style="font-size:11px;padding:2px 8px;border-radius:999px;background:var(--surface-elevated);border:1px solid var(--border);color:var(--muted);">0 turnos</span>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseAgendaModal" aria-label="Cerrar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <select id="agRangeSel" class="btn-sm">
+            <option value="today">Hoy</option>
+            <option value="week" selected>Próximos 7 días</option>
+            <option value="all">Todos</option>
+          </select>
+          <select id="agStatusSel" class="btn-sm">
+            <option value="all">Todos los estados</option>
+            <option value="confirmed">Confirmados</option>
+            <option value="pending">Pendientes</option>
+            <option value="completed">Completados</option>
+            <option value="cancelled">Cancelados</option>
+          </select>
+          <button type="button" class="btn-sm" id="btnAgRefresh">Actualizar</button>
+        </div>
+        <button type="button" class="btn-primary btn-sm" id="btnAgToggleNew">+ Nuevo turno</button>
+      </div>
+
+      <form id="agCreateForm" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:11px;padding:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+        <input id="agCustomer" type="text" placeholder="Nombre del cliente *" required />
+        <input id="agPhone" type="text" placeholder="WhatsApp (ej: 1155554444)" />
+        <input id="agService" type="text" placeholder="Servicio *" required />
+        <input id="agStart" type="datetime-local" required />
+        <select id="agDuration">
+          <option value="30">30 min</option>
+          <option value="45">45 min</option>
+          <option value="60" selected>60 min</option>
+          <option value="90">90 min</option>
+        </select>
+        <input id="agNotes" type="text" placeholder="Notas / indicación" />
+        <div id="agVetFields" class="hidden" style="grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:6px;border-top:1px solid var(--border);">
+          <input id="agPetName" type="text" placeholder="Nombre de la mascota" />
+          <input id="agPetWeight" type="number" step="0.5" min="0.5" max="90" placeholder="Peso aprox. (kg)" />
+          <select id="agMuzzle">
+            <option value="">¿Usa bozal?</option>
+            <option value="true">Sí, requiere bozal</option>
+            <option value="false">No, tranquilo</option>
+          </select>
+          <select id="agFirstVisit">
+            <option value="">¿Primera vez?</option>
+            <option value="true">Sí, primera vez</option>
+            <option value="false">No, frecuente</option>
+          </select>
+        </div>
+        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+          <button type="button" class="btn-ghost btn-sm" id="btnAgCancelNew">Cancelar</button>
+          <button type="submit" class="btn-primary btn-sm" id="btnAgSave">Guardar turno</button>
+        </div>
+      </form>
+
+      <div id="agListBody" style="overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px;min-height:120px;"></div>
+    </div>
+  </div>
+
   <script
-    src="/arm-inbox.js?v=22"
+    src="/arm-inbox.js?v=25"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>
