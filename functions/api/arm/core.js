@@ -1,4 +1,4 @@
-// Motor ARM Core v3.3 (Fase 3: Recursos + CTA URL Seña/Reseñas + Google Calendar) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.4 (Fase 4: WhatsApp Flows + Omnicanal IG/FB) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -428,6 +428,45 @@ function buildReviewGateInteractive(tenantName) {
   };
 }
 
+
+function getTenantFlowConfig(tenant) {
+  const f = tenant?.agent_config?.whatsapp_flow;
+  if (!f || typeof f !== 'object') return null;
+  const flowId = String(f.flow_id || '').trim();
+  if (!flowId) return null;
+  return {
+    flow_id: flowId,
+    flow_cta: String(f.flow_cta || 'Completar datos').trim().slice(0, 20),
+    screen: String(f.screen || '').trim(),
+    mode: f.mode === 'draft' ? 'draft' : 'published',
+    header: String(f.header || 'Formulario rápido').trim().slice(0, 60),
+    body: String(f.body || 'Completá estos datos en 15 segundos sin salir de WhatsApp y enseguida te muestro los horarios reales:').trim().slice(0, 1000),
+  };
+}
+
+function buildWhatsAppFlowInteractive(flowCfg, conversationId) {
+  if (!flowCfg?.flow_id) return null;
+  const params = {
+    flow_message_version: '3',
+    flow_token: `arm_${String(conversationId || Date.now()).slice(0, 48)}`,
+    flow_id: flowCfg.flow_id,
+    flow_cta: flowCfg.flow_cta || 'Completar datos',
+    flow_action: 'navigate',
+    ...(flowCfg.mode === 'draft' ? { mode: 'draft' } : {}),
+    ...(flowCfg.screen ? { flow_action_payload: { screen: flowCfg.screen } } : {}),
+  };
+  return {
+    type: 'flow',
+    header: { type: 'text', text: flowCfg.header || 'Formulario rápido' },
+    body: { text: flowCfg.body },
+    footer: { text: 'Rápido y seguro dentro de WhatsApp' },
+    action: {
+      name: 'flow',
+      parameters: params,
+    },
+  };
+}
+
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
   const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-2.5-flash-lite';
@@ -472,7 +511,7 @@ function computeBurstWaitMs(mediaType, rawText) {
   return 900;
 }
 
-function buildToolDefinitions(tenant) {
+function buildToolDefinitions(tenant, channel = 'whatsapp') {
   const config = tenant.agent_config || {};
   const modules = config.modules_enabled || {};
   const requiredSlots = Array.isArray(config.qualification?.required_slots)
@@ -792,7 +831,19 @@ function buildToolDefinitions(tenant) {
     });
   }
 
-  if (supportsLocationRequest(tenant)) {
+  if (channel === 'whatsapp' && getTenantFlowConfig(tenant)) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'send_intake_flow',
+        description:
+          'Abre un formulario nativo de 1 pantalla dentro de WhatsApp (WhatsApp Flow) para capturar todos los datos iniciales del cliente en un solo paso sin varias preguntas. INVOCALA al inicio cuando el cliente quiera sacar un turno o pedir una visita y todavía falten sus datos.',
+        parameters: { type: 'object', properties: {}, required: [] },
+      },
+    });
+  }
+
+  if (channel === 'whatsapp' && supportsLocationRequest(tenant)) {
     tools.push({
       type: 'function',
       function: {
@@ -1657,6 +1708,19 @@ async function executeArmTool(env, toolName, args, ctx) {
     }
   }
 
+  if (toolName === 'send_intake_flow') {
+    const flowCfg = getTenantFlowConfig(ctx.tenant);
+    if (!flowCfg) {
+      return JSON.stringify({ ok: false, note: 'Este negocio no tiene WhatsApp Flow configurado.' });
+    }
+    ctx.interactivePayload = buildWhatsAppFlowInteractive(flowCfg, ctx.conversationId);
+    return JSON.stringify({
+      ok: true,
+      instruction:
+        'Se enviará automáticamente el botón nativo del formulario (WhatsApp Flow). Decí en 1 línea amable que complete el formulario rápido de abajo para avanzar al toque.',
+    });
+  }
+
   if (toolName === 'send_deposit_link') {
     const dep = getTenantDepositConfig(ctx.tenant);
     if (!dep.enabled) {
@@ -2255,6 +2319,74 @@ export async function runArmOrchestrator(env, input) {
       };
     };
 
+    // 000) Respuesta de Formulario Nativo WhatsApp Flow ([wa_flow_submit:{...}])
+    const flowMatch = effectiveMessage.match(/\[wa_flow_submit:(\{[\s\S]*\})\]/);
+    if (flowMatch) {
+      let flowData = {};
+      try { flowData = JSON.parse(flowMatch[1]); } catch {}
+
+      const nowIso = new Date().toISOString();
+      const mergedSlots = { ...currentSlots };
+      for (const [k, v] of Object.entries(flowData)) {
+        if (k === 'flow_token' || v === null || v === undefined || String(v).trim() === '') continue;
+        mergedSlots[k] = typeof v === 'string' ? v.trim() : v;
+      }
+      if (flowData.servicio) mergedSlots.servicio = String(flowData.servicio).trim();
+      if (flowData.customer_name) mergedSlots.customer_name = String(flowData.customer_name).trim();
+      mergedSlots.flow_completed_at = nowIso;
+      mergedSlots.booking_state = 'awaiting_slot';
+      mergedSlots.booking_unlocked_at = nowIso;
+
+      conversation.collected_slots = mergedSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: mergedSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      if (flowData.customer_name) {
+        contact.full_name = String(flowData.customer_name).trim();
+        await supabaseRest(env, 'arm_contacts', {
+          method: 'PATCH',
+          params: { id: `eq.${contact.id}` },
+          body: { full_name: contact.full_name, funnel_stage: 'calificando', last_interaction_at: nowIso },
+        }).catch(() => {});
+      }
+
+      // Chequeo suave de peso si es veterinaria
+      if (isVetTenant(tenant) && flowData.pet_weight_kg) {
+        const wSanity = checkWeightSanity(flowData.pet_breed || '', Number(flowData.pet_weight_kg));
+        if (!wSanity.ok) {
+          return saveAiAndReturn(
+            `¡Recibí tus datos! Solo una consulta rápida antes de pasar a los horarios: ${wSanity.warning} ¿Me confirmás el peso?`
+          );
+        }
+      }
+
+      // Mostrar selector de recursos (si tiene 2+) o directo la lista de horarios reales!
+      const tenantRes = getTenantResources(tenant);
+      if (tenantRes.length >= 2 && !mergedSlots.selected_resource) {
+        const resPicker = buildResourcePickerInteractive(tenant.name || 'el local', tenantRes);
+        return saveAiAndReturn('¡Datos recibidos! Elegí con quién o dónde preferís atenderte:', resPicker, { skipBubble: true });
+      }
+
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '150' },
+      })) || [];
+      const slots = computeAvailableSlots(tenant, booked, {
+        daysAhead: 5,
+        durationMin: 60,
+        maxSlots: 10,
+        resourceName: mergedSlots.selected_resource || '',
+      });
+      if (!slots.length) {
+        return saveAiAndReturn('¡Datos recibidos! Por ahora no veo horarios libres en los próximos días; decime qué día preferís y lo revisamos.');
+      }
+      const picker = buildWhatsAppSlotsInteractive(tenant.name || 'el local', mergedSlots.servicio || 'tu turno', slots);
+      const firstName = flowData.customer_name ? ` ${String(flowData.customer_name).trim().split(' ')[0]}` : '';
+      return saveAiAndReturn(`¡Gracias${firstName}, ya tengo todos tus datos! Ahora tocá el botón para elegir día y horario:`, picker);
+    }
+
     // 00A) Filtro Inteligente de Reseñas: "Excelente" -> botón CTA URL a Google Maps
     if (/\[rev_good\]/i.test(effectiveMessage)) {
       const revUrl = getTenantReviewUrl(tenant);
@@ -2431,15 +2563,18 @@ export async function runArmOrchestrator(env, input) {
       const activeMode = resolveServiceMode(tenant, lockedSlots);
       if (activeMode === 'on_site') {
         const needsGps = !hasExactAddressOrGps(lockedSlots);
-        const gpsPrompt = needsGps
+        const gpsPrompt = needsGps && channel === 'whatsapp'
           ? {
               type: 'location_request_message',
               body: { text: 'Para llegar sin demoras, tocá el botón de abajo y compartinos tu ubicación GPS exacta (o escribinos calle y altura):' },
               action: { name: 'send_location' },
             }
           : null;
+        const addrAsk = needsGps && channel !== 'whatsapp'
+          ? ' ¿Me pasás calle, altura y entre calles para dejarlo anotado?'
+          : '';
         return saveAiAndReturn(
-          `¡Visita confirmada! Vamos a estar pasando por tu domicilio el *${whenLabel}* por ${ap.service_title}. Si necesitás cambiarla o cancelarla, avisame por acá. ¡Gracias!`,
+          `¡Visita confirmada! Vamos a estar pasando por tu domicilio el *${whenLabel}* por ${ap.service_title}.${addrAsk} Si necesitás cambiarla o cancelarla, avisame por acá. ¡Gracias!`,
           gpsPrompt
         );
       }
@@ -2546,6 +2681,15 @@ export async function runArmOrchestrator(env, input) {
         status: 'pending',
         source: 'whatsapp',
         notes: String(currentSlots.notas_adicionales || '').trim().slice(0, 400) || null,
+        ...(isVetTenant(tenant) ? {
+          pet_name: String(currentSlots.pet_name || '').trim().slice(0, 80) || null,
+          pet_breed: String(currentSlots.pet_breed || '').trim().slice(0, 80) || null,
+          pet_weight_kg: Number.isFinite(Number(currentSlots.pet_weight_kg)) && Number(currentSlots.pet_weight_kg) > 0 ? Number(currentSlots.pet_weight_kg) : null,
+          pet_size: inferPetSize(currentSlots.pet_weight_kg),
+          needs_muzzle: currentSlots.needs_muzzle === 'si' ? true : (currentSlots.needs_muzzle === 'no' ? false : null),
+          is_first_visit: currentSlots.is_first_visit === 'si' ? true : (currentSlots.is_first_visit === 'no' ? false : null),
+          conversation_id: conversation.id,
+        } : {}),
         created_at: nowIso,
         updated_at: nowIso,
       };
@@ -2594,11 +2738,11 @@ export async function runArmOrchestrator(env, input) {
       content: m.content,
     }));
 
-  const voiceMode = tenant.agent_config?.modules_enabled?.voice_replies || 'off';
+  const voiceMode = channel === 'whatsapp' ? (tenant.agent_config?.modules_enabled?.voice_replies || 'off') : 'off';
   const voiceEligible =
     voiceMode === 'always' || (voiceMode === 'mirror' && effectiveMediaType === 'audio');
 
-  const { tools, allowedSlotKeys } = buildToolDefinitions(tenant);
+  const { tools, allowedSlotKeys } = buildToolDefinitions(tenant, channel);
   const systemPrompt = buildSystemPrompt(
     tenant,
     contact.memory_summary || '',

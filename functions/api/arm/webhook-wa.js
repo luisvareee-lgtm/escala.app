@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.6 (Fase 3: Recursos + CTA URL Seña/Reseñas + Calendar) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.7 (Fase 4: WhatsApp Flows + Omnicanal) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -346,6 +346,24 @@ function extractIncomingPayload(msg) {
     return { text: msg.button?.text?.trim() || '', mediaMeta: null };
   }
   if (msg.type === 'interactive') {
+    // Fase 4: Respuesta de formulario nativo WhatsApp Flows (nfm_reply)
+    if (msg.interactive?.type === 'nfm_reply' && msg.interactive?.nfm_reply?.response_json) {
+      const rawJson = String(msg.interactive.nfm_reply.response_json || '').trim();
+      try {
+        const parsed = JSON.parse(rawJson);
+        const cleanEntries = Object.entries(parsed)
+          .filter(([k, v]) => k !== 'flow_token' && v !== null && v !== undefined && String(v).trim() !== '')
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(', ');
+        return {
+          text: `📋 Formulario completado (${cleanEntries}) [wa_flow_submit:${rawJson}]`,
+          mediaMeta: null,
+        };
+      } catch {
+        return { text: `📋 Formulario completado [wa_flow_submit:${rawJson}]`, mediaMeta: null };
+      }
+    }
+
     const listReply = msg.interactive?.list_reply;
     const btnReply = msg.interactive?.button_reply;
     const replyId = String(listReply?.id || btnReply?.id || '').trim();

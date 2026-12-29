@@ -1484,7 +1484,7 @@ export async function onRequestGet({ request, env }) {
 
     return json({
       ok: true,
-      version: 'v30',
+      version: 'v31',
       provider: active.provider,
       hasSearchKey: active.provider !== 'none',
       hasPlacesKey: active.provider !== 'none',
@@ -1744,6 +1744,10 @@ export async function onRequestPost({ request, env }) {
         deposit_amount: String(rawCust.deposit_amount || '').trim().slice(0, 60),
         google_review_url: String(rawCust.google_review_url || row.google_review_url || '').trim().slice(0, 300),
         calendar_webhook_url: String(rawCust.calendar_webhook_url || '').trim().slice(0, 300),
+        whatsapp_flow_id: String(rawCust.whatsapp_flow_id || '').trim().slice(0, 80),
+        whatsapp_flow_cta: String(rawCust.whatsapp_flow_cta || '').trim().slice(0, 20),
+        ig_account_id: String(rawCust.ig_account_id || '').trim().slice(0, 80),
+        fb_page_id: String(rawCust.fb_page_id || '').trim().slice(0, 80),
         voice_mode: ['mirror', 'always', 'off'].includes(rawCust.voice_mode) ? rawCust.voice_mode : 'mirror',
         custom_instructions: String(rawCust.custom_instructions || '').trim().slice(0, 600),
         updated_at: new Date().toISOString(),
@@ -1777,6 +1781,18 @@ export async function onRequestPost({ request, env }) {
             deposit_payment_url: customization.deposit_payment_url || prevCfg.deposit_payment_url || '',
             deposit_amount: customization.deposit_amount || prevCfg.deposit_amount || '',
             calendar_webhook_url: customization.calendar_webhook_url || prevCfg.calendar_webhook_url || '',
+            whatsapp_flow: customization.whatsapp_flow_id
+              ? {
+                  ...(prevCfg.whatsapp_flow || {}),
+                  flow_id: customization.whatsapp_flow_id,
+                  flow_cta: customization.whatsapp_flow_cta || 'Completar datos',
+                }
+              : (prevCfg.whatsapp_flow || null),
+            social_channels: {
+              ...(prevCfg.social_channels || {}),
+              ...(customization.ig_account_id ? { ig_account_id: customization.ig_account_id } : {}),
+              ...(customization.fb_page_id ? { fb_page_id: customization.fb_page_id } : {}),
+            },
             custom_instructions: customization.custom_instructions || prevCfg.custom_instructions || '',
             business_hours: {
               ...(prevCfg.business_hours || {}),
