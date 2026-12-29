@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" id="metaThemeColor" content="#0b0c0f" />
+  <title>EskalApp ARM — Comandas y Cocina</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('arm_theme');
+        var theme = saved === 'light' || saved === 'dark'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#0b0c0f');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root,
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b0c0f;
+      --surface: #12141a;
+      --surface-elevated: #181b23;
+      --surface-hover: #202430;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f4f4f5;
+      --text-soft: #d4d4d8;
+      --muted: #8b92a5;
+      --strong: #ffffff;
+      --primary: #fafafa;
+      --primary-hover: #e4e4e7;
+      --primary-ink: #09090b;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --emerald-ink: #6ee7b7;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --amber-ink: #fcd34d;
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --rose-ink: #fda4af;
+      --blue: #3b82f6;
+      --blue-soft: rgba(59, 130, 246, 0.15);
+      --blue-ink: #93c5fd;
+      --ghost-hover: rgba(255, 255, 255, 0.06);
+      --backdrop: rgba(0, 0, 0, 0.72);
+      --shadow-pop: 0 18px 42px rgba(0, 0, 0, 0.55);
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f4f6;
+      --surface: #ffffff;
+      --surface-elevated: #f8fafc;
+      --surface-hover: #eef2f6;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --text: #111827;
+      --text-soft: #374151;
+      --muted: #6b7280;
+      --strong: #030712;
+      --primary: #111827;
+      --primary-hover: #1f2937;
+      --primary-ink: #ffffff;
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.11);
+      --emerald-ink: #047857;
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --amber-ink: #b45309;
+      --rose: #e11d48;
+      --rose-soft: rgba(225, 29, 72, 0.1);
+      --rose-ink: #be123c;
+      --blue: #2563eb;
+      --blue-soft: rgba(37, 99, 235, 0.1);
+      --blue-ink: #1d4ed8;
+      --ghost-hover: rgba(15, 23, 42, 0.06);
+      --backdrop: rgba(15, 23, 42, 0.45);
+      --shadow-pop: 0 14px 36px rgba(15, 23, 42, 0.14);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    svg { display: block; flex-shrink: 0; }
+    .hidden { display: none !important; }
+
+    .app-shell {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 25;
+      min-height: 54px;
+      padding: 8px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--amber-soft);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      display: grid;
+      place-items: center;
+      color: var(--amber-ink);
+    }
+    .brand-title { font-weight: 600; font-size: 14px; letter-spacing: -0.015em; }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--emerald);
+      box-shadow: 0 0 0 3px var(--emerald-soft);
+    }
+
+    .header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    button, input, textarea, select, a.btn-link {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 10px;
+      text-decoration: none;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s var(--ease-out);
+    }
+    input:focus, textarea:focus, select:focus { outline: none; border-color: var(--border-strong); }
+
+    button, a.btn-link {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      user-select: none;
+    }
+    button:hover:not(:disabled), a.btn-link:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary { background: var(--primary); color: var(--primary-ink); border-color: transparent; font-weight: 600; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: transparent; }
+    .btn-emerald { background: var(--emerald); color: #fff; border-color: transparent; font-weight: 600; }
+    .btn-emerald:hover:not(:disabled) { filter: brightness(1.06); }
+    .btn-blue { background: var(--blue); color: #fff; border-color: transparent; font-weight: 600; }
+    .btn-blue:hover:not(:disabled) { filter: brightness(1.06); }
+    .btn-amber { background: var(--amber-soft); color: var(--amber-ink); border-color: rgba(245, 158, 11, 0.35); }
+    .btn-rose { background: var(--rose-soft); color: var(--rose-ink); border-color: rgba(244, 63, 94, 0.35); }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--text-soft); }
+    .btn-ghost:hover:not(:disabled) { background: var(--ghost-hover); color: var(--strong); border-color: transparent; }
+    .btn-icon { width: 34px; height: 34px; padding: 0; }
+    .btn-active { background: var(--emerald-soft); color: var(--emerald-ink); border-color: rgba(16, 185, 129, 0.38); }
+    .btn-sm { padding: 6px 9px; font-size: 12px; border-radius: 8px; }
+
+    /* Auth Gate */
+    .auth-gate {
+      margin: auto;
+      width: min(390px, 92vw);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: var(--shadow-pop);
+    }
+    .auth-gate h3 { margin: 0; font-size: 17px; }
+    .auth-sub { margin: -8px 0 0; font-size: 12.5px; color: var(--muted); }
+    .auth-form { display: flex; flex-direction: column; gap: 10px; }
+    .js-status { font-size: 12px; color: var(--amber); }
+    .js-status.ok { color: var(--emerald); }
+    .auth-error {
+      background: var(--rose-soft);
+      color: var(--rose-ink);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+    }
+
+    /* Stats Bar */
+    .stats-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      padding: 12px 14px 4px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .stat-label { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+    .stat-value { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .stat-sub { font-size: 11px; color: var(--muted); }
+
+    /* Tabs de móvil / filtro */
+    .mobile-tabs {
+      display: none;
+      gap: 6px;
+      padding: 10px 14px 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .mobile-tabs::-webkit-scrollbar { display: none; }
+    .mtab {
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .mtab.active {
+      background: var(--primary);
+      color: var(--primary-ink);
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    /* Kanban Board */
+    .board {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      padding: 12px 14px 20px;
+      align-items: start;
+    }
+
+    .col {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      min-height: 220px;
+    }
+    .col-head {
+      padding: 11px 13px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .col-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+    .col-dot { width: 8px; height: 8px; border-radius: 999px; }
+    .dot-amber { background: var(--amber); }
+    .dot-rose { background: var(--rose); }
+    .dot-blue { background: var(--blue); }
+    .dot-emerald { background: var(--emerald); }
+
+    .col-count {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+    }
+
+    .col-list {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .col-empty {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 26px 10px;
+    }
+
+    /* Order Card */
+    .order-card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      animation: cardIn 0.2s var(--ease-out);
+    }
+    .order-card.proof-alert {
+      border-color: rgba(245, 158, 11, 0.65);
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+    }
+    .order-card.delayed {
+      border-color: rgba(244, 63, 94, 0.55);
+    }
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .order-num {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .elapsed {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .elapsed.warn { background: var(--amber-soft); color: var(--amber-ink); border-color: rgba(245, 158, 11, 0.35); }
+    .elapsed.late { background: var(--rose-soft); color: var(--rose-ink); border-color: rgba(244, 63, 94, 0.4); }
+
+    .badges-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-soft);
+    }
+    .badge-amber { background: var(--amber-soft); color: var(--amber-ink); border-color: rgba(245, 158, 11, 0.35); }
+    .badge-emerald { background: var(--emerald-soft); color: var(--emerald-ink); border-color: rgba(16, 185, 129, 0.32); }
+    .badge-blue { background: var(--blue-soft); color: var(--blue-ink); border-color: rgba(59, 130, 246, 0.32); }
+    .badge-rose { background: var(--rose-soft); color: var(--rose-ink); border-color: rgba(244, 63, 94, 0.35); }
+
+    .items-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .item-line { display: flex; justify-content: space-between; gap: 8px; }
+    .item-qty { font-weight: 700; color: var(--strong); margin-right: 4px; }
+    .item-note { font-size: 11.5px; color: var(--amber-ink); }
+
+    .meta-block {
+      font-size: 12px;
+      color: var(--text-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .meta-row { display: flex; justify-content: space-between; gap: 8px; }
+    .meta-row strong { color: var(--strong); }
+    .total-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border-strong);
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .cash-change {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--amber-ink);
+      background: var(--amber-soft);
+      padding: 4px 8px;
+      border-radius: 7px;
+    }
+
+    .card-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+    .card-actions .grow { flex: 1; min-width: 110px; }
+
+    /* Modal Pedido Manual */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: var(--backdrop);
+      backdrop-filter: blur(4px);
+      display: grid;
+      place-items: center;
+      padding: 14px;
+    }
+    .modal-card {
+      width: min(490px, 96vw);
+      max-height: 90dvh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: var(--shadow-pop);
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; }
+    .modal-head h3 { margin: 0; font-size: 15px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 12px; color: var(--text-soft); font-weight: 500; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+
+    /* Toasts */
+    .toast-stack {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: min(400px, 92vw);
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      padding: 10px 13px;
+      border-radius: 11px;
+      font-size: 12.5px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-pop);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .toast.success { border-color: rgba(16, 185, 129, 0.45); color: var(--emerald-ink); }
+    .toast.error { border-color: rgba(244, 63, 94, 0.45); color: var(--rose-ink); }
+
+    /* Ticket Térmico oculto en pantalla, visible solo al imprimir */
+    #thermalTicket { display: none; }
+
+    @media (max-width: 1120px) {
+      .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stats-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 680px) {
+      .mobile-tabs { display: flex; }
+      .board { grid-template-columns: 1fr; padding-top: 8px; }
+      .col.mobile-hidden { display: none; }
+      .hide-sm { display: none !important; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    /* Hoja de impresión optimizada para ticketeras térmicas 80mm / 58mm */
+    @media print {
+      @page {
+        margin: 0;
+        size: auto;
+      }
+      html, body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .app-shell, .modal-backdrop, .toast-stack {
+        display: none !important;
+      }
+      #thermalTicket {
+        display: block !important;
+        width: 76mm;
+        padding: 3mm 2.5mm;
+        font-family: "Courier New", Courier, monospace;
+        font-size: 12px;
+        line-height: 1.32;
+        color: #000;
+        background: #fff;
+      }
+      #thermalTicket.width-58 {
+        width: 54mm;
+        font-size: 10.5px;
+      }
+      .tk-center { text-align: center; }
+      .tk-bold { font-weight: 700; }
+      .tk-big { font-size: 18px; font-weight: 700; margin: 3px 0; }
+      .tk-banner {
+        border: 1.5px solid #000;
+        padding: 3px 4px;
+        text-align: center;
+        font-weight: 700;
+        font-size: 13px;
+        margin: 5px 0;
+      }
+      .tk-sep { border-top: 1px dashed #000; margin: 6px 0; }
+      .tk-row { display: flex; justify-content: space-between; gap: 6px; }
+      .tk-item { margin: 4px 0; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+  <div id="thermalTicket" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
+        </div>
+        <span id="tenantTitle" class="brand-title">Comandas ARM</span>
+        <span id="liveDot" class="status-dot hidden" title="Sincronizado cada 5s"></span>
+      </div>
+
+      <div class="header-actions">
+        <a href="/arm-inbox" class="btn-link btn-ghost btn-sm" title="Volver al Inbox de chats">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Inbox</span>
+        </a>
+
+        <button type="button" class="btn-primary btn-sm hidden" id="btnNewManual">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Manual</span>
+        </button>
+
+        <button type="button" class="btn-sm hidden" id="btnSoundToggle" title="Timbre de nuevos pedidos">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="soundLabel" class="hide-sm">Timbre OFF</span>
+        </button>
+
+        <button type="button" class="btn-sm hidden" id="btnAutoPrint" title="Imprimir ticket automáticamente al entrar a cocina">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <span id="autoPrintLabel" class="hide-sm">Auto-Print OFF</span>
+        </button>
+
+        <select id="selPaperWidth" class="btn-sm hidden hide-sm" title="Ancho de papel térmico">
+          <option value="80">Ticket 80mm</option>
+          <option value="58">Ticket 58mm</option>
+        </select>
+
+        <button type="button" class="btn-ghost btn-icon" id="btnRefreshNow" title="Actualizar ahora">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
+
+        <button type="button" class="btn-ghost btn-icon" id="btnThemeToggle" title="Cambiar tema">
+          <svg id="iconSun" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="iconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="authGate" class="auth-gate">
+      <h3>Pantalla de Comandas</h3>
+      <p class="auth-sub">Usa la misma clave y negocio que tu Inbox. Si ya iniciaste sesión en /arm-inbox entra directo.</p>
+      <div id="jsStatus" class="js-status">Cargando...</div>
+      <div id="authError" class="auth-error hidden"></div>
+      <form id="loginForm" class="auth-form">
+        <input id="inpTenant" type="text" placeholder="Slug del negocio (ej: demo-rotiseria)" autocomplete="username" required />
+        <input id="inpKey" type="password" placeholder="Clave de acceso" autocomplete="current-password" required />
+        <button type="submit" class="btn-primary" id="btnLogin">Abrir Comandas</button>
+      </form>
+    </div>
+
+    <div id="appBody" class="hidden">
+      <section class="stats-bar">
+        <div class="stat-card">
+          <span class="stat-label">Por validar pago</span>
+          <span class="stat-value" id="stPending">0</span>
+          <span class="stat-sub">Transferencias / MP</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">En cocina</span>
+          <span class="stat-value" id="stKitchen">0</span>
+          <span class="stat-sub">En preparación ahora</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Listos / En camino</span>
+          <span class="stat-value" id="stOut">0</span>
+          <span class="stat-sub">Retiro o delivery</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Ventas confirmadas hoy</span>
+          <span class="stat-value" id="stSales">$0</span>
+          <span class="stat-sub" id="stSalesBreakdown">Efec $0 · Transf $0</span>
+        </div>
+      </section>
+
+      <div class="mobile-tabs" id="mobileTabs">
+        <button type="button" class="mtab active" data-col="pending">Pagos (<span id="mtPending">0</span>)</button>
+        <button type="button" class="mtab" data-col="kitchen">Cocina (<span id="mtKitchen">0</span>)</button>
+        <button type="button" class="mtab" data-col="out">Despacho (<span id="mtOut">0</span>)</button>
+        <button type="button" class="mtab" data-col="done">Hoy (<span id="mtDone">0</span>)</button>
+      </div>
+
+      <main class="board">
+        <section class="col" data-col="pending">
+          <div class="col-head">
+            <span class="col-title"><span class="col-dot dot-amber"></span>Por validar pago</span>
+            <span class="col-count" id="cntPending">0</span>
+          </div>
+          <div class="col-list" id="colPending"></div>
+        </section>
+
+        <section class="col" data-col="kitchen">
+          <div class="col-head">
+            <span class="col-title"><span class="col-dot dot-rose"></span>En cocina</span>
+            <span class="col-count" id="cntKitchen">0</span>
+          </div>
+          <div class="col-list" id="colKitchen"></div>
+        </section>
+
+        <section class="col" data-col="out">
+          <div class="col-head">
+            <span class="col-title"><span class="col-dot dot-blue"></span>Listos / En camino</span>
+            <span class="col-count" id="cntOut">0</span>
+          </div>
+          <div class="col-list" id="colOut"></div>
+        </section>
+
+        <section class="col" data-col="done">
+          <div class="col-head">
+            <span class="col-title"><span class="col-dot dot-emerald"></span>Entregados hoy</span>
+            <span class="col-count" id="cntDone">0</span>
+          </div>
+          <div class="col-list" id="colDone"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Pedido Manual -->
+  <div id="manualBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <form id="manualOrderForm" class="modal-card">
+      <div class="modal-head">
+        <h3>Nuevo pedido manual</h3>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseManual" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="mName">Nombre del cliente</label>
+          <input id="mName" type="text" placeholder="Ej: Juan (mostrador)" required />
+        </div>
+        <div class="field">
+          <label for="mPhone">WhatsApp (opcional para avisos)</label>
+          <input id="mPhone" type="tel" placeholder="54911..." />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="mItems">Detalle del pedido (ítems y gustos)</label>
+        <textarea id="mItems" rows="3" placeholder="Ej: 1 docena empanadas (6 carne, 6 jyq) + 1 pizza muzzarella" required></textarea>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="mFulfillment">Modalidad</label>
+          <select id="mFulfillment">
+            <option value="delivery">Delivery</option>
+            <option value="pickup">Retira en local</option>
+            <option value="table">Mesa / Salón</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mAddress">Dirección (si es delivery)</label>
+          <input id="mAddress" type="text" placeholder="Ej: Sandoval 56" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="mTotal">Total ($)</label>
+          <input id="mTotal" type="number" min="0" step="100" placeholder="25900" required />
+        </div>
+        <div class="field">
+          <label for="mShipping">Envío incluido ($)</label>
+          <input id="mShipping" type="number" min="0" step="100" value="0" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="mPayMethod">Forma de pago</label>
+          <select id="mPayMethod">
+            <option value="efectivo">Efectivo</option>
+            <option value="transferencia">Transferencia</option>
+            <option value="mercadopago">Mercado Pago</option>
+            <option value="tarjeta">Tarjeta</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mCashWith">Abona con ($ — para vuelto)</label>
+          <input id="mCashWith" type="number" min="0" step="100" placeholder="Opcional" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="mNotes">Notas para cocina / reparto</label>
+        <input id="mNotes" type="text" placeholder="Ej: sin aceitunas, timbre roto" />
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" id="btnCancelManual">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btnSaveManual">Mandar a cocina</button>
+      </div>
+    </form>
+  </div>
+
+  <script
+    src="/arm-cocina.js?v=1"
+    defer
+    onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-cocina.js';"
+  ></script>
+</body>
+</html>
