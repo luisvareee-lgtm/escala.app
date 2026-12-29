@@ -266,11 +266,17 @@
   }
 
   const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios']);
+  const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
+  const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|estet|salud|odont|clinic|medic|consultor|servic|tecnic|taller/i;
+
   function isAgendaTenant() {
     const mods = state.modules || {};
-    if (mods.kitchen_kds) return false;
+    const v = String(state.tenantVertical || '').toLowerCase().trim();
+    const label = `${v} ${state.tenantName || ''} ${state.tenant || ''}`;
+    if (mods.kitchen_kds === true || NON_AGENDA_RE.test(v)) return false;
     if (mods.appointments === true) return true;
-    return AGENDA_VERTICALS.has(String(state.tenantVertical || '').toLowerCase().trim());
+    if (AGENDA_VERTICALS.has(v)) return true;
+    return AGENDA_HINT_RE.test(label);
   }
 
   function updateModuleButtons() {
@@ -836,7 +842,7 @@
     toggleHidden('btnGoProspector', !isAdmin);
 
     state.modules = data.tenant?.modules || {};
-    state.tenantVertical = String(data.tenant?.vertical || '').toLowerCase().trim();
+    state.tenantVertical = String(data.tenant?.vertical || data.tenant?.vertical_key || '').toLowerCase().trim();
     state.tenantName = data.tenant?.name || data.tenant?.slug || state.tenant;
     updateModuleButtons();
 
@@ -1183,7 +1189,7 @@
       const data = await apiAgenda(`/api/arm/agenda${qs.length ? '?' + qs.join('&') : ''}`);
       const list = data.appointments || [];
       setText('agStatsBadge', `${list.length} turno${list.length === 1 ? '' : 's'} · ${data.stats?.confirmed || 0} conf.`);
-      toggleHidden('agVetFields', String(data.tenant?.vertical || state.tenantVertical || '').toLowerCase() !== 'veterinaria');
+      toggleHidden('agVetFields', !/veterin|peluq|canin|mascota|pet/i.test(`${data.tenant?.vertical || ''} ${state.tenantVertical || ''} ${state.tenantName || ''}`));
 
       if (!list.length) {
         body.innerHTML = '<div style="padding:24px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin turnos en este rango. Cuando un cliente elija horario por WhatsApp aparecerá acá al instante.</div>';
