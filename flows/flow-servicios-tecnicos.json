@@ -1,0 +1,75 @@
+{
+  "version": "6.0",
+  "screens": [
+    {
+      "id": "TECNICO_INTAKE",
+      "title": "Datos de la visita técnica",
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "tec_form",
+            "children": [
+              {
+                "type": "TextInput",
+                "name": "customer_name",
+                "label": "Tu nombre",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "servicio",
+                "label": "Equipo y marca (ej: Heladera / Aire Split)",
+                "required": true
+              },
+              {
+                "type": "TextArea",
+                "name": "notas_adicionales",
+                "label": "Contanos la falla y antecedentes",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "direccion",
+                "label": "Calle, altura y barrio",
+                "required": true
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "urgencia",
+                "label": "Nivel de urgencia",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "normal",
+                    "title": "Normal (coordinar día)"
+                  },
+                  {
+                    "id": "urgente",
+                    "title": "Urgente (lo antes posible)"
+                  }
+                ]
+              },
+              {
+                "type": "Footer",
+                "label": "Ver franjas de visita",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "customer_name": "${form.customer_name}",
+                    "servicio": "${form.servicio}",
+                    "notas_adicionales": "${form.notas_adicionales}",
+                    "direccion": "${form.direccion}",
+                    "urgencia": "${form.urgencia}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

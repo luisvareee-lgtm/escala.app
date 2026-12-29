@@ -1,0 +1,101 @@
+{
+  "version": "6.0",
+  "screens": [
+    {
+      "id": "SALUD_INTAKE",
+      "title": "Solicitud de turno",
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "salud_form",
+            "children": [
+              {
+                "type": "TextInput",
+                "name": "customer_name",
+                "label": "Nombre y apellido",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "dni",
+                "label": "DNI",
+                "input-type": "number",
+                "required": true
+              },
+              {
+                "type": "Dropdown",
+                "name": "servicio",
+                "label": "Motivo de consulta",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "Consulta / Control",
+                    "title": "Consulta / Control"
+                  },
+                  {
+                    "id": "Limpieza / Prevención",
+                    "title": "Limpieza / Prevención"
+                  },
+                  {
+                    "id": "Tratamiento",
+                    "title": "Tratamiento"
+                  },
+                  {
+                    "id": "Urgencia",
+                    "title": "Urgencia / Dolor"
+                  }
+                ]
+              },
+              {
+                "type": "TextInput",
+                "name": "obra_social",
+                "label": "Obra social / Prepaga y plan (o Particular)",
+                "required": true
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "is_first_visit",
+                "label": "¿Es primera consulta?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "si",
+                    "title": "Sí, primera vez"
+                  },
+                  {
+                    "id": "no",
+                    "title": "Ya soy paciente"
+                  }
+                ]
+              },
+              {
+                "type": "TextArea",
+                "name": "notas_adicionales",
+                "label": "Comentarios (opcional)",
+                "required": false
+              },
+              {
+                "type": "Footer",
+                "label": "Ver horarios disponibles",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "customer_name": "${form.customer_name}",
+                    "dni": "${form.dni}",
+                    "servicio": "${form.servicio}",
+                    "obra_social": "${form.obra_social}",
+                    "is_first_visit": "${form.is_first_visit}",
+                    "notas_adicionales": "${form.notas_adicionales}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
