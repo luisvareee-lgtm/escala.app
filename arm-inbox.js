@@ -265,9 +265,9 @@
     lbl.textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
   }
 
-  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios']);
+  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos']);
   const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
-  const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|estet|salud|odont|clinic|medic|consultor|servic|tecnic|taller/i;
+  const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|cancha|futbol|padel|peloter|salon|alquiler|event|catering|music|show|servic|tecnic|taller|plomer|electr|aire|reparac/i;
 
   function isAgendaTenant() {
     const mods = state.modules || {};
