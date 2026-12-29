@@ -1315,10 +1315,27 @@
           <button type="button" class="btn-sm" id="btnAgRefresh">Actualizar</button>
           <button type="button" class="btn-sm" id="btnAgRunAuto" title="Ejecutar recordatorios 24h/2h y seguimientos pendientes ahora">Recordatorios</button>
           <button type="button" class="btn-sm" id="btnAgCopyCal" title="Copiar enlace .ics para sincronizar en Google Calendar">Google Calendar</button>
+          <button type="button" class="btn-sm" id="btnAgFlowToggle" title="Configurar WhatsApp Flow (Borrador o Publicado) en este negocio">Flow</button>
           <select id="agResourceSel" class="btn-sm hidden"><option value="all">Todos los recursos</option></select>
         </div>
         <button type="button" class="btn-primary btn-sm" id="btnAgToggleNew">+ Nuevo turno</button>
       </div>
+
+      
+      <form id="agFlowForm" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(59,130,246,0.35);border-radius:11px;padding:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+        <div style="grid-column:1/-1;font-size:12px;font-weight:700;color:var(--blue-ink);">WhatsApp Flow (Formulario nativo dentro del chat)</div>
+        <input id="agFlowId" type="text" placeholder="Flow ID numérico de Meta (vacío = desactivar)" />
+        <select id="agFlowMode">
+          <option value="draft">Borrador (pruebas con número de Meta)</option>
+          <option value="published">Publicado (producción)</option>
+        </select>
+        <input id="agFlowScreen" type="text" placeholder="Pantalla inicial (ej: VET_INTAKE)" />
+        <input id="agFlowCta" type="text" maxlength="20" placeholder="Texto botón (ej: Completar datos)" />
+        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+          <button type="button" class="btn-ghost btn-sm" id="btnAgFlowCancel">Cerrar</button>
+          <button type="submit" class="btn-primary btn-sm" id="btnAgFlowSave">Guardar Flow</button>
+        </div>
+      </form>
 
       <form id="agCreateForm" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:11px;padding:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
         <input id="agCustomer" type="text" placeholder="Nombre del cliente *" required />
@@ -1357,7 +1374,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=31"
+    src="/arm-inbox.js?v=32"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

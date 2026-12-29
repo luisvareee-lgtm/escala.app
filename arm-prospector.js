@@ -565,6 +565,9 @@
     if ($('custCalWebhook')) $('custCalWebhook').value = c.calendar_webhook_url || '';
     if ($('custFlowId')) $('custFlowId').value = c.whatsapp_flow_id || '';
     if ($('custFlowCta')) $('custFlowCta').value = c.whatsapp_flow_cta || '';
+    if ($('custFlowMode')) $('custFlowMode').value = c.whatsapp_flow_mode === 'published' ? 'published' : 'draft';
+    const defScr = v === 'estetica' || v === 'salud' ? 'SALUD_INTAKE' : (v === 'servicios' ? 'TECNICO_INTAKE' : 'VET_INTAKE');
+    if ($('custFlowScreen')) $('custFlowScreen').value = c.whatsapp_flow_screen || defScr;
     if ($('custIgId')) $('custIgId').value = c.ig_account_id || '';
     if ($('custFbId')) $('custFbId').value = c.fb_page_id || '';
     if ($('custInstructions')) $('custInstructions').value = c.custom_instructions || '';
@@ -600,6 +603,8 @@
           calendar_webhook_url: $('custCalWebhook')?.value?.trim() || '',
           whatsapp_flow_id: $('custFlowId')?.value?.trim() || '',
           whatsapp_flow_cta: $('custFlowCta')?.value?.trim() || '',
+          whatsapp_flow_mode: $('custFlowMode')?.value || 'draft',
+          whatsapp_flow_screen: $('custFlowScreen')?.value?.trim() || '',
           ig_account_id: $('custIgId')?.value?.trim() || '',
           fb_page_id: $('custFbId')?.value?.trim() || '',
           custom_instructions: $('custInstructions')?.value?.trim() || '',

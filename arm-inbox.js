@@ -1213,6 +1213,17 @@
     try {
       const data = await apiAgenda(`/api/arm/agenda${qs.length ? '?' + qs.join('&') : ''}`);
       state.calendarFeedUrl = data.tenant?.calendar_feed_url || '';
+      const wf = data.tenant?.whatsapp_flow || null;
+      const vTxt = `${data.tenant?.vertical || ''} ${state.tenantVertical || ''} ${state.tenantName || ''}`.toLowerCase();
+      const defScreen = /odont|dent|clinic|medic|consultor|salud/.test(vTxt)
+        ? 'SALUD_INTAKE'
+        : (/tecnic|taller|plomer|electr|aire|reparac|servic/.test(vTxt) ? 'TECNICO_INTAKE' : 'VET_INTAKE');
+      if ($('agFlowId')) $('agFlowId').value = wf?.flow_id || '';
+      if ($('agFlowMode')) $('agFlowMode').value = wf?.mode === 'published' ? 'published' : 'draft';
+      if ($('agFlowScreen')) $('agFlowScreen').value = wf?.screen || defScreen;
+      if ($('agFlowCta')) $('agFlowCta').value = wf?.flow_cta || 'Completar datos';
+      const fBtn = $('btnAgFlowToggle');
+      if (fBtn) fBtn.textContent = wf?.flow_id ? `Flow (${wf.mode === 'draft' ? 'Borrador' : 'Activo'})` : 'Flow';
       const resources = Array.isArray(data.tenant?.resources) ? data.tenant.resources : [];
       const resSel = $('agResourceSel');
       if (resSel) {
@@ -1367,6 +1378,42 @@
       on('btnAgToggleNew', 'click', () => {
         const f = $('agCreateForm');
         if (f) f.classList.toggle('hidden');
+      });
+      on('btnAgFlowToggle', 'click', () => {
+        const f = $('agFlowForm');
+        if (f) f.classList.toggle('hidden');
+      });
+      on('btnAgFlowCancel', 'click', () => toggleHidden('agFlowForm', true));
+      on('agFlowForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnAgFlowSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          const res = await apiAgenda('/api/arm/agenda', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'save_flow_config',
+              flow_id: $('agFlowId')?.value?.trim() || '',
+              mode: $('agFlowMode')?.value || 'draft',
+              screen: $('agFlowScreen')?.value?.trim() || '',
+              flow_cta: $('agFlowCta')?.value?.trim() || 'Completar datos',
+            }),
+          });
+          toggleHidden('agFlowForm', true);
+          showToast(
+            res.whatsapp_flow
+              ? `Flow guardado en "${res.tenant_slug}" (${res.whatsapp_flow.mode === 'draft' ? 'Borrador' : 'Publicado'}).`
+              : 'WhatsApp Flow desactivado.',
+            'success',
+            4500
+          );
+          loadEmbeddedAgenda();
+        } catch (err) {
+          showToast(err.message, 'error', 5500);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar Flow'; }
+        }
       });
       on('btnAgCancelNew', 'click', () => toggleHidden('agCreateForm', true));
       on('agendaModalBackdrop', 'click', (e) => {
