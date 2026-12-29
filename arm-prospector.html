@@ -463,8 +463,9 @@
     <main id="appBody" class="container hidden">
       <section class="scanner-card">
         <div id="missingKeyWarn" class="warn-banner hidden">
-          Falta agregar la variable <b>GOOGLE_PLACES_API_KEY</b> en Cloudflare Pages (Settings → Environment variables) con la API <b>Places API (New)</b> habilitada en Google Cloud.
+          Falta agregar la variable <b>GOOGLE_PLACES_API_KEY</b> en Cloudflare Pages (Configuración → Variables y secretos) con la API <b>Places API (New)</b> habilitada en Google Cloud.
         </div>
+        <div id="scanErrorBanner" class="auth-error hidden"></div>
 
         <form id="scanForm" class="scanner-row">
           <input id="inpZone" type="text" value="Burzaco, Almirante Brown, Buenos Aires" placeholder="Barrio o localidad (ej: Adrogué, Buenos Aires)" required />
@@ -518,7 +519,7 @@
   </div>
 
   <script
-    src="/arm-prospector.js?v=1"
+    src="/arm-prospector.js?v=2"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
   ></script>

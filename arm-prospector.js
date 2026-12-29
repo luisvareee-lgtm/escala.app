@@ -311,6 +311,7 @@
       const btn = $('btnScan');
       btn.disabled = true;
       btn.textContent = 'Escaneando y analizando...';
+      toggleHidden('scanErrorBanner', true);
       try {
         const res = await apiPost('/api/arm/prospector', {
           action: 'scan_zone',
@@ -318,10 +319,16 @@
           verticals: Array.from(state.selectedVerticals),
           maxPerVertical: Number($('selMaxPerVertical').value || 6),
         });
-        showToast(res.note || `Escaneo listo: ${res.scannedCount} comercios analizados.`, 'success', 4500);
+        if (res.warning) {
+          setText('scanErrorBanner', res.warning);
+          toggleHidden('scanErrorBanner', false);
+        }
+        showToast(res.note || `Escaneo listo: ${res.scannedCount} comercios analizados.`, res.scannedCount ? 'success' : 'info', 5500);
         await loadProspects();
       } catch (err) {
-        showToast(err.message, 'error', 7000);
+        setText('scanErrorBanner', err.message);
+        toggleHidden('scanErrorBanner', false);
+        showToast(err.message, 'error', 9000);
       } finally {
         btn.disabled = false;
         btn.textContent = 'Escanear zona';
