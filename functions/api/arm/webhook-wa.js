@@ -1,15 +1,38 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2 (Multi-Rubro + Multimodal + Debounce + Typing Indicator + Notas de Voz + Alertas)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.1 (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 const MAX_MEDIA_BYTES = 7 * 1024 * 1024; // 7 MB límite seguro para Cloudflare Workers
-const TEXT_DEBOUNCE_MS = 6000;  // 6s para agrupar listas escritas en varios mensajes
-const MEDIA_DEBOUNCE_MS = 1200; // 1,2s para audios/fotos
+const TEXT_DEBOUNCE_MS = 5000;  // 5s para agrupar listas escritas en varios mensajes
+const MEDIA_DEBOUNCE_MS = 350;  // 350ms para audios/fotos (arranca casi al instante)
+const TTS_TIMEOUT_MS = 5500;    // Si ElevenLabs tarda >5.5s, sale en texto al toque
+const UPLOAD_TIMEOUT_MS = 4500; // Si subir el audio a Meta tarda >4.5s, sale en texto
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function withTimeout(promise, timeoutMs, fallbackValue) {
+  let timer;
+  const timeoutPromise = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(fallbackValue), timeoutMs);
+  });
+  return Promise.race([
+    Promise.resolve(promise).catch((err) => ({ ok: false, error: err?.message || 'exception' })),
+    timeoutPromise,
+  ]).finally(() => clearTimeout(timer));
 }
 
 function normalizeMimeType(mime, fallback = 'audio/ogg') {
@@ -43,14 +66,22 @@ function getSupabaseConfig(env) {
 async function sbGet(env, path) {
   const { baseUrl, serviceKey } = getSupabaseConfig(env);
   if (!baseUrl || !serviceKey) return null;
-  const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
-    headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-    },
-  });
-  if (!res.ok) return null;
-  return res.json();
+  try {
+    const res = await fetchWithTimeout(
+      `${baseUrl}/rest/v1/${path}`,
+      {
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+      },
+      5000
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
 }
 
 async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
@@ -124,9 +155,11 @@ async function resolveTenantByPhoneId(env, phoneNumberId) {
 
 async function downloadWaMedia(mediaId, accessToken, fallbackMime) {
   try {
-    const metaRes = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${mediaId}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    const metaRes = await fetchWithTimeout(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${mediaId}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+      5500
+    );
     if (!metaRes.ok) {
       console.error(`Meta media metadata error (${metaRes.status}):`, await metaRes.text());
       return { ok: false, error: 'metadata_failed' };
@@ -138,9 +171,11 @@ async function downloadWaMedia(mediaId, accessToken, fallbackMime) {
       return { ok: false, error: 'too_large' };
     }
 
-    const binRes = await fetch(meta.url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    const binRes = await fetchWithTimeout(
+      meta.url,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+      6500
+    );
     if (!binRes.ok) {
       console.error(`Meta media download error (${binRes.status})`);
       return { ok: false, error: 'download_failed' };
@@ -157,41 +192,55 @@ async function downloadWaMedia(mediaId, accessToken, fallbackMime) {
       base64: arrayBufferToBase64(buffer),
     };
   } catch (err) {
-    console.error('Error descargando media de Meta:', err);
-    return { ok: false, error: 'exception' };
+    console.error('Error descargando media de Meta:', err?.name === 'AbortError' ? 'timeout' : err);
+    return { ok: false, error: err?.name === 'AbortError' ? 'timeout' : 'exception' };
   }
 }
 
-async function waGraphPost(phoneNumberId, accessToken, payload) {
+async function waGraphPost(phoneNumberId, accessToken, payload, timeoutMs = 6000) {
   const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      },
+      timeoutMs
+    );
 
-  const text = await res.text();
-  if (!res.ok) {
-    console.error(`Meta Graph API error (${res.status}) to=${payload.to || 'read'}:`, text);
-    return { ok: false, status: res.status, text };
+    const text = await res.text();
+    if (!res.ok) {
+      console.error(`Meta Graph API error (${res.status}) to=${payload.to || 'read'}:`, text);
+      return { ok: false, status: res.status, text };
+    }
+
+    return { ok: true, status: res.status, text };
+  } catch (err) {
+    console.error('Meta Graph API exception:', err?.name === 'AbortError' ? 'timeout' : err);
+    return { ok: false, status: 0, text: err?.message || 'timeout' };
   }
-
-  return { ok: true, status: res.status, text };
 }
 
 async function sendTypingIndicator(phoneNumberId, accessToken, messageId) {
   if (!messageId) return;
-  await waGraphPost(phoneNumberId, accessToken, {
-    messaging_product: 'whatsapp',
-    status: 'read',
-    message_id: messageId,
-    typing_indicator: {
-      type: 'text',
+  await waGraphPost(
+    phoneNumberId,
+    accessToken,
+    {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: messageId,
+      typing_indicator: {
+        type: 'text',
+      },
     },
-  }).catch(() => {});
+    3500
+  ).catch(() => {});
 }
 
 function buildRecipientCandidates(toNumber) {
@@ -362,12 +411,17 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
     return;
   }
 
-  // Marca el mensaje como leído de inmediato (doble tilde azul)
-  await waGraphPost(phoneNumberId, tenant.accessToken, {
-    messaging_product: 'whatsapp',
-    status: 'read',
-    message_id: msg.id,
-  }).catch(() => {});
+  // Marca como leído sin bloquear el arranque del flujo
+  waGraphPost(
+    phoneNumberId,
+    tenant.accessToken,
+    {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: msg.id,
+    },
+    3500
+  ).catch(() => {});
 
   // 1. Debounce anti-ráfaga + candado por conversación en Supabase
   let burst = null;
@@ -397,7 +451,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
   try {
     let mediaAttachment = null;
     if (activeMediaMeta?.id) {
-      // Muestra "escribiendo..." mientras descarga y transcribe el audio/imagen
+      // Muestra "escribiendo..." sin esperar respuesta HTTP
       sendTypingIndicator(phoneNumberId, tenant.accessToken, finalWaMessageId);
 
       const downloaded = await downloadWaMedia(
@@ -443,7 +497,16 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       return;
     }
 
-    if (result.skipped) return;
+    if (!result || result.skipped) return;
+
+    const bubbles = Array.isArray(result.bubbles)
+      ? result.bubbles.map((b) => String(b || '').trim()).filter(Boolean)
+      : [];
+
+    if (bubbles.length === 0) {
+      console.warn('[WA] runArmOrchestrator devolvió bubbles vacío para', msg.from);
+      return;
+    }
 
     let targetTo = msg.from;
     let sentVoice = false;
@@ -452,14 +515,24 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       shouldSendAsVoice({
         mode: result.voiceConfig?.mode,
         incomingMediaType: activeMediaType,
-        bubbles: result.bubbles,
+        bubbles,
       })
     ) {
-      const speechText = cleanTextForSpeech(result.bubbles);
-      const tts = await synthesizeSpeech(env, speechText, result.voiceConfig);
-      if (tts.ok) {
-        const uploaded = await uploadWaMedia(phoneNumberId, tenant.accessToken, tts);
-        if (uploaded.ok) {
+      const speechText = cleanTextForSpeech(bubbles);
+      // Timeout estricto en TTS y upload: si ElevenLabs o Meta demoran, cae a texto enseguida
+      const tts = await withTimeout(
+        synthesizeSpeech(env, speechText, result.voiceConfig),
+        TTS_TIMEOUT_MS,
+        { ok: false, error: 'tts_timeout' }
+      );
+
+      if (tts?.ok) {
+        const uploaded = await withTimeout(
+          uploadWaMedia(phoneNumberId, tenant.accessToken, tts),
+          UPLOAD_TIMEOUT_MS,
+          { ok: false, error: 'upload_timeout' }
+        );
+        if (uploaded?.ok) {
           const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
             type: 'audio',
             audio: {
@@ -474,29 +547,29 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
             console.error('Fallback a texto (sendWaMessage audio falló)');
           }
         } else {
-          console.error('Fallback a texto (uploadWaMedia falló):', uploaded.error);
+          console.error('Fallback a texto (uploadWaMedia falló):', uploaded?.error);
         }
       } else {
-        console.error('Fallback a texto (TTS falló):', tts.error);
+        console.error('Fallback a texto (TTS falló/timeout):', tts?.error);
       }
     }
 
     if (!sentVoice) {
-      for (let i = 0; i < (result.bubbles || []).length; i++) {
+      for (let i = 0; i < bubbles.length; i++) {
         if (i > 0) {
-          await sendTypingIndicator(phoneNumberId, tenant.accessToken, finalWaMessageId);
-          await sleep(900);
+          sendTypingIndicator(phoneNumberId, tenant.accessToken, finalWaMessageId);
+          await sleep(650);
         }
         const sent = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
           type: 'text',
-          text: { body: formatWhatsAppText(result.bubbles[i]) },
+          text: { body: formatWhatsAppText(bubbles[i]) },
         });
         if (sent.ok && sent.resolvedTo) targetTo = sent.resolvedTo;
       }
     }
 
     for (const mediaUrl of result.mediaUrls || []) {
-      await sleep(500);
+      await sleep(450);
       await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
         type: 'image',
         image: { link: mediaUrl },
