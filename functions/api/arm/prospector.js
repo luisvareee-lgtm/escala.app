@@ -1,5 +1,5 @@
 // API del Módulo Prospector (/arm-prospector) — Exclusivo Admin (ARM_PANEL_KEY)
-// Escanea zonas con Google Places API (New), analiza reseñas con Gemini y rankea oportunidades en Supabase.
+// v17b: Consultas limpias por rubro (evita 0 resultados por exceso de palabras) + diagnóstico real de errores de Google Places.
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -7,13 +7,14 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, x-arm-key',
 };
 
-const VERTICAL_SEARCH_QUERIES = {
-  gastronomia: 'rotisería pizzería empanadas casa de comidas',
-  corralon: 'corralón materiales de construcción ferretería',
-  veterinaria: 'veterinaria peluquería canina pet shop',
-  bazar: 'bazar artículos del hogar regalería',
-  estetica: 'centro de estética peluquería consultorio odontológico',
-  servicios: 'servicio técnico reparación electrodomésticos aire acondicionado',
+// 2 búsquedas cortas y limpias por rubro (Google Places Text Search funciona mucho mejor con términos puntuales)
+const VERTICAL_SEARCH_TERMS = {
+  gastronomia: ['rotisería', 'pizzería empanadas'],
+  corralon: ['corralón de materiales', 'ferretería'],
+  veterinaria: ['veterinaria', 'peluquería canina'],
+  bazar: ['bazar hogar', 'regalería bazar'],
+  estetica: ['centro de estética', 'consultorio odontológico'],
+  servicios: ['servicio técnico electrodomésticos', 'reparación aire acondicionado'],
 };
 
 const VALID_PAIN_TAGS = ['atencion', 'reclamos', 'calidad', 'demoras', 'retencion', 'visitas'];
@@ -71,10 +72,32 @@ async function sbReq(env, method, path, body = null, extraHeaders = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-async function searchPlacesForVertical(apiKey, zoneQuery, verticalKey, maxResults = 6) {
-  const terms = VERTICAL_SEARCH_QUERIES[verticalKey] || verticalKey;
-  const textQuery = `${terms} en ${zoneQuery}`;
+function translatePlacesError(status, rawBody) {
+  let message = '';
+  try {
+    const parsed = JSON.parse(rawBody);
+    message = String(parsed?.error?.message || '');
+  } catch {
+    message = String(rawBody || '').slice(0, 220);
+  }
 
+  const lower = message.toLowerCase();
+  if (lower.includes('has not been used') || lower.includes('is disabled') || lower.includes('places-backend')) {
+    return `Google Cloud rechazó la consulta (${status}): tenés que habilitar "Places API (New)" en Biblioteca de APIs (la "Places API" vieja no alcanza). Detalle: ${message}`;
+  }
+  if (lower.includes('billing')) {
+    return `Google Cloud requiere facturación activa en el proyecto para usar Places API (New). Detalle: ${message}`;
+  }
+  if (lower.includes('referer') || lower.includes('referrer') || lower.includes('blocked')) {
+    return `La API key tiene restricción de sitios web (HTTP referrer) o de API que bloquea a Cloudflare. Cambiá "Restricciones de aplicación" a "Ninguna" (dejando solo restricción de API: Places API (New)). Detalle: ${message}`;
+  }
+  if (lower.includes('api key not valid') || status === 400 && lower.includes('key')) {
+    return `La GOOGLE_PLACES_API_KEY guardada en Cloudflare es inválida o tiene espacios extra. Detalle: ${message}`;
+  }
+  return `Google Places API (${status}): ${message || 'Error desconocido'}`;
+}
+
+async function runSinglePlacesQuery(apiKey, textQuery, verticalKey, maxResults) {
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: {
@@ -97,13 +120,13 @@ async function searchPlacesForVertical(apiKey, zoneQuery, verticalKey, maxResult
       textQuery,
       languageCode: 'es',
       regionCode: 'AR',
-      maxResultCount: Math.min(Math.max(Number(maxResults) || 6, 1), 10),
+      maxResultCount: Math.min(Math.max(Number(maxResults) || 4, 1), 10),
     }),
   });
 
   const raw = await res.text();
   if (!res.ok) {
-    throw new Error(`Google Places API (${res.status}): ${raw.slice(0, 260)}`);
+    throw new Error(translatePlacesError(res.status, raw));
   }
 
   let parsed = {};
@@ -137,6 +160,34 @@ async function searchPlacesForVertical(apiKey, zoneQuery, verticalKey, maxResult
       sample_reviews: reviews,
     };
   }).filter((p) => p.place_id);
+}
+
+async function searchPlacesForVertical(apiKey, zoneQuery, verticalKey, maxResults = 6) {
+  const terms = VERTICAL_SEARCH_TERMS[verticalKey] || [verticalKey];
+  const perTerm = Math.max(2, Math.ceil(maxResults / terms.length) + 1);
+
+  const settled = await Promise.allSettled(
+    terms.map((t) => runSinglePlacesQuery(apiKey, `${t} en ${zoneQuery}`, verticalKey, perTerm))
+  );
+
+  const collected = [];
+  const errors = [];
+  const seen = new Set();
+
+  for (const s of settled) {
+    if (s.status === 'fulfilled') {
+      for (const p of s.value) {
+        if (!seen.has(p.place_id) && collected.length < maxResults) {
+          seen.add(p.place_id);
+          collected.push(p);
+        }
+      }
+    } else {
+      errors.push(s.reason?.message || String(s.reason));
+    }
+  }
+
+  return { places: collected, errors };
 }
 
 function computeHeuristicBaseline(p) {
@@ -217,62 +268,65 @@ Reglas estrictas:
 Comercios:
 ${JSON.stringify(compactInput)}`;
 
-  const model = (env.ARM_LLM_MODEL && !env.ARM_LLM_MODEL.includes('/'))
+  const primary = (env.ARM_LLM_MODEL && !env.ARM_LLM_MODEL.includes('/'))
     ? env.ARM_LLM_MODEL.trim()
-    : 'gemini-2.5-flash';
+    : 'gemini-3.5-flash-lite';
+  const models = [...new Set([primary, 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14000);
-
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'x-goog-api-key': env.GEMINI_API_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: 'application/json',
+  for (const model of models) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'x-goog-api-key': env.GEMINI_API_KEY,
+            'Content-Type': 'application/json',
           },
-        }),
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: 'application/json',
+            },
+          }),
+        }
+      );
+      clearTimeout(timer);
+      if (!res.ok) continue;
+
+      const data = await res.json();
+      const rawText = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+      if (!rawText) continue;
+
+      const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const parsed = JSON.parse(cleanJson);
+      const list = Array.isArray(parsed.results) ? parsed.results : [];
+      const map = {};
+      for (const item of list) {
+        if (!item?.place_id) continue;
+        const tags = Array.isArray(item.pain_tags)
+          ? item.pain_tags.map((t) => String(t).toLowerCase()).filter((t) => VALID_PAIN_TAGS.includes(t))
+          : [];
+        map[item.place_id] = {
+          segment: ['A', 'B', 'C'].includes(item.segment) ? item.segment : null,
+          score: Number.isFinite(Number(item.score)) ? Math.max(1, Math.min(100, Math.round(Number(item.score)))) : null,
+          pain_tags: [...new Set(tags)],
+          ai_diagnosis: String(item.ai_diagnosis || '').trim(),
+          ai_pitch: String(item.ai_pitch || '').trim(),
+          recommended_module: String(item.recommended_module || '').trim(),
+        };
       }
-    );
-    clearTimeout(timer);
-    if (!res.ok) return {};
-
-    const data = await res.json();
-    const rawText = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
-    if (!rawText) return {};
-
-    const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-    const parsed = JSON.parse(cleanJson);
-    const list = Array.isArray(parsed.results) ? parsed.results : [];
-    const map = {};
-    for (const item of list) {
-      if (!item?.place_id) continue;
-      const tags = Array.isArray(item.pain_tags)
-        ? item.pain_tags.map((t) => String(t).toLowerCase()).filter((t) => VALID_PAIN_TAGS.includes(t))
-        : [];
-      map[item.place_id] = {
-        segment: ['A', 'B', 'C'].includes(item.segment) ? item.segment : null,
-        score: Number.isFinite(Number(item.score)) ? Math.max(1, Math.min(100, Math.round(Number(item.score)))) : null,
-        pain_tags: [...new Set(tags)],
-        ai_diagnosis: String(item.ai_diagnosis || '').trim(),
-        ai_pitch: String(item.ai_pitch || '').trim(),
-        recommended_module: String(item.recommended_module || '').trim(),
-      };
+      return map;
+    } catch {
+      clearTimeout(timer);
+      continue;
     }
-    return map;
-  } catch {
-    clearTimeout(timer);
-    return {};
   }
+  return {};
 }
 
 function buildStats(prospects) {
@@ -339,7 +393,7 @@ export async function onRequestPost({ request, env }) {
         return json(
           {
             ok: false,
-            error: 'Falta configurar GOOGLE_PLACES_API_KEY en Cloudflare Pages (Settings -> Environment variables).',
+            error: 'Falta configurar GOOGLE_PLACES_API_KEY en Cloudflare Pages (Configuración -> Variables y secretos) y reintentar la implementación.',
           },
           400
         );
@@ -351,36 +405,38 @@ export async function onRequestPost({ request, env }) {
       }
 
       const requestedVerticals = Array.isArray(body.verticals) && body.verticals.length > 0
-        ? body.verticals.filter((v) => VERTICAL_SEARCH_QUERIES[v])
+        ? body.verticals.filter((v) => VERTICAL_SEARCH_TERMS[v])
         : ['gastronomia', 'corralon', 'veterinaria'];
 
-      const maxPerVertical = Math.min(Math.max(Number(body.maxPerVertical) || 5, 2), 8);
+      const maxPerVertical = Math.min(Math.max(Number(body.maxPerVertical) || 6, 2), 8);
 
       const resultsByVertical = await Promise.all(
-        requestedVerticals.map((v) =>
-          searchPlacesForVertical(placesKey, zoneQuery, v, maxPerVertical).catch((err) => {
-            console.error(`Places error (${v}):`, err.message);
-            return [];
-          })
-        )
+        requestedVerticals.map((v) => searchPlacesForVertical(placesKey, zoneQuery, v, maxPerVertical))
       );
 
-      // Deduplicar por place_id
       const uniqueMap = new Map();
-      for (const batch of resultsByVertical) {
-        for (const p of batch) {
+      const allErrors = [];
+      for (const resObj of resultsByVertical) {
+        for (const p of resObj.places || []) {
           if (!uniqueMap.has(p.place_id)) uniqueMap.set(p.place_id, p);
+        }
+        for (const e of resObj.errors || []) {
+          if (e && !allErrors.includes(e)) allErrors.push(e);
         }
       }
       const uniquePlaces = Array.from(uniqueMap.values());
 
+      // Si no volvió ningún comercio y hubo error real de Google Places, devolverlo sin ocultarlo
       if (uniquePlaces.length === 0) {
+        if (allErrors.length > 0) {
+          return json({ ok: false, error: allErrors[0] }, 502);
+        }
         return json({
           ok: true,
           scannedCount: 0,
           prospects: [],
           stats: buildStats([]),
-          note: 'Google Places no devolvió comercios para esa búsqueda. Probá con un nombre de localidad más claro.',
+          note: `Google Places respondió OK pero sin resultados para "${zoneQuery}". Probá acortar la zona (ej: "Burzaco" o "Adrogué, Buenos Aires").`,
         });
       }
 
@@ -436,6 +492,7 @@ export async function onRequestPost({ request, env }) {
         scannedCount: sorted.length,
         prospects: sorted,
         stats: buildStats(sorted),
+        warning: allErrors.length > 0 ? allErrors[0] : null,
       });
     }
 
