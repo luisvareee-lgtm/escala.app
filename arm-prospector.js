@@ -86,7 +86,8 @@
     const raw = await res.text();
     let data = null;
     try { data = raw ? JSON.parse(raw) : {}; } catch {
-      throw new Error(`Respuesta inválida en ${path} (HTTP ${res.status})`);
+      const snippet = String(raw || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+      throw new Error(`HTTP ${res.status} en ${path}${snippet ? `: ${snippet}` : ''}`);
     }
     if (!res.ok || !data.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
     return data;
@@ -308,27 +309,50 @@
       e.preventDefault();
       const zoneQuery = $('inpZone').value.trim();
       if (!zoneQuery) return;
+      const verticals = Array.from(state.selectedVerticals);
+      const maxPerVertical = Number($('selMaxPerVertical').value || 4);
       const btn = $('btnScan');
       btn.disabled = true;
-      btn.textContent = 'Escaneando y analizando...';
       toggleHidden('scanErrorBanner', true);
+
+      let totalScanned = 0;
+      const errors = [];
+
       try {
-        const res = await apiPost('/api/arm/prospector', {
-          action: 'scan_zone',
-          zoneQuery,
-          verticals: Array.from(state.selectedVerticals),
-          maxPerVertical: Number($('selMaxPerVertical').value || 6),
-        });
-        if (res.warning) {
-          setText('scanErrorBanner', res.warning);
+        for (let i = 0; i < verticals.length; i++) {
+          const v = verticals[i];
+          const label = VERTICAL_LABELS[v] || v;
+          btn.textContent = `Escaneando ${label} (${i + 1}/${verticals.length})...`;
+          try {
+            const res = await apiPost('/api/arm/prospector', {
+              action: 'scan_zone',
+              zoneQuery,
+              verticals: [v],
+              maxPerVertical,
+            });
+            totalScanned += Number(res.scannedCount || 0);
+            if (res.warning) errors.push(`${label}: ${res.warning}`);
+            await loadProspects();
+          } catch (err) {
+            errors.push(`${label}: ${err.message}`);
+            // Si falta clave/permiso/billing en Google Cloud, frenar el resto para no repetir el error
+            if (/Google Cloud|API key|facturación|habilitá|GOOGLE_PLACES_API_KEY|arm_prospects/i.test(err.message)) {
+              break;
+            }
+          }
+        }
+
+        if (errors.length > 0) {
+          setText('scanErrorBanner', errors.join(' | '));
           toggleHidden('scanErrorBanner', false);
         }
-        showToast(res.note || `Escaneo listo: ${res.scannedCount} comercios analizados.`, res.scannedCount ? 'success' : 'info', 5500);
-        await loadProspects();
-      } catch (err) {
-        setText('scanErrorBanner', err.message);
-        toggleHidden('scanErrorBanner', false);
-        showToast(err.message, 'error', 9000);
+        if (totalScanned > 0) {
+          showToast(`Escaneo completo: ${totalScanned} comercios analizados.`, 'success', 5000);
+        } else if (errors.length > 0) {
+          showToast(errors[0], 'error', 8500);
+        } else {
+          showToast(`Sin resultados nuevos para "${zoneQuery}".`, 'info', 5000);
+        }
       } finally {
         btn.disabled = false;
         btn.textContent = 'Escanear zona';
