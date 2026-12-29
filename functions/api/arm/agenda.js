@@ -69,14 +69,19 @@ async function sbReq(env, method, path, body = null, extraHeaders = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
+const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|estet|salud|odont|clinic|medic|consultor|servic|tecnic|taller/i;
+
 function isAppointmentsEnabledForTenant(tenant) {
   if (!tenant) return false;
   const vertical = String(tenant.vertical || '').toLowerCase().trim();
-  if (tenant.agent_config?.modules_enabled?.appointments === false) return false;
-  if (tenant.agent_config?.modules_enabled?.appointments === true) return true;
-  if (ALLOWED_VERTICALS.has(vertical)) return true;
+  const nameAndSlug = `${tenant.name || ''} ${tenant.slug || ''}`;
   const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
-  return mods.appointments === true;
+  if (NON_AGENDA_RE.test(vertical) || mods.kitchen_kds === true) return false;
+  if (ALLOWED_VERTICALS.has(vertical)) return true;
+  if (AGENDA_HINT_RE.test(vertical) || AGENDA_HINT_RE.test(nameAndSlug)) return true;
+  if (mods.appointments === true) return true;
+  return tenant.agent_config?.modules_enabled?.appointments === true;
 }
 
 async function resolveAuthAndTenant(request, env) {
@@ -136,7 +141,7 @@ function hasOverlap(existingList, newStartMs, newEndMs, ignoreId = '') {
 }
 
 function buildRowWithVetFields(tenant, body, startMs, durationMin, nowIso) {
-  const isVet = String(tenant.vertical || '').toLowerCase() === 'veterinaria';
+  const isVet = /veterin|peluq|canin|mascota|pet/i.test(`${tenant.vertical || ''} ${tenant.name || ''} ${tenant.slug || ''}`);
   const rawWeight = body.pet_weight_kg !== undefined && body.pet_weight_kg !== '' && body.pet_weight_kg !== null
     ? Number(String(body.pet_weight_kg).replace(',', '.'))
     : null;

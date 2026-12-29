@@ -1,4 +1,4 @@
-// Motor ARM Core v2.8 (Agenda Real + Fix Vertical) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v2.9 (Agenda Auto-Picker + Zero Silence) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -15,17 +15,26 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
 const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios']);
 
+const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
+const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|estet|salud|odont|clinic|medic|consultor|servic|tecnic|taller/i;
+
 function isAppointmentsEnabled(tenant) {
   if (!tenant) return false;
   const vertical = String(tenant.vertical || '').toLowerCase().trim();
-  const explicitCfg = tenant.agent_config?.modules_enabled?.appointments;
-  // Si el dueño lo apagó explícitamente en agent_config, respetar
-  if (explicitCfg === false) return false;
-  if (explicitCfg === true) return true;
-  // Aislamiento estricto por rubro (ignora el default false de getEnabledModules en vertical-profiles.js)
+  const nameAndSlug = `${tenant.name || ''} ${tenant.slug || ''}`;
+  // Candado estricto: nunca activar en gastronomía, corralón ni bazar
+  if (NON_AGENDA_RE.test(vertical) || (getEnabledModules(tenant)?.kitchen_kds === true)) return false;
   if (APPOINTMENT_VERTICALS.has(vertical)) return true;
+  if (AGENDA_HINT_RE.test(vertical) || AGENDA_HINT_RE.test(nameAndSlug)) return true;
   const rawMods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
-  return rawMods.appointments === true;
+  if (rawMods.appointments === true) return true;
+  return tenant.agent_config?.modules_enabled?.appointments === true;
+}
+
+function isVetTenant(tenant) {
+  if (!tenant) return false;
+  const txt = `${tenant.vertical || ''} ${tenant.name || ''} ${tenant.slug || ''}`;
+  return /veterin|peluq|canin|mascota|pet/i.test(txt);
 }
 
 
@@ -230,8 +239,8 @@ function buildWhatsAppSlotsInteractive(tenantName, serviceLabel, slots) {
 
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
-  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-2.5-flash';
-  return [...new Set([primaryModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
+  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-2.5-flash-lite';
+  return [...new Set([primaryModel, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'])].slice(0, 2);
 }
 
 function formatMoney(amount, currency = 'ARS') {
@@ -481,7 +490,7 @@ function buildToolDefinitions(tenant) {
   // Herramienta exclusiva de Agenda (/arm-agenda): SOLO Veterinaria, Estética/Salud y Servicios Técnicos
   const hasAppointments = isAppointmentsEnabled(tenant);
   if (hasAppointments) {
-    const isVet = String(tenant.vertical || '').toLowerCase() === 'veterinaria';
+    const isVet = isVetTenant(tenant);
     const apProps = {
       customer_name: { type: 'string', description: 'Nombre del cliente/tutor.' },
       service_title: { type: 'string', description: 'Servicio exacto (ej: Baño y corte, Consulta clínica, Vacuna).' },
@@ -1072,7 +1081,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       });
     }
 
-    const isVet = String(ctx.tenantVertical || '').toLowerCase() === 'veterinaria';
+    const isVet = isVetTenant(ctx.tenant);
     const customerName = String(args.customer_name || ctx.contactName || 'Cliente').trim().slice(0, 120);
     const serviceTitle = String(args.service_title || 'Turno').trim().slice(0, 140);
     const startsAtRaw = String(args.starts_at_iso || '').trim();
@@ -1460,7 +1469,7 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
   const hasCatalog = enabledModules.catalog_search;
   const hasKitchenKds = enabledModules.kitchen_kds;
   const hasAppointments = isAppointmentsEnabled(tenant);
-  const isVet = String(tenant.vertical || '').toLowerCase() === 'veterinaria';
+  const isVet = isVetTenant(tenant);
   const verticalSection = buildVerticalPromptSection(tenant);
 
   const vetSection = isVet ? `\n${VET_INTAKE_SYSTEM_PROMPT}\n` : '';
@@ -1856,16 +1865,14 @@ export async function runArmOrchestrator(env, input) {
   let finalReply = '';
   let modelUsed = '';
 
-  for (let turn = 0; turn < 5; turn++) {
+  for (let turn = 0; turn < 4; turn++) {
     let json = null;
     let lastError = '';
 
-    for (let round = 0; round < 2 && !json; round++) {
-      if (round > 0) await sleep(500);
-
+    for (let round = 0; round < 1 && !json; round++) {
       for (const candidateModel of candidateQueue) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 8500);
+        const timeoutId = setTimeout(() => controller.abort(), 7000);
         const reasoningEffort = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'].includes(candidateModel)
           ? 'low'
           : 'minimal';
@@ -1963,6 +1970,53 @@ export async function runArmOrchestrator(env, input) {
         mediaUrls: [],
         collectedSlots: toolCtx.collectedSlots,
       };
+    }
+  }
+
+  // 7c. Respaldo determinístico v26: si la agenda está activa y el cliente pidió disponibilidad/turnos
+  //     (o el bot mencionó horarios) pero el modelo olvidó llamar get_available_slots, armamos el botón igual.
+  if (
+    toolCtx.appointmentsEnabled &&
+    !toolCtx.lastAppointmentId &&
+    !toolCtx.interactivePayload &&
+    /disponib|horario|turno|cuando|cu[aá]ndo|ma[ñn]ana|tarde|agenda|reprogram|cambiar/i.test(`${effectiveMessage} ${finalReply}`) &&
+    !/ya\s+qued[oó]\s+agendado|turno\s+confirmado/i.test(finalReply)
+  ) {
+    try {
+      const nowIso = new Date().toISOString();
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: {
+          select: 'id,starts_at,duration_min,status',
+          tenant_id: `eq.${tenant.id}`,
+          starts_at: `gte.${nowIso}`,
+          order: 'starts_at.asc',
+          limit: '100',
+        },
+      })) || [];
+      const autoSlots = computeAvailableSlots(tenant, booked, {
+        daysAhead: 4,
+        durationMin: 60,
+        preferredPeriod: /ma[ñn]ana/i.test(effectiveMessage) ? 'manana' : (/tarde/i.test(effectiveMessage) ? 'tarde' : 'any'),
+        maxSlots: 10,
+      });
+      if (autoSlots.length > 0) {
+        toolCtx.interactivePayload = buildWhatsAppSlotsInteractive(
+          tenant.name || 'el local',
+          toolCtx.collectedSlots?.servicio || toolCtx.collectedSlots?.pedido_actual || '',
+          autoSlots
+        );
+      }
+    } catch {}
+  }
+
+  // 7d. Nunca devolver respuesta vacía si se ejecutaron herramientas (evita silencios en WhatsApp)
+  if (!finalReply) {
+    if (toolCtx.lastAppointmentId) {
+      finalReply = '¡Listo! Tu turno ya quedó registrado en nuestra agenda. Cualquier cambio avisame por acá.';
+    } else if (toolCtx.interactivePayload) {
+      finalReply = 'Ahí te dejo el botón para que elijas el día y horario disponible que mejor te quede.';
+    } else {
+      finalReply = 'Recibí tu mensaje. ¿Me confirmás qué día y horario te queda mejor así lo dejo agendado?';
     }
   }
 

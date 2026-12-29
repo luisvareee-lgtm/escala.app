@@ -119,11 +119,13 @@ export function cleanTextForSpeech(bubbles) {
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
 
   text = text.replace(
-    /\b0?(\d{1,2}):00\s*(?:-|a|hasta)\s*0?(\d{1,2}):00\b/gi,
+    /\b0?(\d{1,2}):00\s*(?:-|a|hasta)\s*0?(\d{1,2}):00(?:\s*hs?\.?)?\b/gi,
     'de $1 a $2 horas'
   );
-  text = text.replace(/\b0?(\d{1,2}):30\s*hs?\.?\b/gi, '$1 y media');
-  text = text.replace(/\b0?(\d{1,2}):00\s*hs?\.?\b/gi, '$1 horas');
+  text = text.replace(/\b0?(\d{1,2}):30(?:\s*hs?\.?)?\b/gi, '$1 y media');
+  text = text.replace(/\b0?(\d{1,2}):15(?:\s*hs?\.?)?\b/gi, '$1 y cuarto');
+  text = text.replace(/\b0?(\d{1,2}):45(?:\s*hs?\.?)?\b/gi, '$1 y cuarenta y cinco');
+  text = text.replace(/\b0?(\d{1,2}):00(?:\s*hs?\.?)?\b/gi, '$1 horas');
 
   text = text.replace(
     /\b(?:USD|US\$|U\$S)\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?\b/gi,
