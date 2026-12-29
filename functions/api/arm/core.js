@@ -1,4 +1,4 @@
-// Motor ARM Core v2.4 - Anti-Doble Respuesta en Ráfagas (Audio/Texto) + Multi-Rubro Adaptativo + Cero Improvisación + Calculadora Exacta
+// Motor ARM Core v2.5 - Comandas Automáticas (arm_orders) + Anti-Doble Respuesta en Ráfagas + Multi-Rubro Adaptativo + Calculadora Exacta
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -192,6 +192,68 @@ function buildToolDefinitions(tenant) {
     });
   }
 
+  if (modules.catalog_search !== false) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'create_order',
+        description:
+          'Registra una comanda/pedido real en la pantalla de cocina (/arm-cocina). INVOCALA OBLIGATORIAMENTE cuando el cliente confirme explícitamente su pedido (después de recibir el resumen y responder que sí). NUNCA la invoques mientras todavía preguntás si confirma.',
+        parameters: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              description: 'Ítems confirmados del pedido con cantidades, gustos/variantes y precios reales.',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string', description: 'Nombre del producto y gustos/variante.' },
+                  qty: { type: 'number', description: 'Cantidad pedida.' },
+                  unit_price: { type: 'number', description: 'Precio unitario.' },
+                  line_total: { type: 'number', description: 'Subtotal de la línea.' },
+                  notes: { type: 'string', description: 'Detalle o gustos (ej: 6 carne, 6 jyq).' },
+                },
+                required: ['name', 'qty'],
+              },
+            },
+            items_summary: {
+              type: 'string',
+              description: 'Resumen legible de todos los ítems y gustos.',
+            },
+            subtotal: { type: 'number', description: 'Subtotal numérico sin envío.' },
+            shipping_cost: { type: 'number', description: 'Costo de envío numérico (0 si retira o es gratis).' },
+            discount_amount: { type: 'number', description: 'Descuento numérico (0 si no aplica).' },
+            total_amount: { type: 'number', description: 'Total final exacto.' },
+            currency: { type: 'string', description: 'Moneda (ARS o USD).' },
+            fulfillment_type: {
+              type: 'string',
+              enum: ['delivery', 'pickup', 'table', 'service'],
+              description: 'delivery = envío a domicilio, pickup = retiro por el local.',
+            },
+            delivery_address: {
+              type: 'string',
+              description: 'Dirección exacta (calle, altura y barrio) si es delivery.',
+            },
+            payment_method: {
+              type: 'string',
+              enum: ['efectivo', 'transferencia', 'mercadopago', 'tarjeta', 'otro'],
+            },
+            payment_cash_with: {
+              type: 'number',
+              description: 'Con cuánto abona en efectivo si lo indicó (para calcular vuelto).',
+            },
+            notes: {
+              type: 'string',
+              description: 'Aclaraciones para cocina/reparto (gustos, timbre, horarios, etc.).',
+            },
+          },
+          required: ['items_summary', 'total_amount', 'fulfillment_type', 'payment_method'],
+        },
+      },
+    });
+  }
+
   tools.push({
     type: 'function',
     function: {
@@ -324,7 +386,7 @@ async function waitForInFlightMediaAndCheckSupersede(env, conversationId, curren
   return { superseded: supersededAfterWait };
 }
 
-async function revertSoftHandoff(env, conversationId, contactId, lastHandoff) {
+async function revertSoftHandoff(env, conversationId, contactId, lastHandoff, lastOrderId = null) {
   const nowIso = new Date().toISOString();
   await supabaseRest(env, 'arm_conversations', {
     method: 'PATCH',
@@ -342,6 +404,13 @@ async function revertSoftHandoff(env, conversationId, contactId, lastHandoff) {
     await supabaseRest(env, 'arm_handoff_events', {
       method: 'DELETE',
       params: { id: `eq.${lastHandoff.id}` },
+    }).catch(() => {});
+  }
+
+  if (lastOrderId) {
+    await supabaseRest(env, 'arm_orders', {
+      method: 'DELETE',
+      params: { id: `eq.${lastOrderId}` },
     }).catch(() => {});
   }
 }
@@ -549,6 +618,15 @@ async function executeArmTool(env, toolName, args, ctx) {
     const discountAmount = Math.round(subtotal * (discountPercent / 100) * 100) / 100;
     const grandTotal = Math.round((subtotal - discountAmount + shippingCost) * 100) / 100;
 
+    ctx.lastCalculation = {
+      currency,
+      breakdown,
+      subtotal,
+      discountAmount,
+      shippingCost,
+      grandTotal,
+    };
+
     return JSON.stringify({
       ok: true,
       currency,
@@ -586,7 +664,7 @@ async function executeArmTool(env, toolName, args, ctx) {
     });
 
     const contactUpdate = { last_interaction_at: new Date().toISOString() };
-    if (args.customer_name) contactUpdate.full_name = String(args.customer_name).trim();
+    if (args.customer_name) { contactUpdate.full_name = String(args.customer_name).trim(); ctx.contactName = contactUpdate.full_name; }
     const customerType = args.tipo_cliente || args.customer_type;
     if (customerType) contactUpdate.customer_type = String(customerType).trim();
     if (args.funnel_stage) contactUpdate.funnel_stage = args.funnel_stage;
@@ -624,6 +702,111 @@ async function executeArmTool(env, toolName, args, ctx) {
 
     ctx.mediaQueue.push(...item.media_urls);
     return JSON.stringify({ sent: true, count: item.media_urls.length, title: item.title });
+  }
+
+  if (toolName === 'create_order') {
+    const paymentMethodRaw = String(args.payment_method || ctx.collectedSlots?.medio_pago || 'efectivo').toLowerCase();
+    const paymentMethod = /transf|cbu|alias/.test(paymentMethodRaw)
+      ? 'transferencia'
+      : (/mercado|mp|qr/.test(paymentMethodRaw)
+          ? 'mercadopago'
+          : (/tarj|deb|cred/.test(paymentMethodRaw) ? 'tarjeta' : (/efec|cash/.test(paymentMethodRaw) ? 'efectivo' : 'otro')));
+
+    const isCash = paymentMethod === 'efectivo';
+    const fulfillmentRaw = String(args.fulfillment_type || ctx.collectedSlots?.modalidad || 'delivery').toLowerCase();
+    const fulfillmentType = /retir|local|pick/.test(fulfillmentRaw)
+      ? 'pickup'
+      : (/mesa|salon/.test(fulfillmentRaw) ? 'table' : (/serv|turno|visita/.test(fulfillmentRaw) ? 'service' : 'delivery'));
+
+    const rawItems = Array.isArray(args.items) && args.items.length > 0
+      ? args.items.map((it) => ({
+          name: String(it?.name || 'Ítem').trim(),
+          qty: Number(it?.qty || it?.quantity || 1) || 1,
+          unit_price: Number(it?.unit_price) || 0,
+          line_total: Number(it?.line_total) || (Number(it?.qty || 1) * (Number(it?.unit_price) || 0)),
+          notes: String(it?.notes || '').trim(),
+        }))
+      : (ctx.lastCalculation?.breakdown || []).map((b) => ({
+          name: b.name,
+          qty: b.quantity,
+          unit_price: b.unit_price,
+          line_total: b.line_total,
+          notes: '',
+        }));
+
+    const subtotal = Number.isFinite(Number(args.subtotal))
+      ? Number(args.subtotal)
+      : (ctx.lastCalculation?.subtotal ?? Number(args.total_amount || 0));
+    const shippingCost = Number.isFinite(Number(args.shipping_cost))
+      ? Number(args.shipping_cost)
+      : (ctx.lastCalculation?.shippingCost ?? 0);
+    const discountAmount = Number.isFinite(Number(args.discount_amount))
+      ? Number(args.discount_amount)
+      : (ctx.lastCalculation?.discountAmount ?? 0);
+    const totalAmount = Number.isFinite(Number(args.total_amount)) && Number(args.total_amount) > 0
+      ? Number(args.total_amount)
+      : (ctx.lastCalculation?.grandTotal ?? Math.max(0, subtotal - discountAmount + shippingCost));
+    const cashWith = Number.isFinite(Number(args.payment_cash_with)) && Number(args.payment_cash_with) > 0
+      ? Number(args.payment_cash_with)
+      : null;
+
+    const itemsSummary = String(
+      args.items_summary ||
+      ctx.collectedSlots?.pedido_actual ||
+      rawItems.map((i) => `${i.qty}x ${i.name}`).join(', ')
+    ).trim();
+
+    const extraNotes = [
+      String(args.notes || '').trim(),
+      ctx.collectedSlots?.gustos_detalle ? `Gustos: ${ctx.collectedSlots.gustos_detalle}` : '',
+    ].filter(Boolean).join(' · ');
+
+    try {
+      const createdOrderRows = await supabaseRest(env, 'arm_orders', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          tenant_id: ctx.tenantId,
+          conversation_id: ctx.conversationId,
+          contact_id: ctx.contactId,
+          customer_name: ctx.contactName || null,
+          customer_phone: ctx.externalUserId || null,
+          items: rawItems,
+          items_summary: itemsSummary,
+          subtotal,
+          shipping_cost: shippingCost,
+          discount_amount: discountAmount,
+          total_amount: totalAmount,
+          currency: String(args.currency || ctx.lastCalculation?.currency || 'ARS').toUpperCase(),
+          fulfillment_type: fulfillmentType,
+          delivery_address: String(args.delivery_address || ctx.collectedSlots?.direccion || ctx.collectedSlots?.localidad || '').trim() || null,
+          payment_method: paymentMethod,
+          payment_cash_with: cashWith,
+          payment_status: isCash ? 'cash_on_delivery' : 'pending',
+          order_status: isCash ? 'kitchen' : 'pending_payment',
+          notes: extraNotes || null,
+          updated_at: new Date().toISOString(),
+        },
+      });
+      const orderRow = Array.isArray(createdOrderRows) ? createdOrderRows[0] : null;
+      ctx.lastOrderId = orderRow?.id || null;
+      ctx.lastOrderNumber = orderRow?.order_number || null;
+
+      return JSON.stringify({
+        ok: true,
+        order_number: orderRow?.order_number || null,
+        order_status: orderRow?.order_status || (isCash ? 'kitchen' : 'pending_payment'),
+        payment_status: orderRow?.payment_status || (isCash ? 'cash_on_delivery' : 'pending'),
+        instruction: isCash
+          ? `Comanda #${orderRow?.order_number || ''} enviada directo a cocina (pago en efectivo contra entrega). Avisale al cliente con naturalidad.`
+          : `Comanda #${orderRow?.order_number || ''} creada en "Por validar pago". Si todavía no envió comprobante, pasale los datos de pago del catálogo y pedile el comprobante para mandarlo a cocina.`,
+      });
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        note: `No se pudo registrar en arm_orders (${err.message}). Continuá normalmente con escalate_to_human.`,
+      });
+    }
   }
 
   if (toolName === 'escalate_to_human') {
@@ -666,11 +849,97 @@ async function executeArmTool(env, toolName, args, ctx) {
       reason,
     };
 
+    // Sincronización automática con /arm-cocina:
+    // 1) Si llegó comprobante de pago, marcar orden pendiente como proof_sent
+    if (/comprobante|pago|sena|seña/i.test(reason)) {
+      try {
+        const pendingOrders = await supabaseRest(env, 'arm_orders', {
+          params: {
+            select: 'id,order_number',
+            conversation_id: `eq.${ctx.conversationId}`,
+            order_status: 'eq.pending_payment',
+            order: 'created_at.desc',
+            limit: '1',
+          },
+        });
+        if (pendingOrders?.[0]?.id) {
+          await supabaseRest(env, 'arm_orders', {
+            method: 'PATCH',
+            params: { id: `eq.${pendingOrders[0].id}` },
+            body: { payment_status: 'proof_sent', updated_at: new Date().toISOString() },
+          });
+        }
+      } catch {}
+    }
+
+    // 2) Si es pedido confirmado y el modelo olvidó llamar create_order, crear comanda de respaldo automática
+    if (/pedido_confirmado|pedido_mayorista/i.test(reason) && !ctx.lastOrderId) {
+      try {
+        const recentOrders = await supabaseRest(env, 'arm_orders', {
+          params: {
+            select: 'id,created_at',
+            conversation_id: `eq.${ctx.conversationId}`,
+            order_status: 'in.(pending_payment,kitchen,ready,out_for_delivery)',
+            order: 'created_at.desc',
+            limit: '1',
+          },
+        });
+        const hasVeryRecent = recentOrders?.[0] &&
+          (Date.now() - new Date(recentOrders[0].created_at).getTime() < 10 * 60 * 1000);
+
+        if (!hasVeryRecent) {
+          const payRaw = String(ctx.collectedSlots?.medio_pago || 'efectivo').toLowerCase();
+          const paymentMethod = /transf|cbu|alias/.test(payRaw)
+            ? 'transferencia'
+            : (/mercado|mp/.test(payRaw) ? 'mercadopago' : 'efectivo');
+          const isCash = paymentMethod === 'efectivo';
+          const modRaw = String(ctx.collectedSlots?.modalidad || 'delivery').toLowerCase();
+          const fulfillmentType = /retir|local/.test(modRaw) ? 'pickup' : 'delivery';
+          const fallbackItems = (ctx.lastCalculation?.breakdown || []).map((b) => ({
+            name: b.name,
+            qty: b.quantity,
+            unit_price: b.unit_price,
+            line_total: b.line_total,
+            notes: '',
+          }));
+          const createdFallback = await supabaseRest(env, 'arm_orders', {
+            method: 'POST',
+            prefer: 'return=representation',
+            body: {
+              tenant_id: ctx.tenantId,
+              conversation_id: ctx.conversationId,
+              contact_id: ctx.contactId,
+              customer_name: ctx.contactName || null,
+              customer_phone: ctx.externalUserId || null,
+              items: fallbackItems,
+              items_summary: String(ctx.collectedSlots?.pedido_actual || summary || 'Pedido confirmado').trim(),
+              subtotal: ctx.lastCalculation?.subtotal ?? 0,
+              shipping_cost: ctx.lastCalculation?.shippingCost ?? 0,
+              discount_amount: ctx.lastCalculation?.discountAmount ?? 0,
+              total_amount: ctx.lastCalculation?.grandTotal ?? 0,
+              currency: ctx.lastCalculation?.currency || 'ARS',
+              fulfillment_type: fulfillmentType,
+              delivery_address: String(ctx.collectedSlots?.direccion || ctx.collectedSlots?.localidad || '').trim() || null,
+              payment_method: paymentMethod,
+              payment_status: isCash ? 'cash_on_delivery' : 'pending',
+              order_status: isCash ? 'kitchen' : 'pending_payment',
+              notes: ctx.collectedSlots?.gustos_detalle ? `Gustos: ${ctx.collectedSlots.gustos_detalle}` : (ctx.collectedSlots?.notas_adicionales || null),
+              updated_at: new Date().toISOString(),
+            },
+          });
+          ctx.lastOrderId = Array.isArray(createdFallback) ? createdFallback[0]?.id || null : null;
+          ctx.lastOrderNumber = Array.isArray(createdFallback) ? createdFallback[0]?.order_number || null : null;
+        }
+      } catch {}
+    }
+
     const profile = getVerticalProfile(ctx.tenantVertical);
+    const orderTag = ctx.lastOrderNumber ? ` (Comanda #${ctx.lastOrderNumber} ya cargada en el panel).` : '';
     return JSON.stringify({
       ok: true,
       status: 'human_paused',
-      instruction: `Derivación registrada con éxito. ${profile.cierreDerivacion}`,
+      order_number: ctx.lastOrderNumber || null,
+      instruction: `Derivación registrada con éxito.${orderTag} ${profile.cierreDerivacion}`,
     });
   }
 
@@ -723,7 +992,7 @@ ${voiceSection}
 USO OBLIGATORIO DE HERRAMIENTAS (NO SIMULAR ACCIONES EN TEXTO):
 1. SIEMPRE que el cliente aporte o corrija datos (incluyendo audios transcritos o fotos/listas analizadas), ejecutá primero "update_slots" en este mismo turno.
 ${hasCatalog ? '2. SIEMPRE que necesites precios, aranceles, disponibilidad, descuentos o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.\n3. SIEMPRE que tengas que multiplicar cantidades o sumar 2 o más productos, ejecutá "calculate_totals" y usá EXACTAMENTE los subtotales y el total devueltos por la herramienta. NUNCA sumes de memoria.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
-4. NUNCA le digas al cliente que ya pasás el pedido a cocina/depósito/humano si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.
+4. Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". NUNCA ejecutes "create_order" ni "escalate_to_human" en el mismo turno en que todavía preguntás si confirma.
 5. Si un mensaje empieza con "🎤 [Audio transcrito]:" o "🖼️ [Archivo analizado]:", tratalo como contenido natural del cliente sin repetir esos prefijos técnicos.
 
 HORARIOS DEL NEGOCIO:
@@ -1057,12 +1326,17 @@ export async function runArmOrchestrator(env, input) {
     tenantId: tenant.id,
     tenantVertical: tenant.vertical || 'general',
     contactId: contact.id,
+    contactName: contact.full_name || '',
+    externalUserId: input.externalUserId || contact.external_id || '',
     conversationId: conversation.id,
     collectedSlots: conversation.collected_slots || {},
     allowedSlotKeys,
     mediaQueue: [],
     escalated: false,
     lastHandoff: null,
+    lastCalculation: null,
+    lastOrderId: null,
+    lastOrderNumber: null,
     toolsCalled: [],
   };
 
@@ -1167,7 +1441,7 @@ export async function runArmOrchestrator(env, input) {
     const supersededDuringLlm = await isSupersededByNewerUserMessage(env, conversation.id, currentMsgId);
     if (supersededDuringLlm) {
       if (toolCtx.escalated && toolCtx.lastHandoff?.priority !== 'rojo') {
-        await revertSoftHandoff(env, conversation.id, contact.id, toolCtx.lastHandoff);
+        await revertSoftHandoff(env, conversation.id, contact.id, toolCtx.lastHandoff, toolCtx.lastOrderId);
         toolCtx.escalated = false;
       }
       return {
@@ -1195,7 +1469,7 @@ export async function runArmOrchestrator(env, input) {
 
   if (guarded.shouldRevertPrematureHandoff && toolCtx.escalated) {
     toolCtx.escalated = false;
-    await revertSoftHandoff(env, conversation.id, contact.id, toolCtx.lastHandoff);
+    await revertSoftHandoff(env, conversation.id, contact.id, toolCtx.lastHandoff, toolCtx.lastOrderId);
   }
 
   if (bubbles.length > 0) {
