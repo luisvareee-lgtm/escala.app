@@ -1,0 +1,17 @@
+name: EskalApp ARM - Recordatorios y Seguimiento (Cron 15m)
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  run-automations:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar /api/arm/cron-automations
+        run: |
+          curl -fsS -X POST "https://eskalapp.com/api/arm/cron-automations" \
+            -H "Content-Type: application/json" \
+            -H "x-arm-cron-key: ${{ secrets.ARM_CRON_SECRET }}" \
+            -d '{}'
