@@ -1,6 +1,10 @@
-// API del Módulo Aislado de Agenda (/arm-agenda) — v21
+// API del Módulo Aislado de Agenda (/arm-agenda) — v22
 // Aislamiento estricto por rubro: SOLO habilitado para tenants con modules.appointments === true
 // (rubros: veterinaria, estetica, servicios). Bloquea 403 en gastronomia, corralon o bazar.
+// v22: Suma campos de ficha de mascota (peso, tamaño, bozal, primera vez, aviso de peso atípico)
+//      y acción confirm_from_inbox para cerrar derivaciones tipo "confirmar_turno" en 1 toque.
+
+import { inferPetSize, checkWeightSanity, parseVetIntakeFromText } from './vet_intake.js';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -58,7 +62,7 @@ async function sbReq(env, method, path, body = null, extraHeaders = {}) {
   const text = await res.text();
   if (!res.ok) {
     if (res.status === 404 || text.includes('42P01') || text.includes('PGRST205')) {
-      throw new Error('Falta crear la tabla arm_appointments en Supabase. Ejecutá supabase/006_arm_appointments.sql en el SQL Editor.');
+      throw new Error('Falta crear la tabla arm_appointments en Supabase. Ejecutá supabase/006_arm_appointments.sql y 007_arm_vet_intake.sql en el SQL Editor.');
     }
     throw new Error(`Supabase ${method} ${res.status}: ${text.slice(0, 260)}`);
   }
@@ -70,7 +74,6 @@ function isAppointmentsEnabledForTenant(tenant) {
   const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
   if (mods.appointments === true) return true;
   if (mods.appointments === false) return false;
-  // Respaldo solo si modules no fue seteado explícitamente
   return ALLOWED_VERTICALS.has(String(tenant.vertical || '').toLowerCase().trim());
 }
 
@@ -96,7 +99,6 @@ async function resolveAuthAndTenant(request, env) {
       tenant = rows[0] || null;
     }
   } else {
-    // Clave propia del comercio (panel_key)
     const rows = (await sbReq(env, 'GET', `arm_tenants?panel_key=eq.${encodeURIComponent(providedKey)}&limit=1`)) || [];
     tenant = rows[0] || null;
   }
@@ -131,6 +133,45 @@ function hasOverlap(existingList, newStartMs, newEndMs, ignoreId = '') {
   return null;
 }
 
+function buildRowWithVetFields(tenant, body, startMs, durationMin, nowIso) {
+  const isVet = String(tenant.vertical || '').toLowerCase() === 'veterinaria';
+  const rawWeight = body.pet_weight_kg !== undefined && body.pet_weight_kg !== '' && body.pet_weight_kg !== null
+    ? Number(String(body.pet_weight_kg).replace(',', '.'))
+    : null;
+  const weightKg = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : null;
+  const petBreed = String(body.pet_breed || '').trim().slice(0, 80) || null;
+  const petSize = body.pet_size || inferPetSize(weightKg);
+
+  const row = {
+    tenant_id: tenant.id,
+    customer_name: String(body.customer_name || '').trim().slice(0, 120),
+    customer_phone: String(body.customer_phone || '').trim().slice(0, 40) || null,
+    service_title: String(body.service_title || '').trim().slice(0, 140),
+    professional_name: String(body.professional_name || '').trim().slice(0, 80) || null,
+    starts_at: new Date(startMs).toISOString(),
+    duration_min: durationMin,
+    status: VALID_STATUSES.includes(body.status) ? body.status : 'confirmed',
+    source: ['panel', 'whatsapp', 'demo'].includes(body.source) ? body.source : 'panel',
+    notes: String(body.notes || '').trim().slice(0, 400) || null,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  if (isVet) {
+    row.pet_name = String(body.pet_name || '').trim().slice(0, 80) || null;
+    row.pet_breed = petBreed;
+    row.pet_weight_kg = weightKg;
+    row.pet_size = petSize || null;
+    row.needs_muzzle = typeof body.needs_muzzle === 'boolean' ? body.needs_muzzle : null;
+    row.is_first_visit = typeof body.is_first_visit === 'boolean' ? body.is_first_visit : null;
+    row.special_notes = String(body.special_notes || '').trim().slice(0, 300) || null;
+    if (body.conversation_id) row.conversation_id = String(body.conversation_id).trim();
+  }
+
+  const sanity = isVet ? checkWeightSanity(petBreed || body.service_title, weightKg) : { ok: true, warning: '' };
+  return { row, weightWarning: sanity.warning || '' };
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -158,7 +199,6 @@ export async function onRequestGet({ request, env }) {
     if (VALID_STATUSES.includes(status)) path += `&status=eq.${status}`;
 
     const appointments = (await sbReq(env, 'GET', path)) || [];
-
     const stats = { total: appointments.length, pending: 0, confirmed: 0, completed: 0, cancelled: 0, no_show: 0 };
     for (const ap of appointments) {
       if (stats[ap.status] !== undefined) stats[ap.status]++;
@@ -192,8 +232,8 @@ export async function onRequestPost({ request, env }) {
     const { action } = body || {};
     if (!action) return json({ ok: false, error: 'Falta action' }, 400);
 
-    // 1. Crear turno / visita con validación anti-solapamiento
-    if (action === 'create_appointment') {
+    // 1. Crear turno / visita (o confirmar desde Inbox) con validación anti-solapamiento
+    if (action === 'create_appointment' || action === 'confirm_from_inbox') {
       const customerName = String(body.customer_name || '').trim();
       const serviceTitle = String(body.service_title || '').trim();
       const startsAt = String(body.starts_at || '').trim();
@@ -209,7 +249,6 @@ export async function onRequestPost({ request, env }) {
       }
       const endMs = startMs + durationMin * 60000;
 
-      // Chequear solapamientos en ventana de +/- 12 hs
       const winFrom = new Date(startMs - 12 * 3600000).toISOString();
       const winTo = new Date(endMs + 12 * 3600000).toISOString();
       const nearby = (await sbReq(
@@ -227,24 +266,24 @@ export async function onRequestPost({ request, env }) {
         }, 409);
       }
 
-      const nowIso = new Date().toISOString();
-      const row = {
-        tenant_id: auth.tenant.id,
-        customer_name: customerName.slice(0, 120),
-        customer_phone: String(body.customer_phone || '').trim().slice(0, 40) || null,
-        service_title: serviceTitle.slice(0, 140),
-        professional_name: String(body.professional_name || '').trim().slice(0, 80) || null,
-        starts_at: new Date(startMs).toISOString(),
-        duration_min: durationMin,
-        status: VALID_STATUSES.includes(body.status) ? body.status : 'confirmed',
-        source: 'panel',
-        notes: String(body.notes || '').trim().slice(0, 400) || null,
-        created_at: nowIso,
-        updated_at: nowIso,
+      // Si viene texto de conversación, completar campos faltantes de intake vet
+      const parsedIntake = body.raw_text ? parseVetIntakeFromText(body.raw_text) : {};
+      const mergedBody = {
+        ...parsedIntake,
+        ...body,
+        source: action === 'confirm_from_inbox' ? 'whatsapp' : (body.source || 'panel'),
+        status: 'confirmed',
       };
 
+      const nowIso = new Date().toISOString();
+      const { row, weightWarning } = buildRowWithVetFields(auth.tenant, mergedBody, startMs, durationMin, nowIso);
       const created = await sbReq(env, 'POST', 'arm_appointments', row);
-      return json({ ok: true, appointment: created?.[0] || row });
+
+      return json({
+        ok: true,
+        appointment: created?.[0] || row,
+        weight_warning: weightWarning,
+      });
     }
 
     // 2. Actualizar estado o reprogramar
@@ -254,9 +293,7 @@ export async function onRequestPost({ request, env }) {
 
       const patch = { updated_at: new Date().toISOString() };
       if (body.status !== undefined) {
-        if (!VALID_STATUSES.includes(body.status)) {
-          return json({ ok: false, error: 'Estado de turno inválido.' }, 400);
-        }
+        if (!VALID_STATUSES.includes(body.status)) return json({ ok: false, error: 'Estado inválido.' }, 400);
         patch.status = body.status;
       }
       if (body.starts_at !== undefined) {
@@ -264,12 +301,10 @@ export async function onRequestPost({ request, env }) {
         if (!Number.isFinite(ms)) return json({ ok: false, error: 'Fecha inválida.' }, 400);
         patch.starts_at = new Date(ms).toISOString();
       }
-      if (body.notes !== undefined) {
-        patch.notes = String(body.notes || '').trim().slice(0, 400);
-      }
-      if (body.mark_reminded === true) {
-        patch.reminder_sent_at = new Date().toISOString();
-      }
+      if (body.notes !== undefined) patch.notes = String(body.notes || '').trim().slice(0, 400);
+      if (typeof body.needs_muzzle === 'boolean') patch.needs_muzzle = body.needs_muzzle;
+      if (body.special_notes !== undefined) patch.special_notes = String(body.special_notes || '').trim().slice(0, 300);
+      if (body.mark_reminded === true) patch.reminder_sent_at = new Date().toISOString();
 
       const updated = await sbReq(
         env,
