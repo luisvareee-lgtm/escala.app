@@ -93,6 +93,7 @@ export async function onRequestGet({ request, env }) {
       id: rawTenant.id,
       slug: rawTenant.slug,
       name: rawTenant.name || rawTenant.slug,
+      vertical: rawTenant.vertical || null,
       wa_phone_number_id: rawTenant.wa_phone_number_id || null,
       owner_whatsapp: rawTenant.owner_whatsapp || null,
       is_active: rawTenant.is_active,
@@ -102,6 +103,10 @@ export async function onRequestGet({ request, env }) {
         provider: cfg.tone?.tts_provider || 'elevenlabs',
         voice: cfg.tone?.tts_voice || '',
         instructions: cfg.tone?.tts_instructions || '',
+      },
+      review_config: {
+        google_review_url: cfg.reviews?.google_review_url || '',
+        message_template: cfg.reviews?.message_template || '',
       },
     };
 

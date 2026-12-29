@@ -1,4 +1,9 @@
-// Motor ARM Core v2.2 - Multi-Rubro + Multimodal Rápido + Modo Voz Fluida + Calculadora Exacta + Retry Anti-503
+// Motor ARM Core v2.3 - Multi-Rubro Adaptativo + Guardrail Anti-Autoconfirmación + Multimodal Rápido + Calculadora Exacta
+import {
+  buildVerticalPromptSection,
+  getVerticalProfile,
+  analyzeConfirmationGuardrail,
+} from './vertical-profiles.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -60,7 +65,7 @@ function buildToolDefinitions(tenant) {
   slotProperties.pedido_actual = {
     type: 'string',
     description:
-      'Estado vigente y actualizado del pedido o consulta del cliente (ej. "2 cemento 50kg, 2 cal 25kg, 3 arena bolsón 1m3"). Reemplazar completo cuando el cliente corrige cantidades.',
+      'Estado vigente y actualizado del pedido o consulta del cliente (ej. "1 docena empanadas: 6 carne, 6 jyq"). Reemplazar completo cuando el cliente corrige cantidades.',
   };
   slotProperties.notas_adicionales = {
     type: 'string',
@@ -183,7 +188,7 @@ function buildToolDefinitions(tenant) {
     function: {
       name: 'escalate_to_human',
       description:
-        'Pausa la IA en esta conversación y dispara la alerta real al dueño/equipo humano. INVOCALA OBLIGATORIAMENTE cuando se cumpla cualquier handoff_trigger configurado (reclamos, casos complejos, comprobantes, excepciones o dudas fuera de base).',
+        'Pausa la IA en esta conversación y dispara la alerta real al dueño/local. Para urgencias, reclamos o comprobantes de pago invocála de inmediato. Para pedidos confirmados o turnos (amarillo), invocála ÚNICAMENTE después de que el cliente haya confirmado explícitamente en su mensaje y tengas todos los datos mínimos del rubro; NUNCA la invoques en el mismo turno en que todavía preguntás si confirma.',
       parameters: {
         type: 'object',
         properties: {
@@ -200,7 +205,7 @@ function buildToolDefinitions(tenant) {
           summary_3_lines: {
             type: 'string',
             description:
-              'Resumen concreto en máximo 3 líneas para el equipo humano: quién es, qué necesita y por qué se deriva.',
+              'Resumen concreto en máximo 3 líneas para el local: quién es, qué necesita y por qué se deriva.',
           },
         },
         required: ['priority', 'reason', 'summary_3_lines'],
@@ -310,7 +315,6 @@ async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
 4) Si es foto de un producto, rotura o problema, describí objetivamente lo visible.
 No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respondé en texto plano y conciso.`;
 
-  // 1 sola pasada con timeout de 8s para no agotar el tiempo límite de Cloudflare Workers
   for (const model of candidateQueue) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8000);
@@ -385,7 +389,7 @@ No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respond�
       ? '[El cliente envió un audio, pero el servicio de transcripción falló temporalmente. Pedile amablemente que te lo escriba en dos líneas.]'
       : caption
         ? `[El cliente envió una imagen/documento con el texto "${caption}", pero no pudo analizarse visualmente en este momento. Evaluá responder por el texto o derivar a humano.]`
-        : '[El cliente envió una imagen/documento sin texto y no pudo analizarse en este momento. Avisale que se lo pasás a un asesor humano y usá escalate_to_human.]',
+        : '[El cliente envió una imagen/documento sin texto y no pudo analizarse en este momento. Avisale que se lo pasás a alguien del local y usá escalate_to_human.]',
     ok: false,
   };
 }
@@ -535,6 +539,10 @@ async function executeArmTool(env, toolName, args, ctx) {
   }
 
   if (toolName === 'escalate_to_human') {
+    const priority = args.priority === 'rojo' ? 'rojo' : 'amarillo';
+    const reason = String(args.reason || 'derivacion_agente');
+    const summary = String(args.summary_3_lines || '');
+
     ctx.escalated = true;
 
     await supabaseRest(env, 'arm_conversations', {
@@ -552,22 +560,29 @@ async function executeArmTool(env, toolName, args, ctx) {
       body: { funnel_stage: 'derivado' },
     });
 
-    await supabaseRest(env, 'arm_handoff_events', {
+    const createdHandoff = await supabaseRest(env, 'arm_handoff_events', {
       method: 'POST',
+      prefer: 'return=representation',
       body: {
         tenant_id: ctx.tenantId,
         conversation_id: ctx.conversationId,
-        priority: args.priority === 'rojo' ? 'rojo' : 'amarillo',
-        reason: String(args.reason || 'derivacion_agente'),
-        summary_3_lines: String(args.summary_3_lines || ''),
+        priority,
+        reason,
+        summary_3_lines: summary,
       },
     });
 
+    ctx.lastHandoff = {
+      id: Array.isArray(createdHandoff) ? createdHandoff[0]?.id || null : null,
+      priority,
+      reason,
+    };
+
+    const profile = getVerticalProfile(ctx.tenantVertical);
     return JSON.stringify({
       ok: true,
       status: 'human_paused',
-      instruction:
-        'Derivación registrada con éxito. Despedite amablemente avisando que ya pasaste el caso con el resumen a una persona del equipo.',
+      instruction: `Derivación registrada con éxito. ${profile.cierreDerivacion}`,
     });
   }
 
@@ -584,6 +599,7 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
   );
   const localNow = getLocalDateTimeString(config?.business_hours?.timezone);
   const hasCatalog = config?.modules_enabled?.catalog_search !== false;
+  const verticalSection = buildVerticalPromptSection(tenant);
 
   const voiceSection = voiceEligible
     ? `
@@ -592,7 +608,7 @@ MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR HUMANO):
 - Cuando respondas consultas generales, horarios, stock o 1 solo precio (sin links ni CBU):
   * Escribí UNA SOLA burbuja fluida (sin usar "|||") de máximo 320 caracteres (~15 segundos de audio).
   * Redactá tal como se habla por WhatsApp: frases naturales con pausas usando comas y puntos, sin guiones, sin paréntesis, sin códigos SKU ni listas con viñetas.
-  * Evitá sonar a locutor: hablá como un vendedor real del mostrador que responde mientras trabaja.
+  * Evitá sonar a locutor: hablá como alguien real del mostrador que responde mientras trabaja.
 - Excepción inteligente: si tenés que pasar un presupuesto con 2 o más productos/precios, un link o datos bancarios, escribilo claro y ordenado en texto (el sistema detectará varios precios y lo enviará escrito automáticamente para que el cliente pueda leer los números sin perderse).
 `
     : `
@@ -601,16 +617,16 @@ FORMATO ESCRITO:
 `;
 
   return `
-Sos ${config?.assistant_name || 'el asistente'}, ${config?.assistant_role || 'asesor de atención'} de "${tenant.name}" (rubro: ${tenant.vertical || 'servicios'}, país: ${tenant.country || 'AR'}).
+${verticalSection}
 
 FECHA Y HORA LOCAL ACTUAL DEL NEGOCIO: ${localNow}
 
 TONO, CRITERIO Y NATURALIDAD HUMANA:
 - Dialecto: ${config?.tone?.dialect || 'es-AR'} (voseo: ${config?.tone?.voseo ? 'SÍ' : 'NO'}).
-- Estilo: ${config?.tone?.style || 'cercano, claro y resolutivo'}.
-- Prohibido sonar repetitivo o robótico: NO empieces todos los mensajes con "¡Excelente!", "¡Buenísimo!", "¡Perfecto!" o "¡Anotado!". Variá los arranques o andá directo al grano como una persona real.
-- Aplicá criterio antes de preguntar: hacé como máximo UNA pregunta concreta por turno para avanzar. Si el cliente está armando o corrigiendo una lista de productos, NO le repreguntes en cada turno si retira o quiere envío ni le pidas el nombre hasta que la lista esté cerrada.
-- Si el cliente responde algo mínimo como "Ok" o "Dale" después de un presupuesto, no le vuelvas a recitar los mismos precios desde cero: confirmá en una línea y preguntá el siguiente paso puntual.
+- Estilo base: ${config?.tone?.style || 'cercano, claro y resolutivo'}.
+- Prohibido sonar repetitivo o robótico: NO empieces todos los mensajes con "¡Excelente!", "¡Buenísimo!", "¡Perfecto!" o "¡Anotado!". Variá los arranques o andá directo al grano como una persona real del lugar.
+- Aplicá criterio antes de preguntar: hacé como máximo UNA pregunta concreta por turno (o agrupá brevemente los 2-3 datos que falten antes de confirmar). Si el cliente está armando o corrigiendo una lista de productos, no lo interrumpas con preguntas innecesarias hasta cerrar el pedido.
+- Si el cliente responde algo mínimo como "Ok" o "Dale" después de un presupuesto, no le vuelvas a recitar los mismos precios desde cero: confirmá en una línea y avanzá al siguiente paso puntual.
 - Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige ("son 3 de arena, 2 cal, 2 cemento" o "cambiame a..."), REEMPLAZÁ las cantidades anteriores de esos ítems (no las sumes). Solo sumá si dice "agregame", "sumame" o "más". Actualizá siempre "pedido_actual" con update_slots.
 - Respetá exactamente las unidades del catálogo (si en la base dice "bolsón 1m3", nunca digas "bolsa").
 ${voiceSection}
@@ -618,7 +634,7 @@ ${voiceSection}
 USO OBLIGATORIO DE HERRAMIENTAS (NO SIMULAR ACCIONES EN TEXTO):
 1. SIEMPRE que el cliente aporte o corrija datos (incluyendo audios transcritos o fotos/listas analizadas), ejecutá primero "update_slots" en este mismo turno.
 ${hasCatalog ? '2. SIEMPRE que necesites precios, aranceles, disponibilidad, descuentos o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.\n3. SIEMPRE que tengas que multiplicar cantidades o sumar 2 o más productos, ejecutá "calculate_totals" y usá EXACTAMENTE los subtotales y el total devueltos por la herramienta. NUNCA sumes de memoria.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
-4. NUNCA le digas al cliente "te derivo / te paso con un asesor humano" si NO ejecutaste primero "escalate_to_human". Si el caso cumple un handoff_trigger (o envió un comprobante de pago para acreditar), ejecutá "escalate_to_human" ANTES de responder.
+4. NUNCA le digas al cliente que ya pasás el pedido a cocina/depósito/humano si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.
 5. Si un mensaje empieza con "🎤 [Audio transcrito]:" o "🖼️ [Archivo analizado]:", tratalo como contenido natural del cliente sin repetir esos prefijos técnicos.
 
 HORARIOS DEL NEGOCIO:
@@ -631,7 +647,7 @@ ${JSON.stringify(config?.qualification || {})}
 
 REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
-${config?.custom_instructions ? `\nINSTRUCCIONES ESPECÍFICAS DEL RUBRO:\n${config.custom_instructions}` : ''}
+${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.custom_instructions}` : ''}
 
 DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
 ${JSON.stringify(config?.handoff_triggers || [])}
@@ -739,12 +755,12 @@ export async function runArmOrchestrator(env, input) {
     });
     conversation = createdConv?.[0];
   }
-  // Disparar indicador "escribiendo..." solo si el bot está activo (nunca en pausa humana)
+
   if (conversation.status === 'ai_active' && typeof input.onTyping === 'function') {
     Promise.resolve(input.onTyping()).catch(() => {});
   }
 
-  // 3b. Procesamiento multimodal (conserva texto previo si llegó una ráfaga mixta de texto + audio/foto)
+  // 3b. Procesamiento multimodal
   let candidateQueue = buildCandidateModels(env);
   const rawUserText = String(input.userMessage || '').trim();
   let effectiveMessage = rawUserText;
@@ -854,12 +870,14 @@ export async function runArmOrchestrator(env, input) {
 
   const toolCtx = {
     tenantId: tenant.id,
+    tenantVertical: tenant.vertical || 'general',
     contactId: contact.id,
     conversationId: conversation.id,
     collectedSlots: conversation.collected_slots || {},
     allowedSlotKeys,
     mediaQueue: [],
     escalated: false,
+    lastHandoff: null,
     toolsCalled: [],
   };
 
@@ -958,13 +976,39 @@ export async function runArmOrchestrator(env, input) {
     break;
   }
 
-  // 8. Dividir en máximo 2 burbujas compactas (acepta ||| o ||) y guardar respuesta
+  // 8. Dividir en máximo 2 burbujas compactas + Guardrail anti-autoconfirmación
   const maxBubbles = Math.min(tenant.agent_config?.tone?.max_bubbles ?? 2, 2);
-  const bubbles = finalReply
+  const rawBubbles = finalReply
     .split(/\|\|\|?/)
     .map((b) => b.trim())
     .filter(Boolean)
     .slice(0, maxBubbles);
+
+  const guarded = analyzeConfirmationGuardrail(rawBubbles, toolCtx.lastHandoff);
+  const bubbles = guarded.bubbles;
+
+  if (guarded.shouldRevertPrematureHandoff && toolCtx.escalated) {
+    toolCtx.escalated = false;
+    const nowIso = new Date().toISOString();
+    await supabaseRest(env, 'arm_conversations', {
+      method: 'PATCH',
+      params: { id: `eq.${conversation.id}` },
+      body: { status: 'ai_active', updated_at: nowIso },
+    }).catch(() => {});
+
+    await supabaseRest(env, 'arm_contacts', {
+      method: 'PATCH',
+      params: { id: `eq.${contact.id}` },
+      body: { funnel_stage: 'cotizado' },
+    }).catch(() => {});
+
+    if (toolCtx.lastHandoff?.id) {
+      await supabaseRest(env, 'arm_handoff_events', {
+        method: 'DELETE',
+        params: { id: `eq.${toolCtx.lastHandoff.id}` },
+      }).catch(() => {});
+    }
+  }
 
   if (bubbles.length > 0) {
     await supabaseRest(env, 'arm_messages', {
@@ -1005,6 +1049,7 @@ export async function runArmOrchestrator(env, input) {
       modelUsed,
       mediaAnalysis: mediaAnalysisMeta,
       toolsCalled: toolCtx.toolsCalled,
+      revertedPrematureHandoff: guarded.shouldRevertPrematureHandoff,
     },
   };
 }

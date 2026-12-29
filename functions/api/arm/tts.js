@@ -1,4 +1,5 @@
 // Generación de notas de voz claras con timeout seguro (ElevenLabs Multilingual v2 / OpenAI)
+// Incluye conversión de montos a palabras en español para evitar trabas en precios (ej. $14.400)
 const GRAPH_API_VERSION = 'v22.0';
 const TTS_TIMEOUT_MS = 9000;
 
@@ -12,6 +13,99 @@ async function fetchWithTimeout(url, options, timeoutMs = TTS_TIMEOUT_MS) {
   }
 }
 
+const UNITS = ['', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+const UNITS_APOCOPE = ['', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+const TEENS = [
+  'diez', 'once', 'doce', 'trece', 'catorce', 'quince',
+  'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve',
+];
+const TWENTIES = [
+  'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro',
+  'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
+];
+const TWENTIES_APOCOPE = [
+  'veinte', 'veintiún', 'veintidós', 'veintitrés', 'veinticuatro',
+  'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
+];
+const TENS = [
+  '', '', 'veinte', 'treinta', 'cuarenta', 'cincuenta',
+  'sesenta', 'setenta', 'ochenta', 'noventa',
+];
+const HUNDREDS = [
+  '', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos',
+  'seiscientos', 'setecientos', 'ochocientos', 'novecientos',
+];
+
+function underThousandToWords(n, apocope = false) {
+  if (n === 0) return '';
+  if (n === 100) return 'cien';
+
+  const parts = [];
+  const h = Math.floor(n / 100);
+  const rem = n % 100;
+
+  if (h > 0) parts.push(HUNDREDS[h]);
+
+  if (rem > 0) {
+    if (rem < 10) {
+      parts.push((apocope ? UNITS_APOCOPE : UNITS)[rem]);
+    } else if (rem < 20) {
+      parts.push(TEENS[rem - 10]);
+    } else if (rem < 30) {
+      parts.push((apocope ? TWENTIES_APOCOPE : TWENTIES)[rem - 20]);
+    } else {
+      const t = Math.floor(rem / 10);
+      const u = rem % 10;
+      if (u === 0) {
+        parts.push(TENS[t]);
+      } else {
+        parts.push(`${TENS[t]} y ${(apocope ? UNITS_APOCOPE : UNITS)[u]}`);
+      }
+    }
+  }
+
+  return parts.join(' ');
+}
+
+export function numberToSpanishWords(num, apocope = false) {
+  const n = Math.floor(Number(num));
+  if (!Number.isFinite(n) || n < 0 || n > 999999999) return String(num);
+  if (n === 0) return 'cero';
+
+  const parts = [];
+  const millions = Math.floor(n / 1000000);
+  const thousands = Math.floor((n % 1000000) / 1000);
+  const rest = n % 1000;
+
+  if (millions > 0) {
+    parts.push(millions === 1 ? 'un millón' : `${underThousandToWords(millions, true)} millones`);
+  }
+  if (thousands > 0) {
+    parts.push(thousands === 1 ? 'mil' : `${underThousandToWords(thousands, true)} mil`);
+  }
+  if (rest > 0) {
+    parts.push(underThousandToWords(rest, apocope));
+  }
+
+  return parts.join(' ');
+}
+
+function formatMoneyForSpeech(intDigits, decDigits, currencyWord = 'pesos') {
+  const intVal = parseInt(String(intDigits).replace(/\./g, ''), 10);
+  if (!Number.isFinite(intVal)) return `${intDigits} ${currencyWord}`;
+
+  const isExactMillions = intVal >= 1000000 && intVal % 1000000 === 0;
+  const words = numberToSpanishWords(intVal, true);
+  const singularUnit = currencyWord === 'dólares' ? 'dólar' : 'peso';
+  const unit = intVal === 1 ? singularUnit : (isExactMillions ? `de ${currencyWord}` : currencyWord);
+
+  if (decDigits && parseInt(decDigits, 10) > 0) {
+    const decVal = parseInt(decDigits.length === 1 ? `${decDigits}0` : decDigits, 10);
+    return `${words} ${unit} con ${numberToSpanishWords(decVal, false)}`;
+  }
+  return `${words} ${unit}`;
+}
+
 export function cleanTextForSpeech(bubbles) {
   let text = (bubbles || []).join('. ');
 
@@ -22,33 +116,38 @@ export function cleanTextForSpeech(bubbles) {
     .replace(/\b[A-Z]{2,6}-[A-Z0-9-]{2,}\b/g, '')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
 
+  // Horarios claros: "18:00 a 22:30" / "20:00 hs"
   text = text.replace(
     /\b0?(\d{1,2}):00\s*(?:-|a|hasta)\s*0?(\d{1,2}):00\b/gi,
     'de $1 a $2 horas'
   );
+  text = text.replace(/\b0?(\d{1,2}):30\s*hs?\.?\b/gi, '$1 y media');
   text = text.replace(/\b0?(\d{1,2}):00\s*hs?\.?\b/gi, '$1 horas');
 
+  // Dólares: "USD 120", "U$S 1.500", "US$ 90"
   text = text.replace(
-    /\$\s?(\d{1,3}(?:\.\d{3})+)(?:,(\d{1,2}))?(?:\s*ARS)?\b/gi,
-    (_, intPart, decPart) => {
-      const cleanInt = intPart.replace(/\./g, '');
-      return decPart ? `${cleanInt} pesos con ${decPart}` : `${cleanInt} pesos`;
-    }
-  );
-  text = text.replace(
-    /\$\s?(\d+)(?:,(\d{1,2}))?(?:\s*ARS)?\b/gi,
-    (_, intPart, decPart) =>
-      decPart ? `${intPart} pesos con ${decPart}` : `${intPart} pesos`
+    /\b(?:USD|US\$|U\$S)\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?\b/gi,
+    (_, intPart, decPart) => formatMoneyForSpeech(intPart, decPart, 'dólares')
   );
 
-  text = text.replace(/\b(\d{1,3}(?:\.\d{3})+)\b/g, (m) => m.replace(/\./g, ''));
+  // Pesos con punto de miles o sin punto: "$14.400", "$ 45.000,50 ARS", "$20000"
+  text = text.replace(
+    /\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?(?:\s*ARS)?\b/gi,
+    (_, intPart, decPart) => formatMoneyForSpeech(intPart, decPart, 'pesos')
+  );
+
+  // Números grandes con separador de miles fuera de moneda (evita leer "14 punto 400")
+  text = text.replace(/\b(\d{1,3}(?:\.\d{3})+)\b/g, (m) => {
+    const val = parseInt(m.replace(/\./g, ''), 10);
+    return Number.isFinite(val) && val <= 999999999 ? numberToSpanishWords(val, false) : m.replace(/\./g, '');
+  });
 
   text = text
-    .replace(/\b1\s*m3\b/gi, '1 metro cúbico')
+    .replace(/\b1\s*m3\b/gi, 'un metro cúbico')
     .replace(/\b(\d+)\s*m3\b/gi, '$1 metros cúbicos')
-    .replace(/\b1\s*m2\b/gi, '1 metro cuadrado')
+    .replace(/\b1\s*m2\b/gi, 'un metro cuadrado')
     .replace(/\b(\d+)\s*m2\b/gi, '$1 metros cuadrados')
-    .replace(/\b1\s*kg\.?\b/gi, '1 kilo')
+    .replace(/\b1\s*kg\.?\b/gi, 'un kilo')
     .replace(/\b(\d+)\s*kg\.?\b/gi, '$1 kilos')
     .replace(/\b(\d+)\s*(?:grs|gr)\.?\b/gi, '$1 gramos')
     .replace(/\b(\d+)\s*cm\.?\b/gi, '$1 centímetros')
@@ -82,12 +181,12 @@ export function shouldSendAsVoice({ mode, incomingMediaType, bubbles }) {
 
 async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, includeSpeed = true) {
   const voiceSettings = {
-    stability: 0.58,
+    stability: 0.62,
     similarity_boost: 0.78,
     style: 0.0,
     use_speaker_boost: true,
   };
-  if (includeSpeed) voiceSettings.speed = 0.97;
+  if (includeSpeed) voiceSettings.speed = 0.96;
 
   const payload = {
     text,

@@ -14,18 +14,18 @@ const DEMO_VERTICAL_PRESETS = {
   corralon: {
     label: 'Corralón / Mayorista',
     vertical: 'corralon',
-    assistant_role: 'asesor de ventas y presupuestos',
+    assistant_role: 'vendedor de mostrador y presupuestos',
     required_slots: [
-      { key: 'localidad', label: 'Barrio o localidad de entrega' },
-      { key: 'modalidad', label: 'Retiro en local o envío' },
+      { key: 'localidad', label: 'Barrio o dirección de obra' },
+      { key: 'modalidad', label: 'Retiro por el corralón o envío con flete' },
     ],
     handoff_triggers: [
       { code: 'reclamo', priority: 'rojo', description: 'Material roto, faltante o queja' },
       { code: 'comprobante_pago', priority: 'amarillo', description: 'Cliente envía comprobante de transferencia' },
-      { code: 'pedido_confirmado', priority: 'amarillo', description: 'Cliente confirma compra o pide cuenta para señar' },
+      { code: 'pedido_confirmado', priority: 'amarillo', description: 'Cliente confirma explícitamente la compra o pide cuenta para señar' },
     ],
     custom_instructions:
-      'Respetá unidades exactas (bolsa, bolsón, metro). Consultá envío según localidad y nunca confirmes acreditación de transferencias sin revisión humana.',
+      'Respetá unidades exactas (bolsa, bolsón 1m3, metro). Consultá envío según zona y nunca confirmes acreditación de transferencias sin revisión humana.',
     starter_items: [
       { sku: 'CEM-50', title: 'Cemento Portland 50kg', price: 12500, stock: 120, desc: 'Bolsa de 50kg uso general', type: 'product' },
       { sku: 'CAL-25', title: 'Cal hidráulica 25kg', price: 6800, stock: 90, desc: 'Bolsa de 25kg', type: 'product' },
@@ -37,15 +37,15 @@ const DEMO_VERTICAL_PRESETS = {
   bazar: {
     label: 'Bazar / Hogar / Comercio',
     vertical: 'bazar_hogar',
-    assistant_role: 'asesor comercial',
+    assistant_role: 'vendedor de mostrador',
     required_slots: [
       { key: 'tipo_cliente', label: 'Compra minorista o mayorista' },
-      { key: 'localidad', label: 'Zona de entrega o retiro' },
+      { key: 'localidad', label: 'Zona de entrega o retiro por el local' },
     ],
     handoff_triggers: [
       { code: 'reclamo', priority: 'rojo', description: 'Producto fallado o cambio' },
       { code: 'comprobante_pago', priority: 'amarillo', description: 'Comprobante de transferencia o seña' },
-      { code: 'pedido_mayorista', priority: 'amarillo', description: 'Pedido por bulto cerrado o compra grande' },
+      { code: 'pedido_mayorista', priority: 'amarillo', description: 'Pedido confirmado por bulto cerrado o compra grande' },
     ],
     custom_instructions:
       'Informá precio minorista y aclarale si lleva cantidad que consulte descuento mayorista. Pasá siempre totales exactos.',
@@ -60,7 +60,7 @@ const DEMO_VERTICAL_PRESETS = {
   veterinaria: {
     label: 'Veterinaria / Peluquería Canina',
     vertical: 'veterinaria_pet',
-    assistant_role: 'recepcionista y asesor de turnos',
+    assistant_role: 'recepcionista de la veterinaria',
     required_slots: [
       { key: 'mascota', label: 'Tipo de mascota, raza o tamaño' },
       { key: 'servicio', label: 'Consulta, vacuna, alimento o peluquería' },
@@ -68,11 +68,11 @@ const DEMO_VERTICAL_PRESETS = {
     ],
     handoff_triggers: [
       { code: 'urgencia_medica', priority: 'rojo', description: 'Síntomas graves, accidente, sangrado o urgencia veterinaria' },
-      { code: 'confirmar_turno', priority: 'amarillo', description: 'Cliente listo para confirmar día y hora en agenda' },
+      { code: 'confirmar_turno', priority: 'amarillo', description: 'Cliente confirma explícitamente día y hora para reservar en agenda' },
       { code: 'reclamo', priority: 'rojo', description: 'Disconformidad con atención o servicio' },
     ],
     custom_instructions:
-      'Nunca des diagnósticos médicos ni indiques medicamentos. Ante síntomas urgentes, derivá de inmediato con prioridad rojo. Para turnos, recolectá mascota, tamaño y franja horaria y derivá para confirmar agenda.',
+      'Nunca des diagnósticos médicos ni indiques medicamentos. Ante síntomas urgentes, derivá de inmediato con prioridad rojo. Para turnos, recolectá mascota, tamaño y franja horaria y recién cuando confirme el cliente reservá en agenda.',
     starter_items: [
       { sku: 'CON-VET', title: 'Consulta clínica veterinaria', price: 18000, stock: 999, desc: 'Revisión general con médico veterinario', type: 'service' },
       { sku: 'BAN-CH', title: 'Baño y corte raza chica', price: 22000, stock: 999, desc: 'Incluye baño, secado, corte de uñas y limpieza de oídos', type: 'service' },
@@ -84,18 +84,18 @@ const DEMO_VERTICAL_PRESETS = {
   estetica: {
     label: 'Estética / Peluquería / Consultorio',
     vertical: 'estetica_salud',
-    assistant_role: 'recepcionista de turnos y consultas',
+    assistant_role: 'recepcionista de turnos',
     required_slots: [
       { key: 'servicio', label: 'Tratamiento o servicio buscado' },
       { key: 'franja_horaria', label: 'Día y franja horaria preferida' },
     ],
     handoff_triggers: [
-      { code: 'confirmar_turno', priority: 'amarillo', description: 'Cliente quiere reservar horario definitivo' },
+      { code: 'confirmar_turno', priority: 'amarillo', description: 'Cliente confirma explícitamente que quiere reservar horario' },
       { code: 'comprobante_sena', priority: 'amarillo', description: 'Envío de comprobante de seña' },
       { code: 'reclamo', priority: 'rojo', description: 'Reclamo o cancelación urgente' },
     ],
     custom_instructions:
-      'Atendé con calidez y respuestas claras. Informá duración y precio del servicio, pedí franja horaria preferida y derivá al equipo para confirmar el horario exacto.',
+      'Atendé con calidez y respuestas claras. Informá duración y precio del servicio, pedí franja horaria preferida y, recién cuando el cliente confirme, anotá el turno para confirmar horario exacto.',
     starter_items: [
       { sku: 'MAN-SEMI', title: 'Manicura semipermanente', price: 15000, stock: 999, desc: 'Duración aproximada 45 minutos', type: 'service' },
       { sku: 'LIM-FAC', title: 'Limpieza facial profunda', price: 28000, stock: 999, desc: 'Sesión de 60 minutos con máscara hidratante', type: 'service' },
@@ -114,12 +114,12 @@ const DEMO_VERTICAL_PRESETS = {
       { key: 'franja_horaria', label: 'Disponibilidad horaria' },
     ],
     handoff_triggers: [
-      { code: 'visita_confirmada', priority: 'amarillo', description: 'Cliente quiere coordinar visita técnica o flete' },
+      { code: 'visita_confirmada', priority: 'amarillo', description: 'Cliente confirma explícitamente visita técnica o flete' },
       { code: 'trabajo_a_medida', priority: 'amarillo', description: 'Presupuesto especial que requiere evaluación humana' },
       { code: 'reclamo', priority: 'rojo', description: 'Garantía o reclamo sobre trabajo realizado' },
     ],
     custom_instructions:
-      'Recolectá barrio, descripción breve del trabajo y franja horaria antes de derivar al técnico para confirmar visita.',
+      'Recolectá barrio, descripción breve del trabajo y franja horaria antes de coordinar la visita con el técnico.',
     starter_items: [
       { sku: 'VIS-TEC', title: 'Visita técnica y diagnóstico', price: 20000, stock: 999, desc: 'Se descuenta si se aprueba la reparación', type: 'service' },
       { sku: 'INS-AIR', title: 'Instalación aire split hasta 3500 frigorías', price: 95000, stock: 999, desc: 'Mano de obra básica, materiales aparte según metros', type: 'service' },
@@ -131,21 +131,23 @@ const DEMO_VERTICAL_PRESETS = {
   gastronomia: {
     label: 'Gastronomía / Rotisería / Delivery',
     vertical: 'gastronomia',
-    assistant_role: 'tomador de pedidos',
+    assistant_role: 'encargado de mostrador y pedidos',
     required_slots: [
+      { key: 'gustos_detalle', label: 'Gustos, variedades o detalle exacto del pedido' },
       { key: 'modalidad', label: 'Delivery o retiro por el local' },
-      { key: 'direccion', label: 'Dirección de entrega si pide delivery' },
+      { key: 'direccion', label: 'Dirección exacta (calle y altura) si pide delivery' },
+      { key: 'medio_pago', label: 'Forma de pago (efectivo o transferencia)' },
     ],
     handoff_triggers: [
-      { code: 'pedido_confirmado', priority: 'amarillo', description: 'Pedido completo listo para enviar a cocina' },
+      { code: 'pedido_confirmado', priority: 'amarillo', description: 'Pedido completo y confirmado explícitamente por el cliente, listo para cocina' },
       { code: 'comprobante_pago', priority: 'amarillo', description: 'Cliente envió comprobante de transferencia' },
       { code: 'reclamo', priority: 'rojo', description: 'Demora, pedido equivocado o reclamo' },
     ],
     custom_instructions:
-      'Sé ágil y amigable. Confirmá el pedido completo con total exacto, medio de pago y si retira o pide delivery antes de pasar la comanda.',
+      'Hablá como alguien del mostrador de una rotisería de barrio. Preguntá gustos si pide empanadas o combos, pedí calle y altura para delivery y forma de pago, y esperá el sí del cliente antes de mandar la comanda a cocina.',
     starter_items: [
       { sku: 'PIZ-MUZ', title: 'Pizza Muzzarella grande (8 porciones)', price: 11500, stock: 100, desc: 'Salsa casera, muzzarella y aceitunas', type: 'product' },
-      { sku: 'EMP-DOC', title: 'Docena de empanadas surtidas', price: 14400, stock: 100, desc: 'Carne, jamón y queso, pollo o verdura', type: 'product' },
+      { sku: 'EMP-DOC', title: 'Docena de empanadas (gustos a elección)', price: 14400, stock: 100, desc: 'Carne, jamón y queso, pollo o verdura (a elección del cliente)', type: 'product' },
       { sku: 'HAM-DOB', title: 'Hamburguesa doble cheddar con papas', price: 10800, stock: 100, desc: 'Doble medallón 120g, cheddar y panceta', type: 'product' },
       { sku: 'POL-DEL', title: 'Delivery y demora', price: 0, stock: 999, desc: 'Envío en la zona $1.800. Demora estimada 35 a 45 minutos.', type: 'policy' },
       { sku: 'POL-PAGO', title: 'Medios de pago', price: 0, stock: 999, desc: 'Efectivo, transferencia y Mercado Pago.', type: 'policy' },
@@ -334,7 +336,6 @@ async function resolveDemoPhoneNumberId(env, providedPhoneId) {
 
 async function bindPhoneToTenant(env, targetTenantId, phoneNumberId) {
   const nowIso = new Date().toISOString();
-  // Liberar el Phone Number ID de cualquier otro tenant para evitar conflictos de unicidad
   await sbReq(
     env,
     'PATCH',
@@ -372,7 +373,6 @@ export async function onRequestPost({ request, env }) {
         return json({ ok: false, error: 'Esta función es exclusiva del administrador.' }, 403);
       }
 
-      // A. Listar todos los tenants y el Phone Number ID demo activo
       if (action === 'list_tenants') {
         const tenants = await sbReq(
           env,
@@ -392,7 +392,6 @@ export async function onRequestPost({ request, env }) {
         });
       }
 
-      // B. Activar un tenant existente en tu chip/línea demo de WhatsApp
       if (action === 'activate_demo_tenant') {
         const targetSlug = String(body.targetSlug || '').trim();
         if (!targetSlug) return json({ ok: false, error: 'Falta targetSlug' }, 400);
@@ -422,7 +421,6 @@ export async function onRequestPost({ request, env }) {
         });
       }
 
-      // C. Reiniciar chats de prueba de un tenant (cierra conversaciones abiertas para arrancar en blanco)
       if (action === 'reset_demo_chats') {
         const targetSlug = String(body.targetSlug || body.tenantSlug || '').trim();
         if (!targetSlug) return json({ ok: false, error: 'Falta targetSlug' }, 400);
@@ -455,7 +453,6 @@ export async function onRequestPost({ request, env }) {
         });
       }
 
-      // D. Crear negocio demo rápido (30 segundos) y activarlo en WhatsApp
       if (action === 'create_quick_demo') {
         const name = String(body.name || '').trim();
         if (!name) return json({ ok: false, error: 'Ingresá el nombre del negocio.' }, 400);
@@ -468,7 +465,6 @@ export async function onRequestPost({ request, env }) {
           return json({ ok: false, error: 'El link de Google Reviews debe empezar con https://' }, 400);
         }
 
-        // Heredar owner_whatsapp actual para que las alertas sigan llegando a tu Teléfono 2
         let ownerWhatsapp = String(body.ownerWhatsapp || '').replace(/\D/g, '');
         if (!ownerWhatsapp) {
           const prevOwner = await sbReq(
@@ -538,7 +534,6 @@ export async function onRequestPost({ request, env }) {
           return json({ ok: false, error: 'No se pudo crear el negocio en Supabase.' }, 500);
         }
 
-        // Cargar productos personalizados o los de arranque del rubro
         const customItems = Array.isArray(body.items) ? body.items.filter((i) => i && String(i.title || '').trim()) : [];
         const itemsToInsert = customItems.length > 0
           ? [
@@ -555,7 +550,6 @@ export async function onRequestPost({ request, env }) {
                 media_urls: [],
                 is_active: true,
               })),
-              // Sumar políticas base del rubro si el usuario solo cargó productos
               ...preset.starter_items
                 .filter((s) => s.type === 'policy')
                 .map((s) => ({
@@ -606,6 +600,10 @@ export async function onRequestPost({ request, env }) {
             slug: newTenant.slug,
             name: newTenant.name,
             wa_phone_number_id: activatedPhone,
+            review_config: {
+              google_review_url: googleReviewUrl,
+              message_template: '',
+            },
           },
           itemsCreated: itemsToInsert.length,
         });
