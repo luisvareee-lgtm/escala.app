@@ -1,0 +1,125 @@
+{
+  "version": "6.0",
+  "screens": [
+    {
+      "id": "VET_INTAKE",
+      "title": "Datos de tu mascota",
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "vet_form",
+            "children": [
+              {
+                "type": "TextInput",
+                "name": "customer_name",
+                "label": "Tu nombre",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "pet_name",
+                "label": "Nombre de la mascota",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "pet_breed",
+                "label": "Raza o especie",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "pet_weight_kg",
+                "label": "Peso aproximado (kg)",
+                "input-type": "number",
+                "required": true
+              },
+              {
+                "type": "Dropdown",
+                "name": "servicio",
+                "label": "Servicio que necesitás",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "Baño y corte",
+                    "title": "Baño y corte"
+                  },
+                  {
+                    "id": "Solo baño",
+                    "title": "Solo baño"
+                  },
+                  {
+                    "id": "Consulta veterinaria",
+                    "title": "Consulta veterinaria"
+                  },
+                  {
+                    "id": "Vacunación",
+                    "title": "Vacunación"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "needs_muzzle",
+                "label": "¿Necesita bozal o es nervioso?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "no",
+                    "title": "No, es tranquilo"
+                  },
+                  {
+                    "id": "si",
+                    "title": "Sí, requiere bozal / cuidado"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "is_first_visit",
+                "label": "¿Es primera vez?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "si",
+                    "title": "Sí, primera vez"
+                  },
+                  {
+                    "id": "no",
+                    "title": "No, ya vinimos antes"
+                  }
+                ]
+              },
+              {
+                "type": "TextArea",
+                "name": "notas_adicionales",
+                "label": "Nudos, alergias o indicación (opcional)",
+                "required": false
+              },
+              {
+                "type": "Footer",
+                "label": "Ver horarios disponibles",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "customer_name": "${form.customer_name}",
+                    "pet_name": "${form.pet_name}",
+                    "pet_breed": "${form.pet_breed}",
+                    "pet_weight_kg": "${form.pet_weight_kg}",
+                    "servicio": "${form.servicio}",
+                    "needs_muzzle": "${form.needs_muzzle}",
+                    "is_first_visit": "${form.is_first_visit}",
+                    "notas_adicionales": "${form.notas_adicionales}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
