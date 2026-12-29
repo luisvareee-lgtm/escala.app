@@ -1,4 +1,4 @@
-// Motor ARM Core v3.2 (Fase 2: Service Mode + Pre-Diagnóstico + Recordatorios) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.3 (Fase 3: Recursos + CTA URL Seña/Reseñas + Google Calendar) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -18,6 +18,7 @@ import {
   buildServiceIntakePrompt,
   buildMediaVisionPrompt,
 } from './service_profiles.js';
+import { pushCalendarWebhook } from './calendar-feed.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
@@ -155,7 +156,7 @@ function getBusinessWindowsForDay(businessHours, dow) {
   return [[9 * 60, 19 * 60]];
 }
 
-function computeAvailableSlots(tenant, bookedAppointments, { daysAhead = 4, durationMin = 60, preferredPeriod = 'any', maxSlots = 10 } = {}) {
+function computeAvailableSlots(tenant, bookedAppointments, { daysAhead = 4, durationMin = 60, preferredPeriod = 'any', maxSlots = 10, resourceName = '' } = {}) {
   const bh = tenant?.agent_config?.business_hours || {};
   const safeDuration = Math.min(180, Math.max(20, Math.round(Number(durationMin) || 60)));
   const stepMin = safeDuration >= 60 ? 60 : (safeDuration >= 45 ? 45 : 30);
@@ -164,8 +165,17 @@ function computeAvailableSlots(tenant, bookedAppointments, { daysAhead = 4, dura
 
   const nowMs = Date.now();
   const minStartMs = nowMs + 45 * 60 * 1000; // al menos 45 min de anticipación
+  const targetResNorm = String(resourceName || '').toLowerCase().trim();
   const activeBooked = (bookedAppointments || [])
-    .filter((ap) => ap && ap.status !== 'cancelled' && ap.status !== 'no_show' && ap.starts_at)
+    .filter((ap) => {
+      if (!ap || ap.status === 'cancelled' || ap.status === 'no_show' || !ap.starts_at) return false;
+      if (targetResNorm) {
+        const apRes = String(ap.professional_name || '').toLowerCase().trim();
+        // Si hay recurso elegido, solo chocan turnos del mismo recurso (o sin recurso asignado)
+        if (apRes && apRes !== targetResNorm) return false;
+      }
+      return true;
+    })
     .map((ap) => {
       const s = new Date(ap.starts_at).getTime();
       const e = s + (Number(ap.duration_min || 30) * 60000);
@@ -323,6 +333,99 @@ async function findCustomerFutureAppointments(env, tenantId, customerPhone) {
   } catch {
     return [];
   }
+}
+
+
+// ===========================================================================
+// FASE 3 (v30): RECURSOS (PROFESIONAL/CANCHA/GABINETE) + CTA URL + FILTRO RESEÑAS
+// ===========================================================================
+function getTenantResources(tenant) {
+  const raw = tenant?.agent_config?.resources;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((r) => (typeof r === 'string' ? r.trim() : String(r?.name || r?.title || '').trim()))
+    .filter(Boolean)
+    .slice(0, 10);
+}
+
+function getTenantDepositConfig(tenant) {
+  const cfg = tenant?.agent_config || {};
+  const url = String(cfg.deposit_payment_url || '').trim();
+  const amount = String(cfg.deposit_amount || '').trim();
+  const policy = String(cfg.visit_fee_policy || '').toLowerCase().trim();
+  return {
+    enabled: Boolean(url && /^https?:\/\//i.test(url)),
+    required: policy === 'deposit_required',
+    url,
+    amount,
+  };
+}
+
+function getTenantReviewUrl(tenant) {
+  return String(
+    tenant?.review_config?.google_review_url ||
+    tenant?.agent_config?.review_config?.google_review_url ||
+    tenant?.google_review_url ||
+    ''
+  ).trim();
+}
+
+function buildResourcePickerInteractive(tenantName, resources) {
+  if (!Array.isArray(resources) || resources.length < 2) return null;
+  return {
+    type: 'list',
+    header: { type: 'text', text: 'Elegí con quién o dónde' },
+    body: {
+      text: `Antes de mostrarte los horarios reales en ${tenantName}, tocá el botón para elegir profesional, cancha o espacio:`,
+    },
+    footer: { text: 'Disponibilidad en tiempo real' },
+    action: {
+      button: 'Elegir opción',
+      sections: [
+        {
+          title: 'Opciones disponibles',
+          rows: resources.slice(0, 10).map((name) => ({
+            id: `res|${name.slice(0, 180)}`,
+            title: name.slice(0, 24),
+            description: 'Ver horarios libres',
+          })),
+        },
+      ],
+    },
+  };
+}
+
+function buildCtaUrlInteractive({ headerText = '', bodyText, footerText = '', buttonText, url }) {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  const interactive = {
+    type: 'cta_url',
+    body: { text: String(bodyText || '').slice(0, 1000) },
+    action: {
+      name: 'cta_url',
+      parameters: {
+        display_text: String(buttonText || 'Abrir enlace').slice(0, 20),
+        url: String(url).trim(),
+      },
+    },
+  };
+  if (headerText) interactive.header = { type: 'text', text: String(headerText).slice(0, 60) };
+  if (footerText) interactive.footer = { text: String(footerText).slice(0, 60) };
+  return interactive;
+}
+
+function buildReviewGateInteractive(tenantName) {
+  return {
+    type: 'button',
+    body: {
+      text: `¡Gracias por confiar en ${tenantName}! ¿Cómo te resultó nuestra atención hoy?`,
+    },
+    action: {
+      buttons: [
+        { type: 'reply', reply: { id: 'rev_good|1', title: 'Excelente' } },
+        { type: 'reply', reply: { id: 'rev_bad|1', title: 'Se puede mejorar' } },
+      ],
+    },
+  };
 }
 
 function buildCandidateModels(env) {
@@ -587,6 +690,7 @@ function buildToolDefinitions(tenant) {
         description: 'Fecha y hora exacta en formato ISO 8601 con zona Argentina -03:00 (ej: 2026-12-30T16:30:00-03:00).',
       },
       duration_min: { type: 'number', description: 'Duración estimada en minutos (30, 45, 60 o 90).' },
+      professional_name: { type: 'string', description: 'Profesional, cancha o gabinete elegido (si aplica).' },
       notes: { type: 'string', description: 'Observaciones adicionales.' },
     };
 
@@ -616,6 +720,10 @@ function buildToolDefinitions(tenant) {
               type: 'string',
               enum: ['any', 'manana', 'tarde'],
               description: 'Filtrar por mañana (<13hs), tarde (>=13hs) o cualquiera (any).',
+            },
+            resource_name: {
+              type: 'string',
+              description: 'Profesional, cancha o gabinete elegido por el cliente (si el negocio tiene varios).',
             },
           },
           required: [],
@@ -652,6 +760,36 @@ function buildToolDefinitions(tenant) {
       },
     });
 
+  }
+
+  if (getTenantDepositConfig(tenant).enabled) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'send_deposit_link',
+        description:
+          'Envía un botón nativo CTA URL ("Pagar seña") con el link oficial de Mercado Pago / cobro del negocio. Úsala cuando el cliente deba abonar una seña para dejar firme su turno o reserva.',
+        parameters: {
+          type: 'object',
+          properties: {
+            concept: { type: 'string', description: 'Breve concepto (ej: Seña cancha F5 #1, Seña sesión estética).' },
+          },
+          required: [],
+        },
+      },
+    });
+  }
+
+  if (getTenantReviewUrl(tenant)) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'send_review_gate',
+        description:
+          'Envía una encuesta rápida de 2 botones ("Excelente" / "Se puede mejorar") cuando el cliente agradece o finaliza conforme una atención. Solo si responde Excelente se le muestra el botón de Google Reviews; si responde Se puede mejorar se alerta al dueño sin exponer el link.',
+        parameters: { type: 'object', properties: {}, required: [] },
+      },
+    });
   }
 
   if (supportsLocationRequest(tenant)) {
@@ -1143,6 +1281,20 @@ async function executeArmTool(env, toolName, args, ctx) {
     const preferredPeriod = ['manana', 'tarde', 'any'].includes(args.preferred_period)
       ? args.preferred_period
       : 'any';
+    const tenantResources = getTenantResources(ctx.tenant);
+    const chosenResource = String(args.resource_name || ctx.collectedSlots?.selected_resource || '').trim();
+
+    // Fase 3: si el negocio tiene 2+ profesionales/canchas/gabinetes y aún no eligió, mandar selector previo
+    if (tenantResources.length >= 2 && !chosenResource) {
+      ctx.interactivePayload = buildResourcePickerInteractive(ctx.tenant?.name || 'el local', tenantResources);
+      return JSON.stringify({
+        ok: true,
+        needs_resource_selection: true,
+        resources: tenantResources,
+        instruction:
+          'Se enviará automáticamente el botón "Elegir opción" con los profesionales/espacios disponibles. Invitá al cliente en 1 línea a elegir con quién o dónde prefiere atenderse para mostrarle los horarios reales.',
+      });
+    }
 
     await expireStalePendingAppointments(env, ctx.tenantId);
 
@@ -1163,7 +1315,7 @@ async function executeArmTool(env, toolName, args, ctx) {
     try {
       booked = (await supabaseRest(env, 'arm_appointments', {
         params: {
-          select: 'id,starts_at,duration_min,status',
+          select: 'id,starts_at,duration_min,status,professional_name',
           tenant_id: `eq.${ctx.tenantId}`,
           starts_at: `gte.${nowIso}`,
           order: 'starts_at.asc',
@@ -1179,6 +1331,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       durationMin,
       preferredPeriod,
       maxSlots: 10,
+      resourceName: chosenResource,
     });
 
     if (slots.length === 0) {
@@ -1250,9 +1403,10 @@ async function executeArmTool(env, toolName, args, ctx) {
     const winTo = new Date(endMs + 6 * 3600000).toISOString();
 
     try {
+      const chosenResource = String(args.professional_name || ctx.collectedSlots?.selected_resource || '').trim();
       const nearby = (await supabaseRest(env, 'arm_appointments', {
         params: {
-          select: 'id,customer_name,service_title,starts_at,duration_min,status',
+          select: 'id,customer_name,service_title,starts_at,duration_min,status,professional_name',
           tenant_id: `eq.${ctx.tenantId}`,
           starts_at: `gte.${winFrom}`,
         },
@@ -1260,6 +1414,9 @@ async function executeArmTool(env, toolName, args, ctx) {
 
       const conflict = nearby.find((ap) => {
         if (ap.status === 'cancelled' || ap.status === 'no_show') return false;
+        if (chosenResource && ap.professional_name && ap.professional_name.toLowerCase() !== chosenResource.toLowerCase()) {
+          return false;
+        }
         const s = new Date(ap.starts_at).getTime();
         const e = s + (Number(ap.duration_min || 30) * 60000);
         return startMs < e && endMs > s;
@@ -1279,6 +1436,7 @@ async function executeArmTool(env, toolName, args, ctx) {
         customer_name: customerName,
         customer_phone: ctx.externalUserId || null,
         service_title: serviceTitle,
+        professional_name: chosenResource ? chosenResource.slice(0, 80) : null,
         starts_at: new Date(startMs).toISOString(),
         duration_min: durationMin,
         status: 'confirmed',
@@ -1307,6 +1465,7 @@ async function executeArmTool(env, toolName, args, ctx) {
 
       const saved = Array.isArray(created) ? created[0] : apRow;
       ctx.lastAppointmentId = saved?.id || null;
+      await pushCalendarWebhook(ctx.tenant, 'confirmed', saved).catch(() => {});
       ctx.interactivePayload = null;
       const resolvedMode = resolveServiceMode(ctx.tenant, ctx.collectedSlots);
       ctx.locationPayload = resolvedMode === 'in_shop' ? extractTenantLocationPin(ctx.tenant) : null;
@@ -1496,6 +1655,36 @@ async function executeArmTool(env, toolName, args, ctx) {
         note: `No se pudo registrar en arm_orders (${err.message}). Continuá normalmente con escalate_to_human.`,
       });
     }
+  }
+
+  if (toolName === 'send_deposit_link') {
+    const dep = getTenantDepositConfig(ctx.tenant);
+    if (!dep.enabled) {
+      return JSON.stringify({ ok: false, note: 'Este negocio no tiene link de seña configurado.' });
+    }
+    const concept = String(args.concept || ctx.collectedSlots?.servicio || 'tu reserva').trim();
+    const amountTxt = dep.amount ? ` (${dep.amount})` : '';
+    ctx.secondaryInteractivePayload = buildCtaUrlInteractive({
+      headerText: 'Abonar seña',
+      bodyText: `Tocá el botón de abajo para abonar la seña${amountTxt} de ${concept} en ${ctx.tenant?.name || 'el local'}. Apenas pagues, envianos el comprobante por acá.`,
+      footerText: 'Pago seguro',
+      buttonText: 'Pagar seña',
+      url: dep.url,
+    });
+    return JSON.stringify({
+      ok: true,
+      instruction: 'Se enviará automáticamente el botón "Pagar seña" con el enlace oficial. Indicá brevemente que apenas abone mande captura por acá.',
+    });
+  }
+
+  if (toolName === 'send_review_gate') {
+    const revUrl = getTenantReviewUrl(ctx.tenant);
+    if (!revUrl) return JSON.stringify({ ok: false, note: 'Sin link de Google Reviews configurado.' });
+    ctx.interactivePayload = buildReviewGateInteractive(ctx.tenant?.name || 'nuestro local');
+    return JSON.stringify({
+      ok: true,
+      instruction: 'Se enviarán los 2 botones de valoración ("Excelente" / "Se puede mejorar"). Cerrá con un saludo breve sin pegar el link de Google.',
+    });
   }
 
   if (toolName === 'request_client_location') {
@@ -2034,7 +2223,7 @@ export async function runArmOrchestrator(env, input) {
   if (appointmentsEnabledNow && effectiveMessage) {
     await expireStalePendingAppointments(env, tenant.id);
 
-    const saveAiAndReturn = async (replyText, interactivePayload = null, { skipBubble = false, locationPayload = null } = {}) => {
+    const saveAiAndReturn = async (replyText, interactivePayload = null, { skipBubble = false, locationPayload = null, secondaryInteractivePayload = null } = {}) => {
       const nowIso = new Date().toISOString();
       await supabaseRest(env, 'arm_messages', {
         method: 'POST',
@@ -2058,12 +2247,85 @@ export async function runArmOrchestrator(env, input) {
         bubbles: skipBubble ? [] : [replyText],
         mediaUrls: [],
         interactivePayload,
+        secondaryInteractivePayload,
         locationPayload,
         collectedSlots: conversation.collected_slots || {},
         voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
         debug: { fastPath: true },
       };
     };
+
+    // 00A) Filtro Inteligente de Reseñas: "Excelente" -> botón CTA URL a Google Maps
+    if (/\[rev_good\]/i.test(effectiveMessage)) {
+      const revUrl = getTenantReviewUrl(tenant);
+      if (revUrl) {
+        const cta = buildCtaUrlInteractive({
+          headerText: '¡Muchas gracias!',
+          bodyText: `Nos alegra muchísimo que hayas tenido una excelente experiencia en ${tenant.name}. Si nos dejás tu opinión en Google Maps en 10 segundos nos ayudás un montón:`,
+          footerText: 'Reseña oficial en Google',
+          buttonText: 'Dejar reseña',
+          url: revUrl,
+        });
+        return saveAiAndReturn('¡Gracias por tu valoración! Te dejo el botón directo para calificarnos en Google Maps.', cta, { skipBubble: true });
+      }
+      return saveAiAndReturn('¡Muchas gracias por tu valoración! Nos alegra que hayas tenido una excelente experiencia.');
+    }
+
+    // 00B) Filtro Inteligente de Reseñas: "Se puede mejorar" -> NO mandar link de Google + alertar al dueño
+    if (/\[rev_bad\]/i.test(effectiveMessage)) {
+      const nowIso = new Date().toISOString();
+      await supabaseRest(env, 'arm_handoff_events', {
+        method: 'POST',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          priority: 'amarillo',
+          reason: 'feedback_mejora_cliente',
+          summary_3_lines: `El cliente marcó "Se puede mejorar" en la encuesta post-atención. Se retuvo el link de Google Reviews para atender su comentario primero.`,
+        },
+      }).catch(() => {});
+      return saveAiAndReturn(
+        `Gracias por avisarnos con sinceridad. Queremos que tu experiencia en ${tenant.name} sea excelente: ¿nos contás brevemente qué pasó así lo revisamos con el equipo y lo resolvemos?`
+      );
+    }
+
+    // 00C) Selección previa de Profesional / Cancha / Gabinete ([res_pick:<nombre>])
+    const resPickMatch = effectiveMessage.match(/\[res_pick:([^\]]+)\]/i);
+    if (resPickMatch) {
+      const chosenResource = resPickMatch[1].trim();
+      const nowIso = new Date().toISOString();
+      const nextSlots = {
+        ...currentSlots,
+        selected_resource: chosenResource,
+        booking_state: 'awaiting_slot',
+        booking_unlocked_at: nowIso,
+      };
+      conversation.collected_slots = nextSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: nextSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '150' },
+      })) || [];
+      const slots = computeAvailableSlots(tenant, booked, {
+        daysAhead: 5,
+        durationMin: 60,
+        maxSlots: 10,
+        resourceName: chosenResource,
+      });
+      if (!slots.length) {
+        return saveAiAndReturn(`Por ahora no hay horarios libres para *${chosenResource}* en los próximos días. ¿Querés probar con otra opción?`);
+      }
+      const picker = buildWhatsAppSlotsInteractive(
+        tenant.name || 'el local',
+        `${chosenResource}${currentSlots.servicio ? ` · ${currentSlots.servicio}` : ''}`,
+        slots
+      );
+      return saveAiAndReturn(`Estos son los horarios disponibles para *${chosenResource}*:`, picker, { skipBubble: true });
+    }
 
     // 0A) Botón de Recordatorio: "Confirmo asistencia" ([rem_ok:<id>])
     const remOkMatch = effectiveMessage.match(/\[rem_ok:([0-9a-f-]+)\]/i);
@@ -2106,7 +2368,7 @@ export async function runArmOrchestrator(env, input) {
         body: { collected_slots: unlockedSlots, updated_at: nowIso },
       }).catch(() => {});
       const booked = (await supabaseRest(env, 'arm_appointments', {
-        params: { select: 'id,starts_at,duration_min,status', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },
       })) || [];
       const slots = computeAvailableSlots(tenant, booked, { daysAhead: 5, durationMin: 60, maxSlots: 10 });
       const picker = buildWhatsAppSlotsInteractive(tenant.name || 'el local', currentSlots.servicio || currentSlots.pedido_actual || '', slots);
@@ -2144,6 +2406,7 @@ export async function runArmOrchestrator(env, input) {
         params: { id: `eq.${ap.id}` },
         body: { status: 'confirmed', updated_at: nowIso },
       });
+      await pushCalendarWebhook(tenant, 'confirmed', { ...ap, status: 'confirmed' }).catch(() => {});
 
       const lockedSlots = {
         ...currentSlots,
@@ -2180,9 +2443,20 @@ export async function runArmOrchestrator(env, input) {
           gpsPrompt
         );
       }
+      const depCfg = getTenantDepositConfig(tenant);
+      const depositCta = depCfg.enabled && depCfg.required
+        ? buildCtaUrlInteractive({
+            headerText: 'Confirmar con seña',
+            bodyText: `Para dejar firme tu lugar${depCfg.amount ? ` (${depCfg.amount})` : ''}, tocá el botón para abonar la seña y envianos el comprobante por acá:`,
+            footerText: 'Seña oficial',
+            buttonText: 'Pagar seña',
+            url: depCfg.url,
+          })
+        : null;
+      const resLabel = ap.professional_name ? ` (${ap.professional_name})` : '';
       return saveAiAndReturn(
-        `¡Turno confirmado! Te esperamos el *${whenLabel}* para ${ap.service_title}. Si más adelante necesitás cambiarlo o cancelarlo, escribime por acá. ¡Gracias!`,
-        null,
+        `¡Turno confirmado! Te esperamos el *${whenLabel}* para ${ap.service_title}${resLabel}. Si más adelante necesitás cambiarlo o cancelarlo, escribime por acá. ¡Gracias!`,
+        depositCta,
         { locationPayload: extractTenantLocationPin(tenant) }
       );
     }
@@ -2199,7 +2473,7 @@ export async function runArmOrchestrator(env, input) {
       }).catch(() => {});
 
       const booked = (await supabaseRest(env, 'arm_appointments', {
-        params: { select: 'id,starts_at,duration_min,status', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },
       })) || [];
       const slots = computeAvailableSlots(tenant, booked, { daysAhead: 4, durationMin: 60, maxSlots: 10 });
       const picker = buildWhatsAppSlotsInteractive(tenant.name || 'el local', currentSlots.servicio || currentSlots.pedido_actual || '', slots);
@@ -2232,11 +2506,15 @@ export async function runArmOrchestrator(env, input) {
       const endMs = startMs + durationMin * 60000;
       const winFrom = new Date(startMs - 6 * 3600000).toISOString();
       const nearby = (await supabaseRest(env, 'arm_appointments', {
-        params: { select: 'id,starts_at,duration_min,status', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${winFrom}` },
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${winFrom}` },
       })) || [];
 
+      const chosenResFp = String(currentSlots.selected_resource || '').trim();
       const conflict = nearby.find((ap) => {
         if (ap.status === 'cancelled' || ap.status === 'no_show') return false;
+        if (chosenResFp && ap.professional_name && ap.professional_name.toLowerCase() !== chosenResFp.toLowerCase()) {
+          return false;
+        }
         const s = new Date(ap.starts_at).getTime();
         const e = s + (Number(ap.duration_min || 30) * 60000);
         return startMs < e && endMs > s;
@@ -2262,6 +2540,7 @@ export async function runArmOrchestrator(env, input) {
         customer_name: String(contact.full_name || 'Cliente').trim().slice(0, 120),
         customer_phone: input.externalUserId || null,
         service_title: serviceTitle,
+        professional_name: chosenResFp ? chosenResFp.slice(0, 80) : null,
         starts_at: new Date(startMs).toISOString(),
         duration_min: durationMin,
         status: 'pending',
@@ -2349,6 +2628,7 @@ export async function runArmOrchestrator(env, input) {
     lastOrderNumber: null,
     lastAppointmentId: null,
     interactivePayload: null,
+    secondaryInteractivePayload: null,
     locationPayload: null,
     toolsCalled: [],
   };
@@ -2477,7 +2757,7 @@ export async function runArmOrchestrator(env, input) {
       const nowIso = new Date().toISOString();
       const booked = (await supabaseRest(env, 'arm_appointments', {
         params: {
-          select: 'id,starts_at,duration_min,status',
+          select: 'id,starts_at,duration_min,status,professional_name',
           tenant_id: `eq.${tenant.id}`,
           starts_at: `gte.${nowIso}`,
           order: 'starts_at.asc',
@@ -2556,6 +2836,7 @@ export async function runArmOrchestrator(env, input) {
     bubbles,
     mediaUrls: toolCtx.mediaQueue,
     interactivePayload: toolCtx.interactivePayload || null,
+    secondaryInteractivePayload: toolCtx.secondaryInteractivePayload || null,
     locationPayload: toolCtx.locationPayload || null,
     collectedSlots: toolCtx.collectedSlots,
     voiceConfig: {

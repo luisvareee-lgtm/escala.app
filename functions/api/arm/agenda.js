@@ -5,6 +5,7 @@
 //      y acción confirm_from_inbox para cerrar derivaciones tipo "confirmar_turno" en 1 toque.
 
 import { inferPetSize, checkWeightSanity, parseVetIntakeFromText } from './vet_intake.js';
+import { computeCalendarFeedToken, pushCalendarWebhook } from './calendar-feed.js';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -228,6 +229,12 @@ export async function onRequestGet({ request, env }) {
       if (stats[ap.status] !== undefined) stats[ap.status]++;
     }
 
+    const calToken = await computeCalendarFeedToken(auth.tenant, env);
+    const origin = new URL(request.url).origin;
+    const calendarFeedUrl = `${origin}/api/arm/calendar-feed?slug=${encodeURIComponent(auth.tenant.slug)}&token=${calToken}`;
+    const rawRes = Array.isArray(auth.tenant.agent_config?.resources) ? auth.tenant.agent_config.resources : [];
+    const resources = rawRes.map((r) => (typeof r === 'string' ? r.trim() : String(r?.name || '').trim())).filter(Boolean);
+
     return json({
       ok: true,
       tenant: {
@@ -236,6 +243,8 @@ export async function onRequestGet({ request, env }) {
         name: auth.tenant.name,
         vertical: auth.tenant.vertical || 'general',
         modules: auth.tenant.modules || {},
+        resources,
+        calendar_feed_url: calendarFeedUrl,
       },
       appointments,
       stats,
@@ -302,10 +311,12 @@ export async function onRequestPost({ request, env }) {
       const nowIso = new Date().toISOString();
       const { row, weightWarning } = buildRowWithVetFields(auth.tenant, mergedBody, startMs, durationMin, nowIso);
       const created = await sbReq(env, 'POST', 'arm_appointments', row);
+      const savedAp = created?.[0] || row;
+      await pushCalendarWebhook(auth.tenant, 'created', savedAp).catch(() => {});
 
       return json({
         ok: true,
-        appointment: created?.[0] || row,
+        appointment: savedAp,
         weight_warning: weightWarning,
       });
     }

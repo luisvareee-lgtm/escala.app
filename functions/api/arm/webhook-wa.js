@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.5 (Fase 2: Recordatorios Interactivos + Service Mode) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.6 (Fase 3: Recursos + CTA URL Seña/Reseñas + Calendar) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -388,6 +388,25 @@ function extractIncomingPayload(msg) {
         mediaMeta: null,
       };
     }
+    if (replyId.startsWith('res|')) {
+      const resourceName = replyId.slice(4).trim() || title;
+      return {
+        text: `Elijo ${resourceName} [res_pick:${resourceName}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('rev_good|')) {
+      return {
+        text: `Excelente atención [rev_good]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('rev_bad|')) {
+      return {
+        text: `Se puede mejorar [rev_bad]`,
+        mediaMeta: null,
+      };
+    }
 
     return { text: title, mediaMeta: null };
   }
@@ -635,6 +654,15 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       } else if (!sentInteractive.ok) {
         console.error('No se pudo enviar mensaje interactivo:', result.interactivePayload?.type);
       }
+    }
+
+    // Segundo interactivo opcional (ej: botón CTA URL "Pagar seña" justo después de confirmar/pre-reservar)
+    if (result.secondaryInteractivePayload) {
+      await sleep(300);
+      await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+        type: 'interactive',
+        interactive: result.secondaryInteractivePayload,
+      });
     }
 
     // Enviar pin nativo de ubicación del local (si el turno quedó confirmado y el tenant cargó coordenadas)

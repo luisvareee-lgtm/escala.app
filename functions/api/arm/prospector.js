@@ -147,6 +147,8 @@ function unpackExpertPitch(rawPitch) {
       churn_reason: '',
       ai_upgraded: false,
       council: null,
+      customization: null,
+      linked_tenant_slug: '',
     };
   }
   try {
@@ -163,6 +165,8 @@ function unpackExpertPitch(rawPitch) {
       churn_reason: String(parsed.churn_reason || '').trim(),
       ai_upgraded: Boolean(parsed.ai_upgraded),
       council: parsed.council && typeof parsed.council === 'object' ? parsed.council : null,
+      customization: parsed.customization && typeof parsed.customization === 'object' ? parsed.customization : null,
+      linked_tenant_slug: String(parsed.linked_tenant_slug || '').trim(),
     };
   } catch {
     return {
@@ -177,6 +181,8 @@ function unpackExpertPitch(rawPitch) {
       churn_reason: '',
       ai_upgraded: false,
       council: null,
+      customization: null,
+      linked_tenant_slug: '',
     };
   }
 }
@@ -193,6 +199,8 @@ function packExpertPitch(payload) {
     churn_reason: String(payload.churn_reason || '').trim(),
     ai_upgraded: Boolean(payload.ai_upgraded),
     council: payload.council && typeof payload.council === 'object' ? payload.council : null,
+    customization: payload.customization && typeof payload.customization === 'object' ? payload.customization : null,
+    linked_tenant_slug: String(payload.linked_tenant_slug || '').trim(),
   });
 }
 
@@ -611,6 +619,8 @@ function enrichProspect(row) {
       objection_reply: objectionReply,
       ai_upgraded: unpacked.ai_upgraded,
       council: unpacked.council || null,
+      customization: unpacked.customization || null,
+      linked_tenant_slug: unpacked.linked_tenant_slug || '',
     },
   };
 }
@@ -1036,6 +1046,8 @@ function buildPersistRow(p, zoneQuery, ai = {}, nowIso = new Date().toISOString(
     churn_reason: metrics.churn_reason,
     ai_upgraded: aiUpgraded,
     council: ai.council || existingUnpacked.council || null,
+    customization: existingUnpacked.customization || null,
+    linked_tenant_slug: existingUnpacked.linked_tenant_slug || '',
   });
 
   return {
@@ -1472,7 +1484,7 @@ export async function onRequestGet({ request, env }) {
 
     return json({
       ok: true,
-      version: 'v20',
+      version: 'v30',
       provider: active.provider,
       hasSearchKey: active.provider !== 'none',
       hasPlacesKey: active.provider !== 'none',
@@ -1679,6 +1691,8 @@ export async function onRequestPost({ request, env }) {
         churn_reason: unpacked.churn_reason || '',
         ai_upgraded: unpacked.ai_upgraded,
         council,
+        customization: unpacked.customization || null,
+        linked_tenant_slug: unpacked.linked_tenant_slug || '',
       });
 
       const nowIso = new Date().toISOString();
@@ -1696,6 +1710,127 @@ export async function onRequestPost({ request, env }) {
       return json({
         ok: true,
         council,
+        prospect: updated?.[0] ? enrichProspect(updated[0]) : enrichProspect({ ...row, ai_pitch: packed }),
+      });
+    }
+
+
+    // 3c. Ficha de Personalización en Visita (v30): guarda operatoria relevada con el dueño y la aplica al tenant demo si existe
+    if (action === 'save_customization') {
+      const id = String(body.id || '').trim();
+      if (!id) return json({ ok: false, error: 'Falta id del prospecto.' }, 400);
+
+      const rows = (await sbReq(env, 'GET', `arm_prospects?id=eq.${encodeURIComponent(id)}&limit=1`)) || [];
+      const row = rows[0];
+      if (!row) return json({ ok: false, error: 'Prospecto no encontrado.' }, 404);
+
+      const rawCust = body.customization && typeof body.customization === 'object' ? body.customization : {};
+      const resources = Array.isArray(rawCust.resources)
+        ? rawCust.resources.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 10)
+        : String(rawCust.resources_text || '')
+            .split(',')
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .slice(0, 10);
+
+      const customization = {
+        service_mode: ['in_shop', 'on_site', 'hybrid'].includes(rawCust.service_mode) ? rawCust.service_mode : 'in_shop',
+        visit_fee_policy: ['catalog_defined', 'fixed_fee', 'deductible', 'free_quote', 'deposit_required'].includes(rawCust.visit_fee_policy)
+          ? rawCust.visit_fee_policy
+          : 'catalog_defined',
+        resources,
+        business_hours_summary: String(rawCust.business_hours_summary || '').trim().slice(0, 160),
+        deposit_payment_url: String(rawCust.deposit_payment_url || '').trim().slice(0, 300),
+        deposit_amount: String(rawCust.deposit_amount || '').trim().slice(0, 60),
+        google_review_url: String(rawCust.google_review_url || row.google_review_url || '').trim().slice(0, 300),
+        calendar_webhook_url: String(rawCust.calendar_webhook_url || '').trim().slice(0, 300),
+        voice_mode: ['mirror', 'always', 'off'].includes(rawCust.voice_mode) ? rawCust.voice_mode : 'mirror',
+        custom_instructions: String(rawCust.custom_instructions || '').trim().slice(0, 600),
+        updated_at: new Date().toISOString(),
+      };
+
+      const unpacked = unpackExpertPitch(row.ai_pitch);
+      const enriched = enrichProspect(row);
+      let linkedSlug = String(body.tenantSlug || unpacked.linked_tenant_slug || '').trim();
+      let appliedToTenant = null;
+
+      // Si se solicita aplicar en vivo al tenant demo (o buscarlo por slug/nombre)
+      if (body.applyToTenant) {
+        let tenantRow = null;
+        if (linkedSlug) {
+          const found = (await sbReq(env, 'GET', `arm_tenants?select=*&slug=eq.${encodeURIComponent(linkedSlug)}&limit=1`)) || [];
+          tenantRow = found[0] || null;
+        }
+        if (!tenantRow && row.name) {
+          const foundByName = (await sbReq(env, 'GET', `arm_tenants?select=*&name=ilike.${encodeURIComponent(row.name)}&order=updated_at.desc&limit=1`)) || [];
+          tenantRow = foundByName[0] || null;
+        }
+
+        if (tenantRow) {
+          linkedSlug = tenantRow.slug;
+          const prevCfg = tenantRow.agent_config && typeof tenantRow.agent_config === 'object' ? tenantRow.agent_config : {};
+          const nextCfg = {
+            ...prevCfg,
+            service_mode: customization.service_mode,
+            visit_fee_policy: customization.visit_fee_policy,
+            resources: customization.resources,
+            deposit_payment_url: customization.deposit_payment_url || prevCfg.deposit_payment_url || '',
+            deposit_amount: customization.deposit_amount || prevCfg.deposit_amount || '',
+            calendar_webhook_url: customization.calendar_webhook_url || prevCfg.calendar_webhook_url || '',
+            custom_instructions: customization.custom_instructions || prevCfg.custom_instructions || '',
+            business_hours: {
+              ...(prevCfg.business_hours || {}),
+              ...(customization.business_hours_summary ? { summary: customization.business_hours_summary } : {}),
+            },
+            modules_enabled: {
+              ...(prevCfg.modules_enabled || {}),
+              voice_replies: customization.voice_mode,
+            },
+            review_config: {
+              ...(prevCfg.review_config || {}),
+              ...(customization.google_review_url ? { google_review_url: customization.google_review_url } : {}),
+            },
+          };
+
+          await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenantRow.id)}`, {
+            agent_config: nextCfg,
+            updated_at: new Date().toISOString(),
+          });
+          appliedToTenant = tenantRow.slug;
+        }
+      }
+
+      const packed = packExpertPitch({
+        counter_pitch: unpacked.counter_pitch || enriched.expert?.counter_pitch || '',
+        whatsapp_pitch: unpacked.whatsapp_pitch || enriched.expert?.whatsapp_pitch || '',
+        top_objection: unpacked.top_objection || enriched.expert?.top_objection || '',
+        objection_reply: unpacked.objection_reply || enriched.expert?.objection_reply || '',
+        archetype: unpacked.archetype || enriched.expert?.archetype || '',
+        evidence_quote_text: unpacked.evidence_quote_text || enriched.expert?.evidence_quote?.text || '',
+        churn_warning: unpacked.churn_warning,
+        churn_reason: unpacked.churn_reason || '',
+        ai_upgraded: unpacked.ai_upgraded,
+        council: unpacked.council || null,
+        customization,
+        linked_tenant_slug: linkedSlug,
+      });
+
+      const nowIso = new Date().toISOString();
+      const updated = await sbReq(
+        env,
+        'PATCH',
+        `arm_prospects?id=eq.${encodeURIComponent(id)}`,
+        {
+          ai_pitch: packed,
+          google_review_url: customization.google_review_url || row.google_review_url,
+          updated_at: nowIso,
+        }
+      );
+
+      return json({
+        ok: true,
+        appliedToTenant,
+        customization,
         prospect: updated?.[0] ? enrichProspect(updated[0]) : enrichProspect({ ...row, ai_pitch: packed }),
       });
     }
