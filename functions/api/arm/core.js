@@ -1,4 +1,4 @@
-// Motor ARM Core v2.3 - Multi-Rubro Adaptativo + Guardrail Anti-Autoconfirmación + Multimodal Rápido + Calculadora Exacta
+// Motor ARM Core v2.4 - Anti-Doble Respuesta en Ráfagas (Audio/Texto) + Multi-Rubro Adaptativo + Cero Improvisación + Calculadora Exacta
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -6,6 +6,7 @@ import {
 } from './vertical-profiles.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const PROCESSING_PREFIX = '[Procesando ';
 
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
@@ -42,6 +43,14 @@ function getLocalDateTimeString(timezone) {
   }
 }
 
+function computeBurstWaitMs(mediaType, rawText) {
+  if (mediaType === 'audio') return 3500;
+  if (mediaType && mediaType !== 'text') return 2500;
+  const len = String(rawText || '').trim().length;
+  if (len <= 45) return 2800;
+  return 1400;
+}
+
 function buildToolDefinitions(tenant) {
   const config = tenant.agent_config || {};
   const modules = config.modules_enabled || {};
@@ -69,7 +78,7 @@ function buildToolDefinitions(tenant) {
   };
   slotProperties.notas_adicionales = {
     type: 'string',
-    description: 'Cualquier otro dato útil o preferencia que haya mencionado el cliente.',
+    description: 'Cualquier otro dato útil o preferencia que haya mencionado el cliente (ej. con cuánto abona si pide cambio).',
   };
   slotProperties.customer_name = {
     type: 'string',
@@ -258,6 +267,85 @@ async function supabaseRest(env, table, { method = 'GET', params = null, body = 
   return data;
 }
 
+async function isSupersededByNewerUserMessage(env, conversationId, currentMsgId) {
+  if (!currentMsgId) return false;
+  try {
+    const rows = await supabaseRest(env, 'arm_messages', {
+      params: {
+        select: 'id',
+        conversation_id: `eq.${conversationId}`,
+        sender_type: 'eq.user',
+        order: 'created_at.desc,id.desc',
+        limit: '1',
+      },
+    });
+    const latestId = rows?.[0]?.id || null;
+    return Boolean(latestId && latestId !== currentMsgId);
+  } catch {
+    return false;
+  }
+}
+
+async function waitForInFlightMediaAndCheckSupersede(env, conversationId, currentMsgId) {
+  // Si otro mensaje multimedia reciente (<15s) sigue transcribiéndose, esperamos hasta ~5s
+  // para responder una sola vez con todo el contexto completo.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      const recent = await supabaseRest(env, 'arm_messages', {
+        params: {
+          select: 'id,content,created_at',
+          conversation_id: `eq.${conversationId}`,
+          sender_type: 'eq.user',
+          order: 'created_at.desc,id.desc',
+          limit: '5',
+        },
+      });
+      if (!Array.isArray(recent) || recent.length === 0) return { superseded: false };
+
+      if (currentMsgId && recent[0].id !== currentMsgId) {
+        return { superseded: true };
+      }
+
+      const nowMs = Date.now();
+      const hasPendingMedia = recent.some((m) => {
+        if (!String(m.content || '').startsWith(PROCESSING_PREFIX)) return false;
+        const ageMs = nowMs - new Date(m.created_at).getTime();
+        return Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 15000;
+      });
+
+      if (!hasPendingMedia) return { superseded: false };
+      await sleep(850);
+    } catch {
+      return { superseded: false };
+    }
+  }
+
+  const supersededAfterWait = await isSupersededByNewerUserMessage(env, conversationId, currentMsgId);
+  return { superseded: supersededAfterWait };
+}
+
+async function revertSoftHandoff(env, conversationId, contactId, lastHandoff) {
+  const nowIso = new Date().toISOString();
+  await supabaseRest(env, 'arm_conversations', {
+    method: 'PATCH',
+    params: { id: `eq.${conversationId}` },
+    body: { status: 'ai_active', updated_at: nowIso },
+  }).catch(() => {});
+
+  await supabaseRest(env, 'arm_contacts', {
+    method: 'PATCH',
+    params: { id: `eq.${contactId}` },
+    body: { funnel_stage: 'cotizado' },
+  }).catch(() => {});
+
+  if (lastHandoff?.id) {
+    await supabaseRest(env, 'arm_handoff_events', {
+      method: 'DELETE',
+      params: { id: `eq.${lastHandoff.id}` },
+    }).catch(() => {});
+  }
+}
+
 async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
   const config = tenant.agent_config || {};
   const modules = config.modules_enabled || {};
@@ -425,7 +513,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       return JSON.stringify({
         found: false,
         message:
-          'No se encontraron ítems exactos en la base. Probá con query "" para revisar toda la base o NO inventes precios/datos.',
+          'No se encontraron ítems para esa búsqueda en el catálogo oficial. Si ya revisaste toda la base (query "") y esa categoría o producto no existe, decile claramente al cliente que no trabajan ese producto/categoría. PROHIBIDO inventar opciones o decir "tenemos lo clásico".',
       });
     }
     return JSON.stringify({ found: true, items });
@@ -625,6 +713,7 @@ TONO, CRITERIO Y NATURALIDAD HUMANA:
 - Dialecto: ${config?.tone?.dialect || 'es-AR'} (voseo: ${config?.tone?.voseo ? 'SÍ' : 'NO'}).
 - Estilo base: ${config?.tone?.style || 'cercano, claro y resolutivo'}.
 - Prohibido sonar repetitivo o robótico: NO empieces todos los mensajes con "¡Excelente!", "¡Buenísimo!", "¡Perfecto!" o "¡Anotado!". Variá los arranques o andá directo al grano como una persona real del lugar.
+- Si llegan varios mensajes seguidos del cliente en el historial reciente, respondé TODO junto en una sola respuesta coherente sin repetir saludos ni preguntas que ya contestó en el segundo mensaje.
 - Aplicá criterio antes de preguntar: hacé como máximo UNA pregunta concreta por turno (o agrupá brevemente los 2-3 datos que falten antes de confirmar). Si el cliente está armando o corrigiendo una lista de productos, no lo interrumpas con preguntas innecesarias hasta cerrar el pedido.
 - Si el cliente responde algo mínimo como "Ok" o "Dale" después de un presupuesto, no le vuelvas a recitar los mismos precios desde cero: confirmá en una línea y avanzá al siguiente paso puntual.
 - Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige ("son 3 de arena, 2 cal, 2 cemento" o "cambiame a..."), REEMPLAZÁ las cantidades anteriores de esos ítems (no las sumes). Solo sumá si dice "agregame", "sumame" o "más". Actualizá siempre "pedido_actual" con update_slots.
@@ -647,6 +736,7 @@ ${JSON.stringify(config?.qualification || {})}
 
 REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
+- Si un producto o categoría entera (ej. bebidas, gaseosas, cervezas, postres, marcas o servicios no cargados) NO figura en search_knowledge, decí claramente que no lo trabajan/no figura disponible. NUNCA improvises respuestas genéricas como "tenemos lo clásico de la casa" o "manejamos varias opciones".
 ${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.custom_instructions}` : ''}
 
 DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
@@ -760,49 +850,73 @@ export async function runArmOrchestrator(env, input) {
     Promise.resolve(input.onTyping()).catch(() => {});
   }
 
-  // 3b. Procesamiento multimodal
+  // 3b y 4. Registro idempotente + placeholder inmediato para media (evita carreras cuando mandan 2 audios o audio+texto seguidos)
   let candidateQueue = buildCandidateModels(env);
   const rawUserText = String(input.userMessage || '').trim();
-  let effectiveMessage = rawUserText;
   const effectiveMediaType = input.mediaAttachment?.type || input.mediaType || 'text';
+  let effectiveMessage = rawUserText;
   let mediaAnalysisMeta = null;
+  let currentMsgId = null;
 
   if (input.mediaAttachment) {
-    const analyzed = await analyzeIncomingMedia(env, tenant, input.mediaAttachment, candidateQueue);
-    effectiveMessage = rawUserText ? `${rawUserText}\n${analyzed.text}` : analyzed.text;
-    mediaAnalysisMeta = { ok: analyzed.ok, modelUsed: analyzed.modelUsed || null };
-  }
+    const placeholderText = effectiveMediaType === 'audio'
+      ? '[Procesando audio...]'
+      : '[Procesando archivo...]';
 
-  if (!effectiveMessage) {
-    return {
-      skipped: true,
-      reason: 'empty_message',
-      conversationId: conversation.id,
-      status: conversation.status,
-      bubbles: [],
-      mediaUrls: [],
-      collectedSlots: conversation.collected_slots || {},
-    };
-  }
+    try {
+      const inserted = await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          wa_message_id: input.waMessageId || null,
+          sender_type: 'user',
+          content: placeholderText,
+          media_type: effectiveMediaType,
+        },
+      });
+      currentMsgId = inserted?.[0]?.id || null;
+    } catch (err) {
+      if (err.code === '23505' || err.status === 409) {
+        return {
+          skipped: true,
+          reason: 'duplicate_message',
+          conversationId: conversation.id,
+          status: conversation.status,
+          bubbles: [],
+          mediaUrls: [],
+          collectedSlots: conversation.collected_slots || {},
+        };
+      }
+      throw err;
+    }
 
-  // 4. Guardar mensaje entrante (idempotente)
-  try {
-    await supabaseRest(env, 'arm_messages', {
-      method: 'POST',
-      body: {
-        tenant_id: tenant.id,
-        conversation_id: conversation.id,
-        wa_message_id: input.waMessageId || null,
-        sender_type: 'user',
-        content: effectiveMessage,
-        media_type: effectiveMediaType,
-      },
-    });
-  } catch (err) {
-    if (err.code === '23505' || err.status === 409) {
+    try {
+      const analyzed = await analyzeIncomingMedia(env, tenant, input.mediaAttachment, candidateQueue);
+      effectiveMessage = rawUserText ? `${rawUserText}\n${analyzed.text}` : analyzed.text;
+      mediaAnalysisMeta = { ok: analyzed.ok, modelUsed: analyzed.modelUsed || null };
+    } catch {
+      effectiveMessage = rawUserText || (
+        effectiveMediaType === 'audio'
+          ? '[El cliente envió un audio, pero falló temporalmente la transcripción. Pedile amablemente que lo escriba.]'
+          : '[El cliente envió un archivo que no pudo procesarse. Pedile que lo reenvíe o escriba el detalle.]'
+      );
+      mediaAnalysisMeta = { ok: false, modelUsed: null };
+    }
+
+    if (currentMsgId) {
+      await supabaseRest(env, 'arm_messages', {
+        method: 'PATCH',
+        params: { id: `eq.${currentMsgId}` },
+        body: { content: effectiveMessage },
+      }).catch(() => {});
+    }
+  } else {
+    if (!effectiveMessage) {
       return {
         skipped: true,
-        reason: 'duplicate_message',
+        reason: 'empty_message',
         conversationId: conversation.id,
         status: conversation.status,
         bubbles: [],
@@ -810,7 +924,35 @@ export async function runArmOrchestrator(env, input) {
         collectedSlots: conversation.collected_slots || {},
       };
     }
-    throw err;
+
+    try {
+      const inserted = await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          wa_message_id: input.waMessageId || null,
+          sender_type: 'user',
+          content: effectiveMessage,
+          media_type: effectiveMediaType,
+        },
+      });
+      currentMsgId = inserted?.[0]?.id || null;
+    } catch (err) {
+      if (err.code === '23505' || err.status === 409) {
+        return {
+          skipped: true,
+          reason: 'duplicate_message',
+          conversationId: conversation.id,
+          status: conversation.status,
+          bubbles: [],
+          mediaUrls: [],
+          collectedSlots: conversation.collected_slots || {},
+        };
+      }
+      throw err;
+    }
   }
 
   await supabaseRest(env, 'arm_conversations', {
@@ -836,7 +978,50 @@ export async function runArmOrchestrator(env, input) {
     };
   }
 
-  // 6. Historial reciente (últimos 15 mensajes)
+  // 5b. Agrupador adaptativo de ráfagas (anti-doble respuesta cuando mandan 2 audios o 2 textos pegados)
+  if (channel === 'whatsapp' && !input.skipBurstWait && currentMsgId) {
+    const burstWaitMs = computeBurstWaitMs(effectiveMediaType, rawUserText);
+    await sleep(burstWaitMs);
+
+    const { superseded } = await waitForInFlightMediaAndCheckSupersede(env, conversation.id, currentMsgId);
+    if (superseded) {
+      return {
+        skipped: true,
+        reason: 'superseded_by_newer_user_message',
+        conversationId: conversation.id,
+        status: conversation.status,
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: conversation.collected_slots || {},
+      };
+    }
+
+    // Releer estado y slots frescos después del espera-ráfaga (por si un humano pausó o un turno previo guardó slots)
+    const freshConvs = await supabaseRest(env, 'arm_conversations', {
+      params: {
+        select: 'status,collected_slots',
+        id: `eq.${conversation.id}`,
+        limit: '1',
+      },
+    }).catch(() => null);
+    if (freshConvs?.[0]) {
+      conversation.status = freshConvs[0].status;
+      conversation.collected_slots = freshConvs[0].collected_slots || conversation.collected_slots;
+      if (conversation.status !== 'ai_active') {
+        return {
+          skipped: true,
+          reason: `conversation_status_${conversation.status}`,
+          conversationId: conversation.id,
+          status: conversation.status,
+          bubbles: [],
+          mediaUrls: [],
+          collectedSlots: conversation.collected_slots || {},
+        };
+      }
+    }
+  }
+
+  // 6. Historial reciente (últimos 15 mensajes, filtrando placeholders en curso)
   const historyRows = await supabaseRest(env, 'arm_messages', {
     params: {
       select: 'sender_type,content',
@@ -848,7 +1033,7 @@ export async function runArmOrchestrator(env, input) {
 
   const historyMessages = (historyRows || [])
     .reverse()
-    .filter((m) => m.content)
+    .filter((m) => m.content && !String(m.content).startsWith(PROCESSING_PREFIX))
     .map((m) => ({
       role: m.sender_type === 'user' ? 'user' : 'assistant',
       content: m.content,
@@ -976,6 +1161,27 @@ export async function runArmOrchestrator(env, input) {
     break;
   }
 
+  // 7b. Chequeo final anti-carrera: si entró un mensaje más nuevo del cliente mientras Gemini pensaba,
+  // descartamos esta respuesta vieja para que el turno más nuevo conteste todo junto una sola vez.
+  if (channel === 'whatsapp' && !input.skipBurstWait && currentMsgId) {
+    const supersededDuringLlm = await isSupersededByNewerUserMessage(env, conversation.id, currentMsgId);
+    if (supersededDuringLlm) {
+      if (toolCtx.escalated && toolCtx.lastHandoff?.priority !== 'rojo') {
+        await revertSoftHandoff(env, conversation.id, contact.id, toolCtx.lastHandoff);
+        toolCtx.escalated = false;
+      }
+      return {
+        skipped: true,
+        reason: 'superseded_during_llm',
+        conversationId: conversation.id,
+        status: toolCtx.escalated ? 'human_paused' : 'ai_active',
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: toolCtx.collectedSlots,
+      };
+    }
+  }
+
   // 8. Dividir en máximo 2 burbujas compactas + Guardrail anti-autoconfirmación
   const maxBubbles = Math.min(tenant.agent_config?.tone?.max_bubbles ?? 2, 2);
   const rawBubbles = finalReply
@@ -989,25 +1195,7 @@ export async function runArmOrchestrator(env, input) {
 
   if (guarded.shouldRevertPrematureHandoff && toolCtx.escalated) {
     toolCtx.escalated = false;
-    const nowIso = new Date().toISOString();
-    await supabaseRest(env, 'arm_conversations', {
-      method: 'PATCH',
-      params: { id: `eq.${conversation.id}` },
-      body: { status: 'ai_active', updated_at: nowIso },
-    }).catch(() => {});
-
-    await supabaseRest(env, 'arm_contacts', {
-      method: 'PATCH',
-      params: { id: `eq.${contact.id}` },
-      body: { funnel_stage: 'cotizado' },
-    }).catch(() => {});
-
-    if (toolCtx.lastHandoff?.id) {
-      await supabaseRest(env, 'arm_handoff_events', {
-        method: 'DELETE',
-        params: { id: `eq.${toolCtx.lastHandoff.id}` },
-      }).catch(() => {});
-    }
+    await revertSoftHandoff(env, conversation.id, contact.id, toolCtx.lastHandoff);
   }
 
   if (bubbles.length > 0) {
