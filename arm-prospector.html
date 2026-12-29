@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" id="metaThemeColor" content="#0b0c0f" />
+  <title>EskalApp ARM — Prospector de Zona</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('arm_theme');
+        var theme = saved === 'light' || saved === 'dark'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#0b0c0f');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root,
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b0c0f;
+      --surface: #12141a;
+      --surface-elevated: #181b23;
+      --surface-hover: #202430;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f4f4f5;
+      --text-soft: #d4d4d8;
+      --muted: #8b92a5;
+      --strong: #ffffff;
+      --primary: #fafafa;
+      --primary-hover: #e4e4e7;
+      --primary-ink: #09090b;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --emerald-ink: #6ee7b7;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --amber-ink: #fcd34d;
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --rose-ink: #fda4af;
+      --blue: #3b82f6;
+      --blue-soft: rgba(59, 130, 246, 0.15);
+      --blue-ink: #93c5fd;
+      --ghost-hover: rgba(255, 255, 255, 0.06);
+      --shadow-pop: 0 18px 42px rgba(0, 0, 0, 0.55);
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f4f6;
+      --surface: #ffffff;
+      --surface-elevated: #f8fafc;
+      --surface-hover: #eef2f6;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --text: #111827;
+      --text-soft: #374151;
+      --muted: #6b7280;
+      --strong: #030712;
+      --primary: #111827;
+      --primary-hover: #1f2937;
+      --primary-ink: #ffffff;
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.11);
+      --emerald-ink: #047857;
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --amber-ink: #b45309;
+      --rose: #e11d48;
+      --rose-soft: rgba(225, 29, 72, 0.1);
+      --rose-ink: #be123c;
+      --blue: #2563eb;
+      --blue-soft: rgba(37, 99, 235, 0.1);
+      --blue-ink: #1d4ed8;
+      --ghost-hover: rgba(15, 23, 42, 0.06);
+      --shadow-pop: 0 14px 36px rgba(15, 23, 42, 0.14);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    svg { display: block; flex-shrink: 0; }
+    .hidden { display: none !important; }
+
+    .app-shell { min-height: 100dvh; display: flex; flex-direction: column; }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 25;
+      min-height: 54px;
+      padding: 8px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand { display: flex; align-items: center; gap: 9px; }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--blue-soft);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      display: grid;
+      place-items: center;
+      color: var(--blue-ink);
+    }
+    .brand-title { font-weight: 600; font-size: 14px; letter-spacing: -0.015em; }
+
+    .header-actions { display: flex; align-items: center; gap: 6px; }
+
+    button, input, select, a.btn-link {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 11px;
+      text-decoration: none;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s var(--ease-out);
+    }
+    input:focus, select:focus { outline: none; border-color: var(--border-strong); }
+
+    button, a.btn-link {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      user-select: none;
+    }
+    button:hover:not(:disabled), a.btn-link:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary { background: var(--primary); color: var(--primary-ink); border-color: transparent; font-weight: 600; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: transparent; }
+    .btn-emerald { background: var(--emerald); color: #fff; border-color: transparent; font-weight: 600; }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--text-soft); }
+    .btn-ghost:hover:not(:disabled) { background: var(--ghost-hover); color: var(--strong); border-color: transparent; }
+    .btn-icon { width: 34px; height: 34px; padding: 0; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+
+    .auth-gate {
+      margin: auto;
+      width: min(390px, 92vw);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: var(--shadow-pop);
+    }
+    .auth-gate h3 { margin: 0; font-size: 17px; }
+    .auth-sub { margin: -8px 0 0; font-size: 12.5px; color: var(--muted); }
+    .auth-form { display: flex; flex-direction: column; gap: 10px; }
+    .js-status { font-size: 12px; color: var(--amber); }
+    .js-status.ok { color: var(--emerald); }
+    .auth-error {
+      background: var(--rose-soft);
+      color: var(--rose-ink);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+    }
+
+    .container {
+      width: min(1240px, 100%);
+      margin: 0 auto;
+      padding: 14px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Scanner panel */
+    .scanner-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .scanner-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .scanner-row input { flex: 1; min-width: 220px; }
+
+    .chips-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .vchip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .vchip.active {
+      background: var(--blue-soft);
+      border-color: rgba(59, 130, 246, 0.4);
+      color: var(--blue-ink);
+      font-weight: 600;
+    }
+
+    .warn-banner {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--amber-soft);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: var(--amber-ink);
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+
+    /* Radiografía de dolores */
+    .pain-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .pain-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .pain-label { font-size: 11px; color: var(--muted); font-weight: 500; }
+    .pain-val { font-size: 19px; font-weight: 700; }
+
+    /* Filter tabs */
+    .filter-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .seg-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .stab {
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .stab.active {
+      background: var(--primary);
+      color: var(--primary-ink);
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    /* Cards grid */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .pcard {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pcard.seg-A { border-left: 3px solid var(--rose); }
+    .pcard.seg-B { border-left: 3px solid var(--amber); }
+    .pcard.seg-C { border-left: 3px solid var(--emerald); }
+
+    .pcard-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .pcard-title { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; }
+    .pcard-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .score-pill {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 52px;
+      padding: 5px 8px;
+      border-radius: 10px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      flex-shrink: 0;
+    }
+    .score-num { font-size: 17px; font-weight: 800; line-height: 1.1; }
+    .score-lbl { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .badges-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-soft);
+    }
+    .badge-rose { background: var(--rose-soft); color: var(--rose-ink); border-color: rgba(244, 63, 94, 0.35); }
+    .badge-amber { background: var(--amber-soft); color: var(--amber-ink); border-color: rgba(245, 158, 11, 0.35); }
+    .badge-emerald { background: var(--emerald-soft); color: var(--emerald-ink); border-color: rgba(16, 185, 129, 0.32); }
+    .badge-blue { background: var(--blue-soft); color: var(--blue-ink); border-color: rgba(59, 130, 246, 0.32); }
+
+    .diag-box {
+      font-size: 12.5px;
+      line-height: 1.48;
+      color: var(--text-soft);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+    }
+    .pitch-box {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--emerald-ink);
+      background: var(--emerald-soft);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      border-radius: 10px;
+      padding: 9px 11px;
+    }
+
+    .pcard-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+      border-top: 1px solid var(--border);
+    }
+    .pcard-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: 14px;
+      font-size: 13px;
+    }
+
+    .toast-stack {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: min(420px, 92vw);
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      padding: 10px 13px;
+      border-radius: 11px;
+      font-size: 12.5px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-pop);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .toast.success { border-color: rgba(16, 185, 129, 0.45); color: var(--emerald-ink); }
+    .toast.error { border-color: rgba(244, 63, 94, 0.45); color: var(--rose-ink); }
+
+    @media (max-width: 960px) {
+      .pain-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .cards-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .pain-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <div class="app-shell">
+    <header>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </div>
+        <span class="brand-title">Prospector de Zona · Admin</span>
+      </div>
+
+      <div class="header-actions">
+        <a href="/arm-inbox" class="btn-link btn-ghost btn-sm">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Inbox</span>
+        </a>
+        <button type="button" class="btn-ghost btn-icon" id="btnThemeToggle" title="Cambiar tema">
+          <svg id="iconSun" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="iconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="authGate" class="auth-gate">
+      <h3>Prospector Comercial (Admin)</h3>
+      <p class="auth-sub">Ingresá con tu clave maestra <b>ARM_PANEL_KEY</b>. Si ya entraste en /arm-inbox como admin entra directo.</p>
+      <div id="jsStatus" class="js-status">Cargando...</div>
+      <div id="authError" class="auth-error hidden"></div>
+      <form id="loginForm" class="auth-form">
+        <input id="inpKey" type="password" placeholder="Clave maestra ARM_PANEL_KEY" autocomplete="current-password" required />
+        <button type="submit" class="btn-primary" id="btnLogin">Entrar al Prospector</button>
+      </form>
+    </div>
+
+    <main id="appBody" class="container hidden">
+      <section class="scanner-card">
+        <div id="missingKeyWarn" class="warn-banner hidden">
+          Falta agregar la variable <b>GOOGLE_PLACES_API_KEY</b> en Cloudflare Pages (Settings → Environment variables) con la API <b>Places API (New)</b> habilitada en Google Cloud.
+        </div>
+
+        <form id="scanForm" class="scanner-row">
+          <input id="inpZone" type="text" value="Burzaco, Almirante Brown, Buenos Aires" placeholder="Barrio o localidad (ej: Adrogué, Buenos Aires)" required />
+          <select id="selMaxPerVertical" title="Cantidad por rubro">
+            <option value="4">4 por rubro</option>
+            <option value="6" selected>6 por rubro</option>
+            <option value="8">8 por rubro</option>
+          </select>
+          <button type="submit" class="btn-primary" id="btnScan">Escanear zona</button>
+        </form>
+
+        <div class="chips-row" id="verticalChips">
+          <button type="button" class="vchip active" data-v="gastronomia">Gastronomía</button>
+          <button type="button" class="vchip active" data-v="corralon">Corralón</button>
+          <button type="button" class="vchip active" data-v="veterinaria">Veterinaria / Pet</button>
+          <button type="button" class="vchip" data-v="bazar">Bazar / Hogar</button>
+          <button type="button" class="vchip" data-v="estetica">Estética / Salud</button>
+          <button type="button" class="vchip" data-v="servicios">Servicios Técnicos</button>
+        </div>
+      </section>
+
+      <section class="pain-grid">
+        <div class="pain-card"><span class="pain-label">Atención</span><span class="pain-val" id="pAtencion">0</span></div>
+        <div class="pain-card"><span class="pain-label">Reclamos</span><span class="pain-val" id="pReclamos">0</span></div>
+        <div class="pain-card"><span class="pain-label">Demoras</span><span class="pain-val" id="pDemoras">0</span></div>
+        <div class="pain-card"><span class="pain-label">Retención</span><span class="pain-val" id="pRetencion">0</span></div>
+        <div class="pain-card"><span class="pain-label">Visitas / Turnos</span><span class="pain-val" id="pVisitas">0</span></div>
+        <div class="pain-card"><span class="pain-label">Mala calidad</span><span class="pain-val" id="pCalidad">0</span></div>
+      </section>
+
+      <div class="filter-bar">
+        <div class="seg-tabs" id="segTabs">
+          <button type="button" class="stab active" data-seg="top6">Top 6 del día</button>
+          <button type="button" class="stab" data-seg="all">Todos (<span id="cntAll">0</span>)</button>
+          <button type="button" class="stab" data-seg="A">Seg. A · Dolor (<span id="cntA">0</span>)</button>
+          <button type="button" class="stab" data-seg="B">Seg. B · Nuevos (<span id="cntB">0</span>)</button>
+          <button type="button" class="stab" data-seg="C">Seg. C · Estables (<span id="cntC">0</span>)</button>
+        </div>
+
+        <select id="selStatusFilter" class="btn-sm">
+          <option value="all">Todos los estados</option>
+          <option value="to_visit" selected>Solo por visitar</option>
+          <option value="visited">Visitados</option>
+          <option value="demo_sent">Demo enviada</option>
+          <option value="closed">Cerrados</option>
+        </select>
+      </div>
+
+      <section class="cards-grid" id="cardsGrid"></section>
+    </main>
+  </div>
+
+  <script
+    src="/arm-prospector.js?v=1"
+    defer
+    onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
+  ></script>
+</body>
+</html>

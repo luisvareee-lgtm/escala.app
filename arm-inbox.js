@@ -822,6 +822,7 @@
     setText('roleBadge', isAdmin ? 'Admin' : 'Operador');
     toggleHidden('roleBadge', false);
     toggleHidden('btnDemoSwitcher', !isAdmin);
+    toggleHidden('btnGoProspector', !isAdmin);
 
     state.modules = data.tenant?.modules || {};
     updateModuleButtons();
