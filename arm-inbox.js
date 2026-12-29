@@ -94,6 +94,22 @@
     return String(s ?? '').replace(/[&<>"']/g, (ch) => map[ch]);
   }
 
+  function extractReviewConfig(tenantObj) {
+    if (!tenantObj || typeof tenantObj !== 'object') return null;
+    const direct = tenantObj.review_config;
+    const fromConfig = tenantObj.config && tenantObj.config.review_config;
+    const fromSettings = tenantObj.settings && tenantObj.settings.review_config;
+    const raw = direct || fromConfig || fromSettings || null;
+    const url = String(
+      (raw && raw.google_review_url) ||
+      tenantObj.google_review_url ||
+      ''
+    ).trim();
+    const tpl = String((raw && raw.message_template) || '').trim();
+    if (!raw && !url) return null;
+    return { google_review_url: url, message_template: tpl };
+  }
+
   function showBootError(err) {
     const msg = err?.message || String(err || 'Error desconocido al iniciar el panel');
     const status = $('jsStatus');
@@ -390,6 +406,11 @@
     state.selectedContact = null;
     state.selectedHandoff = null;
     state.lastMsgSignature = '';
+    // Limpiar configs del negocio anterior para no arrastrar datos cruzados
+    state.reviewConfig = { google_review_url: '', message_template: '' };
+    state.voiceConfig = { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' };
+    updateReviewHeaderButton();
+    updateVoiceButton();
     toggleHidden('activeChat', true);
     toggleHidden('emptyChat', false);
     closeMobileChat();
@@ -798,8 +819,9 @@
       state.voiceConfig = data.tenant.voice_config;
       updateVoiceButton();
     }
-    if (data.tenant?.review_config) {
-      state.reviewConfig = data.tenant.review_config;
+    const parsedReview = extractReviewConfig(data.tenant);
+    if (parsedReview) {
+      state.reviewConfig = parsedReview;
       updateReviewHeaderButton();
     }
     setText('syncLabel', `Actualizado ${fmtTime(new Date().toISOString())}`);
@@ -1097,7 +1119,6 @@
         status.classList.add('ok');
       }
 
-      // Menú desplegable
       on('btnMoreMenu', 'click', (e) => {
         e.stopPropagation();
         const menu = $('moreMenu');
@@ -1115,7 +1136,6 @@
         }
       });
 
-      // Copiar teléfono tocando el título del chat
       on('chatHeaderMeta', 'click', async () => {
         const phone = state.selectedContact?.external_id;
         if (!phone || !navigator.clipboard) return;
@@ -1125,7 +1145,6 @@
         } catch {}
       });
 
-      // Botón flotante para bajar al último mensaje
       const msgBox = $('messagesBox');
       if (msgBox) {
         msgBox.addEventListener('scroll', () => {
@@ -1164,7 +1183,7 @@
         }
       });
 
-      // Modales
+      // Modales Demo
       on('btnDemoSwitcher', 'click', openDemoModal);
       on('btnCloseDemoModal', 'click', closeDemoModal);
       on('btnCancelDemoCreate', 'click', () => setDemoModalTab('list'));
@@ -1179,6 +1198,7 @@
         const name = $('inpNewDemoName') ? $('inpNewDemoName').value.trim() : '';
         if (!name) return;
 
+        const googleReviewUrl = $('inpNewDemoReview') ? $('inpNewDemoReview').value.trim() : '';
         const btn = $('btnCreateQuickDemo');
         if (btn) {
           btn.disabled = true;
@@ -1191,7 +1211,7 @@
             name,
             verticalKey: $('selNewDemoVertical') ? $('selNewDemoVertical').value : 'bazar',
             voiceMode: $('selNewDemoVoice') ? $('selNewDemoVoice').value : 'mirror',
-            googleReviewUrl: $('inpNewDemoReview') ? $('inpNewDemoReview').value.trim() : '',
+            googleReviewUrl,
             phoneNumberId: $('inpDemoPhoneId') ? $('inpDemoPhoneId').value.trim() : '',
             items,
             activateNow: true,
@@ -1201,6 +1221,26 @@
           if ($('inpNewDemoItems')) $('inpNewDemoItems').value = '';
           if ($('inpNewDemoReview')) $('inpNewDemoReview').value = '';
           switchActiveTenantView(res.tenant.slug);
+
+          // Hidratar review_config inmediatamente desde la respuesta o el formulario
+          const createdReview = extractReviewConfig(res.tenant);
+          if (createdReview && createdReview.google_review_url) {
+            state.reviewConfig = createdReview;
+          } else if (googleReviewUrl) {
+            // Respaldo: guardar también vía update_review_config si create_quick_demo no devolvió el campo
+            try {
+              const savedRev = await apiPost('/api/arm/action', {
+                action: 'update_review_config',
+                googleReviewUrl,
+                messageTemplate: '',
+              });
+              state.reviewConfig = savedRev.review_config || { google_review_url: googleReviewUrl, message_template: '' };
+            } catch {
+              state.reviewConfig = { google_review_url: googleReviewUrl, message_template: '' };
+            }
+          }
+          updateReviewHeaderButton();
+
           await loadList();
           closeDemoModal();
           showToast(`"${res.tenant.name}" activado (${res.itemsCreated} ítems).`, 'success');
@@ -1214,6 +1254,7 @@
         }
       });
 
+      // Modal Voz
       on('btnVoiceConfig', 'click', openVoiceModal);
       on('btnCloseVoiceModal', 'click', closeVoiceModal);
       on('btnCancelVoiceModal', 'click', closeVoiceModal);
@@ -1268,6 +1309,7 @@
         }
       });
 
+      // Modal Reseñas
       on('btnReviewConfig', 'click', openReviewModal);
       on('btnCloseReviewModal', 'click', closeReviewModal);
       on('btnCancelReviewModal', 'click', closeReviewModal);
@@ -1306,6 +1348,14 @@
 
       on('btnSendReview', 'click', async () => {
         if (!state.selectedId) return;
+        const btn = $('btnSendReview');
+
+        // Si en memoria local aparece vacío, refrescar del backend antes de abrir el modal
+        if (!String(state.reviewConfig?.google_review_url || '').trim()) {
+          if (btn) btn.disabled = true;
+          try { await loadList(); } catch {} finally { if (btn) btn.disabled = false; }
+        }
+
         if (!String(state.reviewConfig?.google_review_url || '').trim()) {
           showToast('Primero cargá el link de Google Reviews.', 'info');
           openReviewModal();
@@ -1323,7 +1373,6 @@
           return;
         }
 
-        const btn = $('btnSendReview');
         if (btn) btn.disabled = true;
         try {
           await runAction('send_review_request');
@@ -1333,6 +1382,7 @@
         }
       });
 
+      // Modal Catálogo
       on('btnCatalogModal', 'click', openCatalogModal);
       on('btnCloseCatalogModal', 'click', closeCatalogModal);
       on('btnCancelCatalogModal', 'click', closeCatalogModal);
