@@ -1,4 +1,4 @@
-// Motor ARM Core v3.1 (Fase 1: Multi-Rubro + Visión Técnica + Ubicación Nativa) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.2 (Fase 2: Service Mode + Pre-Diagnóstico + Recordatorios) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -12,6 +12,8 @@ import {
 import {
   NON_AGENDA_RE,
   AGENDA_HINT_RE,
+  resolveServiceMode,
+  hasExactAddressOrGps,
   supportsLocationRequest,
   buildServiceIntakePrompt,
   buildMediaVisionPrompt,
@@ -266,16 +268,20 @@ function formatArDateTimeLabel(isoStr) {
   return `${DAY_SHORT_ES[p.dow]} ${pad2(p.day)}/${pad2(p.month)} a las ${pad2(p.hour)}:${pad2(p.minute)} hs`;
 }
 
-function buildConfirmButtonsInteractive(appointmentId, whenLabel, serviceLabel) {
-  const srv = String(serviceLabel || 'tu turno').trim();
+function buildConfirmButtonsInteractive(appointmentId, whenLabel, serviceLabel, serviceMode = 'in_shop') {
+  const isOnSite = serviceMode === 'on_site';
+  const srv = String(serviceLabel || (isOnSite ? 'la visita' : 'tu turno')).trim();
+  const btnTitle = isOnSite ? 'Confirmar visita' : 'Confirmar turno';
+  const bodyTxt = isOnSite
+    ? `Te reservé temporalmente la visita (${srv}) para el ${whenLabel} (válido por ${HOLD_TTL_MINUTES} min). Tocá *${btnTitle}* para dejarla agendada:`
+    : `Te reservé temporalmente ${srv} para el ${whenLabel} (válido por ${HOLD_TTL_MINUTES} min). Tocá *${btnTitle}* para dejarlo fijo en agenda:`;
+
   return {
     type: 'button',
-    body: {
-      text: `Te reservé temporalmente ${srv} para el ${whenLabel} (válido por ${HOLD_TTL_MINUTES} min). Tocá *Confirmar turno* para dejarlo fijo en agenda:`,
-    },
+    body: { text: bodyTxt },
     action: {
       buttons: [
-        { type: 'reply', reply: { id: `confirm_ap|${appointmentId}`, title: 'Confirmar turno' } },
+        { type: 'reply', reply: { id: `confirm_ap|${appointmentId}`, title: btnTitle } },
         { type: 'reply', reply: { id: `change_ap|${appointmentId}`, title: 'Cambiar horario' } },
       ],
     },
@@ -1302,7 +1308,15 @@ async function executeArmTool(env, toolName, args, ctx) {
       const saved = Array.isArray(created) ? created[0] : apRow;
       ctx.lastAppointmentId = saved?.id || null;
       ctx.interactivePayload = null;
-      ctx.locationPayload = extractTenantLocationPin(ctx.tenant);
+      const resolvedMode = resolveServiceMode(ctx.tenant, ctx.collectedSlots);
+      ctx.locationPayload = resolvedMode === 'in_shop' ? extractTenantLocationPin(ctx.tenant) : null;
+      if (resolvedMode === 'on_site' && !hasExactAddressOrGps(ctx.collectedSlots)) {
+        ctx.interactivePayload = {
+          type: 'location_request_message',
+          body: { text: 'Para que podamos llegar sin demoras, tocá el botón de abajo y compartinos tu ubicación exacta:' },
+          action: { name: 'send_location' },
+        };
+      }
 
       // Cerrar/bloquear el flujo de agenda para evitar toques accidentales en selectores viejos
       ctx.collectedSlots = {
@@ -1328,7 +1342,7 @@ async function executeArmTool(env, toolName, args, ctx) {
         appointment_id: saved?.id || null,
         starts_at: apRow.starts_at,
         instruction:
-          'Turno guardado con éxito en la agenda real (/arm-agenda). Confirmale al cliente de forma clara día, hora y servicio. NO invoques escalate_to_human ni pauses el bot.',
+          resolveServiceMode(ctx.tenant, ctx.collectedSlots) === 'on_site' ? 'Visita a domicilio guardada con éxito en la agenda real (/arm-agenda). Confirmale día y franja diciendo que vamos a estar pasando por su domicilio (NUNCA digas te esperamos en el local). NO invoques escalate_to_human.' : 'Turno guardado con éxito en la agenda real (/arm-agenda). Confirmale al cliente de forma clara día, hora y servicio. NO invoques escalate_to_human ni pauses el bot.',
       });
     } catch (err) {
       return JSON.stringify({
@@ -1662,7 +1676,7 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
   const hasKitchenKds = enabledModules.kitchen_kds;
   const hasAppointments = isAppointmentsEnabled(tenant);
   const verticalSection = buildVerticalPromptSection(tenant);
-  const serviceIntakeText = buildServiceIntakePrompt(tenant);
+  const serviceIntakeText = buildServiceIntakePrompt(tenant, collectedSlots);
   const vetSection = serviceIntakeText ? `\n${serviceIntakeText}\n` : '';
   const agendaRule = hasAppointments
     ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y Si el cliente pide cancelar su turno confirmado, usá "cancel_appointment". Si pide cambiarlo, llamá a "get_available_slots" para mostrarle los horarios reales. NUNCA llames a "escalate_to_human" para agendar, reprogramar o cancelar turnos normales.'
@@ -2051,6 +2065,54 @@ export async function runArmOrchestrator(env, input) {
       };
     };
 
+    // 0A) Botón de Recordatorio: "Confirmo asistencia" ([rem_ok:<id>])
+    const remOkMatch = effectiveMessage.match(/\[rem_ok:([0-9a-f-]+)\]/i);
+    if (remOkMatch) {
+      const apId = remOkMatch[1];
+      const nowIso = new Date().toISOString();
+      const rows = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: '*', id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      })) || [];
+      const ap = rows[0];
+      if (!ap || ap.status === 'cancelled') {
+        return saveAiAndReturn('Ese turno figura cancelado. Si querés agendar uno nuevo, escribime y te paso los horarios libres.');
+      }
+      await supabaseRest(env, 'arm_appointments', {
+        method: 'PATCH',
+        params: { id: `eq.${ap.id}` },
+        body: { reminder_confirmed_at: nowIso, updated_at: nowIso },
+      }).catch(() => {});
+      const whenLabel = formatArDateTimeLabel(ap.starts_at);
+      const activeMode = ap.service_mode || resolveServiceMode(tenant, currentSlots);
+      const txt = activeMode === 'on_site'
+        ? `¡Perfecto, gracias por confirmar! Queda confirmada la visita a tu domicilio el *${whenLabel}* (${ap.service_title}).`
+        : `¡Genial, gracias por confirmar! Te esperamos el *${whenLabel}* para ${ap.service_title}.`;
+      return saveAiAndReturn(txt);
+    }
+
+    // 0B) Botón de Recordatorio: "Reprogramar" ([rem_resched:<id>])
+    const remReschedMatch = effectiveMessage.match(/\[rem_resched:([0-9a-f-]+)\]/i);
+    if (remReschedMatch) {
+      const nowIso = new Date().toISOString();
+      const unlockedSlots = {
+        ...currentSlots,
+        booking_state: 'awaiting_slot',
+        booking_unlocked_at: nowIso,
+      };
+      conversation.collected_slots = unlockedSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: unlockedSlots, updated_at: nowIso },
+      }).catch(() => {});
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },
+      })) || [];
+      const slots = computeAvailableSlots(tenant, booked, { daysAhead: 5, durationMin: 60, maxSlots: 10 });
+      const picker = buildWhatsAppSlotsInteractive(tenant.name || 'el local', currentSlots.servicio || currentSlots.pedido_actual || '', slots);
+      return saveAiAndReturn('Sin problema, reprogramamos tu turno. Elegí el nuevo día y horario disponible (al confirmarlo se libera el anterior):', picker);
+    }
+
     // A) Botón "Confirmar turno" ([confirm_ap:<id>])
     const confirmMatch = effectiveMessage.match(/\[confirm_ap:([0-9a-f-]+)\]/i);
     if (confirmMatch) {
@@ -2103,6 +2165,21 @@ export async function runArmOrchestrator(env, input) {
       }).catch(() => {});
 
       const whenLabel = formatArDateTimeLabel(ap.starts_at);
+      const activeMode = resolveServiceMode(tenant, lockedSlots);
+      if (activeMode === 'on_site') {
+        const needsGps = !hasExactAddressOrGps(lockedSlots);
+        const gpsPrompt = needsGps
+          ? {
+              type: 'location_request_message',
+              body: { text: 'Para llegar sin demoras, tocá el botón de abajo y compartinos tu ubicación GPS exacta (o escribinos calle y altura):' },
+              action: { name: 'send_location' },
+            }
+          : null;
+        return saveAiAndReturn(
+          `¡Visita confirmada! Vamos a estar pasando por tu domicilio el *${whenLabel}* por ${ap.service_title}. Si necesitás cambiarla o cancelarla, avisame por acá. ¡Gracias!`,
+          gpsPrompt
+        );
+      }
       return saveAiAndReturn(
         `¡Turno confirmado! Te esperamos el *${whenLabel}* para ${ap.service_title}. Si más adelante necesitás cambiarlo o cancelarlo, escribime por acá. ¡Gracias!`,
         null,
@@ -2210,7 +2287,8 @@ export async function runArmOrchestrator(env, input) {
       }).catch(() => {});
 
       const whenLabel = formatArDateTimeLabel(apRow.starts_at);
-      const confirmButtons = buildConfirmButtonsInteractive(saved.id, whenLabel, serviceTitle);
+      const activeMode = resolveServiceMode(tenant, pendingSlots);
+      const confirmButtons = buildConfirmButtonsInteractive(saved.id, whenLabel, serviceTitle, activeMode);
       return saveAiAndReturn(
         `Pre-reservé ${serviceTitle} para el ${whenLabel} (válido ${HOLD_TTL_MINUTES} min).`,
         confirmButtons,

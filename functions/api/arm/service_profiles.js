@@ -1,5 +1,6 @@
-// Perfiles Operativos y Visión Técnica Multi-Rubro (v28 - Fase 1)
-// Aislamiento estricto: cada rubro recibe únicamente el intake, visión y herramientas que le corresponden.
+// Perfiles Operativos, Pre-diagnóstico, Política de Visita y Modalidad (v29 - Fase 2)
+// Aislamiento estricto: cada negocio usa su propia política (visita fija, descontable, sin cargo o seña)
+// y su modalidad (in_shop en local, on_site a domicilio o hybrid).
 
 import { VET_INTAKE_SYSTEM_PROMPT } from './vet_intake.js';
 
@@ -21,32 +22,91 @@ export function detectServiceSubvertical(tenant) {
   return 'general';
 }
 
-export function supportsLocationRequest(tenant) {
+export function resolveServiceMode(tenant, collectedSlots = {}) {
+  const cfgMode = String(tenant?.agent_config?.service_mode || '').toLowerCase().trim();
+  const slotsText = JSON.stringify(collectedSlots || {}).toLowerCase();
+
+  if (cfgMode === 'on_site') return 'on_site';
+  if (cfgMode === 'in_shop') return 'in_shop';
+  if (cfgMode === 'hybrid') {
+    if (/a\s+domicilio|visita\s+a\s+domicilio|en\s+mi\s+casa|vengan\s+a|pasen\s+por|maps\.google\.com/.test(slotsText)) {
+      return 'on_site';
+    }
+    return 'in_shop';
+  }
+
+  // Detección por nombre/slug o subrubro si el tenant no lo configuró explícitamente
+  const nameAndSlug = `${tenant?.name || ''} ${tenant?.slug || ''}`.toLowerCase();
+  if (/a\s+domicilio|domiciliari/.test(nameAndSlug)) return 'on_site';
+
   const sub = detectServiceSubvertical(tenant);
-  const v = String(tenant?.vertical || '').toLowerCase();
-  return (
-    sub === 'tecnicos' ||
-    sub === 'eventos' ||
-    /gastron|corral|delivery|flete/.test(v)
-  );
+  if (sub === 'tecnicos' || sub === 'eventos') return 'on_site';
+  return 'in_shop';
 }
 
-export function buildServiceIntakePrompt(tenant) {
+export function hasExactAddressOrGps(collectedSlots = {}) {
+  const s = collectedSlots && typeof collectedSlots === 'object' ? collectedSlots : {};
+  const combined = [s.direccion, s.ubicacion, s.domicilio, s.localidad, s.notas_adicionales]
+    .filter(Boolean)
+    .join(' ');
+  if (/maps\.google\.com|goo\.gl\/maps|latitude|ubicación\s+gps/i.test(combined)) return true;
+  // Calle + altura numérica razonable (ej. "Av. Espora 1450" o "Mitre al 320")
+  if (/[a-zA-Záéíóúñ]{3,}\s+(?:al\s+|n[°º]?\s*)?\d{2,5}\b/.test(combined)) return true;
+  return false;
+}
+
+export function supportsLocationRequest(tenant) {
+  const mode = resolveServiceMode(tenant);
+  if (mode === 'on_site') return true;
+  const cfgMode = String(tenant?.agent_config?.service_mode || '').toLowerCase().trim();
+  if (cfgMode === 'hybrid') return true;
+  const v = String(tenant?.vertical || '').toLowerCase();
+  return /gastron|corral|delivery|flete/.test(v);
+}
+
+export function buildVisitFeePolicyPrompt(tenant) {
+  const policy = String(tenant?.agent_config?.visit_fee_policy || 'catalog_defined').toLowerCase().trim();
+  if (policy === 'fixed_fee') {
+    return 'POLÍTICA DE VISITA DEL NEGOCIO: Este profesional cobra una visita fija por ir al domicilio (SIN descuento ni bonificación si se aprueba el trabajo). Informalo siempre con claridad usando el valor del catálogo y NUNCA prometas descuentos sobre la visita.';
+  }
+  if (policy === 'deductible') {
+    return 'POLÍTICA DE VISITA DEL NEGOCIO: El valor de visita/diagnóstico del catálogo se descuenta del total únicamente si el cliente aprueba la reparación.';
+  }
+  if (policy === 'free_quote') {
+    return 'POLÍTICA DE VISITA DEL NEGOCIO: La visita de presupuesto es sin cargo dentro de la zona de cobertura del catálogo. NUNCA pidas seña ni cobres diagnóstico si no figura expresamente en el catálogo.';
+  }
+  if (policy === 'deposit_required') {
+    return 'POLÍTICA DE SEÑA DEL NEGOCIO: Para dejar fija la visita o reserva se requiere seña previa según los datos del catálogo. Informalo antes de confirmar definitivamente.';
+  }
+  return 'POLÍTICA DE HONORARIOS / VISITA / SEÑA: Respetá estrictamente lo que figure en search_knowledge (catálogo oficial de este negocio). NUNCA asumas ni inventes descuentos de visita, presupuestos sin cargo ni señas que no estén escritos en el catálogo.';
+}
+
+export function buildServiceIntakePrompt(tenant, collectedSlots = {}) {
   const sub = detectServiceSubvertical(tenant);
+  const mode = resolveServiceMode(tenant, collectedSlots);
+  const feePolicyLine = buildVisitFeePolicyPrompt(tenant);
+
+  const modeRule = mode === 'on_site'
+    ? 'MODALIDAD A DOMICILIO (CRÍTICO): Vos vas al domicilio del cliente. NUNCA digas "te esperamos en el local" ni "te esperamos"; usá siempre "vamos a estar pasando por tu domicilio" o "coordinamos la visita". Antes o al confirmar, asegurate de tener calle y altura exacta o enviá el botón nativo "request_client_location" para recibir su pin GPS.'
+    : 'MODALIDAD EN LOCAL / CONSULTORIO: El cliente asiste al negocio. Al confirmar turno podés decir "te esperamos" y recordar la dirección del local si la pide.';
 
   if (sub === 'veterinaria') {
-    return VET_INTAKE_SYSTEM_PROMPT;
+    const homeAddon = mode === 'on_site'
+      ? '\n4. TRIAGE A DOMICILIO: Como atendés a domicilio, pedí también dirección exacta (o usá request_client_location) y consultá brevemente antecedentes (desde cuándo tiene el síntoma o si es vacuna/control de rutina), SIN diagnosticar ni recetar medicamentos.'
+      : '';
+    return `${VET_INTAKE_SYSTEM_PROMPT}${homeAddon}\n${modeRule}\n${feePolicyLine}`.trim();
   }
 
   if (sub === 'salud') {
     return `
 PERFIL OPERATIVO — CONSULTORIO / ODONTOLOGÍA / CLÍNICA (ARGENTINA):
-1. Antes de agendar un turno, pedí en forma breve y cordial (máx. 2 preguntas por mensaje):
-   - Motivo de consulta (control, limpieza, urgencia, tratamiento específico).
-   - Si atiende por obra social/prepaga (cuál y plan) o particular, y si es primera vez o paciente del consultorio.
-   - Nombre completo y DNI (si el paciente envía foto del carnet u orden médica, tomá los datos directo de ahí sin volver a pedirlos).
+1. Antes de agendar, pedí de forma breve y cordial (máx. 2 preguntas por mensaje):
+   - Motivo de consulta y breves antecedentes operativos (si es control, primera vez o molestia reciente).
+   - Obra social/prepaga (cuál y plan) o particular, más nombre completo y DNI (si manda foto del carnet u orden médica, tomalo de ahí sin volver a pedirlo).
 2. GUARDRAIL MÉDICO INQUEBRANTABLE: NUNCA diagnostiques enfermedades, NUNCA recetes medicamentos ni indiques dosis. Ante dolor agudo, sangrado fuerte o urgencia real, informá protocolo de guardia o usá escalate_to_human con prioridad "rojo".
-3. Usá siempre get_available_slots antes de proponer horarios y book_appointment para dejar el turno guardado en agenda.
+3. ${modeRule}
+4. ${feePolicyLine}
+5. Usá siempre get_available_slots antes de proponer horarios y book_appointment para dejar el turno guardado en agenda.
 `.trim();
   }
 
@@ -57,8 +117,9 @@ PERFIL OPERATIVO — ESTÉTICA / DEPILACIÓN / SPA:
    - Tratamiento o zona exacta (y si es primera sesión o retoque/mantenimiento).
    - Si tiene alguna sensibilidad o contraindicación básica mencionada en el catálogo.
 2. Si envía foto de referencia (ej. diseño de uñas, corte o color), describí lo visto y confirmá tiempo estimado del turno.
-3. Si el catálogo indica seña para tratamientos largos, informala claramente antes de cerrar.
-4. Usá siempre get_available_slots para mostrar horarios reales y book_appointment para reservar.
+3. ${modeRule}
+4. ${feePolicyLine}
+5. Usá siempre get_available_slots para mostrar horarios reales y book_appointment para reservar.
 `.trim();
   }
 
@@ -68,7 +129,9 @@ PERFIL OPERATIVO — ALQUILER DE CANCHAS / PELOTERO / SALÓN:
 1. Antes de bloquear fecha/horario, verificá:
    - Qué espacio o combo necesita (ej. cancha F5/F7/Pádel o combo de pelotero) y cantidad aproximada de personas/chicos.
    - Día y franja horaria deseada (consultando disponibilidad real con get_available_slots).
-2. Política de seña: si en el catálogo figura seña obligatoria para reservar la cancha o el salón, informá el monto y datos de pago antes de dar la reserva como definitiva. Si envía comprobante de transferencia, pre-validá monto y fecha sin confirmar acreditación bancaria.
+2. ${modeRule}
+3. ${feePolicyLine}
+4. Si envía comprobante de transferencia, pre-validá monto y fecha sin confirmar acreditación bancaria.
 `.trim();
   }
 
@@ -76,22 +139,28 @@ PERFIL OPERATIVO — ALQUILER DE CANCHAS / PELOTERO / SALÓN:
     return `
 PERFIL OPERATIVO — EVENTOS / CATERING / MÚSICA / SHOW:
 1. Para armar un pre-presupuesto y chequear fecha disponible, reuní en pocos pasos:
-   - Fecha del evento, localidad/barrio (podés usar request_client_location para pedir el pin GPS del salón/lugar) y cantidad estimada de invitados.
+   - Fecha del evento, localidad/dirección (usá request_client_location para pedir el pin GPS del salón/lugar) y cantidad estimada de invitados.
    - Duración o tipo de paquete/show deseado.
 2. Si el cliente manda foto del espacio o salón, evaluá accesos o espacio disponible de forma objetiva para orientar el presupuesto.
-3. Usá get_available_slots para chequear disponibilidad y book_appointment para bloquear fecha/visita técnica.
+3. ${modeRule}
+4. ${feePolicyLine}
+5. Usá get_available_slots para chequear disponibilidad y book_appointment para bloquear fecha o visita técnica.
 `.trim();
   }
 
   if (sub === 'tecnicos') {
     return `
 PERFIL OPERATIVO — SERVICIO TÉCNICO / REPARACIONES DEL HOGAR:
-1. Antes de presupuestar o agendar visita, recopilá:
-   - Equipo o problema concreto y si es urgencia.
-   - Invitá al cliente a enviar una FOTO de la etiqueta técnica (marca/modelo/frigorías), del código de error en el display o de la falla visible para orientar mejor el presupuesto.
-   - Barrio/dirección exacta: podés usar la herramienta "request_client_location" para enviar el botón nativo de WhatsApp y recibir su ubicación GPS sin errores.
-2. REGLA COMERCIAL DE PRESUPUESTO POR FOTO: siempre aclarale al cliente que el valor basado en fotos es un rango orientativo (más el costo de visita/diagnóstico si figura en catálogo) y que el presupuesto definitivo se confirma revisando el equipo en el lugar.
-3. Usá get_available_slots para ofrecer franjas reales de visita y book_appointment para agendarla.
+1. PRE-DIAGNÓSTICO DE OFICIO (CLAVE ANTES DE AGENDAR):
+   - Apoyate en tu conocimiento técnico real para hacer UN solo bloque corto de 2 o 3 preguntas concretas de antecedentes según el equipo (ej. en heladera: si arranca el motor o hace "clic" y corta, si prende luz interior, si enfrió de golpe o de a poco, si ya le cargaron gas antes; en aire: código de error en display, si tira aire ambiente o congela caño).
+   - Guardá esos síntomas en update_slots (notas_adicionales) para que el técnico llegue preparado con herramientas/repuestos.
+   - SEGURIDAD: NUNCA le pidas al cliente que desarme equipos, toque cables/corriente ni manipule gas.
+2. FOTO TÉCNICA Y PRESUPUESTO ORIENTATIVO:
+   - Invitá al cliente a mandar foto de la etiqueta técnica (marca/modelo/frigorías), código de error o falla visible.
+   - Aclarale siempre que cualquier valor estimado por foto es orientativo y el presupuesto final se confirma revisando el equipo en el lugar.
+3. ${modeRule}
+4. ${feePolicyLine}
+5. Usá get_available_slots para ofrecer franjas reales de visita y book_appointment para agendarla.
 `.trim();
   }
 
@@ -107,7 +176,7 @@ export function buildMediaVisionPrompt(tenant, guardrails = {}) {
 1) Clasificá el tipo: ETIQUETA_TECNICA, CODIGO_ERROR, FALLA_FISICA, COMPROBANTE_PAGO, LISTA_MATERIALES u OTRO.
 2) Si es una etiqueta técnica o placa de características, transcribí con precisión: marca, modelo, número de serie, capacidad (frigorías/BTU/litros/kg/watts), voltaje y gas refrigerante si figura.
 3) Si es un display o tablero, transcribí exactamente el código de error o luces encendidas.
-4) Si es una foto de falla física (cañería, fuga, tablero eléctrico, placa quemada, rotura), describí objetivamente los componentes y daños visibles para ayudar a estimar repuestos/mano de obra, aclarando cualquier dato que requiera verificación presencial.
+4) Si es una foto de falla física o equipo antiguo (heladera, aire, lavarropas, tablero, cañería), describí marca/tipo visible, antigüedad aproximada y síntomas o daños observables para ayudar al técnico a llevar repuestos, aclarando qué requiere chequeo presencial.
 5) Si es un comprobante de pago, extraé monto, fecha/hora, emisor, destinatario y operación (modo "${receiptMode}", solo pre-validación).
 No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respondé en texto plano, ordenado y conciso.`;
   }

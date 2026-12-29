@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.4 (Fase 1: Native Location + Zero Duplicate Bubble) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.5 (Fase 2: Recordatorios Interactivos + Service Mode) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -371,6 +371,20 @@ function extractIncomingPayload(msg) {
       const apId = replyId.slice(10).trim();
       return {
         text: `Prefiero elegir otro horario [change_ap:${apId}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('rem_ok|')) {
+      const apId = replyId.slice(7).trim();
+      return {
+        text: `Confirmo asistencia [rem_ok:${apId}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('rem_resched|')) {
+      const apId = replyId.slice(12).trim();
+      return {
+        text: `Necesito reprogramar mi turno [rem_resched:${apId}]`,
         mediaMeta: null,
       };
     }
