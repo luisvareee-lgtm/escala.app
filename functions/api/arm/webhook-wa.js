@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.3 (Confirmed Holds + Anti-Accidental Tap) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.4 (Fase 1: Native Location + Zero Duplicate Bubble) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -422,6 +422,21 @@ function extractIncomingPayload(msg) {
     };
   }
 
+  if (msg.type === 'location' && msg.location) {
+    const lat = msg.location.latitude;
+    const lng = msg.location.longitude;
+    const name = String(msg.location.name || '').trim();
+    const addr = String(msg.location.address || '').trim();
+    const mapsLink = (lat !== undefined && lng !== undefined)
+      ? `https://maps.google.com/?q=${lat},${lng}`
+      : '';
+    const detail = [name, addr].filter(Boolean).join(' — ');
+    return {
+      text: `📍 [Ubicación GPS compartida]: ${detail ? `${detail} ` : ''}${mapsLink}`.trim(),
+      mediaMeta: null,
+    };
+  }
+
   return { text: '', mediaMeta: null };
 }
 
@@ -528,8 +543,8 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       ? result.bubbles.map((b) => String(b || '').trim()).filter(Boolean)
       : [];
 
-    if (bubbles.length === 0) {
-      console.warn('[WA] runArmOrchestrator devolvió bubbles vacío para', msg.from);
+    if (bubbles.length === 0 && !result.interactivePayload && !result.locationPayload) {
+      console.warn('[WA] runArmOrchestrator devolvió respuesta vacía para', msg.from);
       return;
     }
 
@@ -537,6 +552,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
     let sentVoice = false;
 
     if (
+      bubbles.length > 0 &&
       shouldSendAsVoice({
         mode: result.voiceConfig?.mode,
         incomingMediaType: activeMediaType,
@@ -593,16 +609,32 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       }
     }
 
-    // Enviar Lista Interactiva con botón "Elegir horario" (si get_available_slots la preparó)
+    // Enviar mensaje interactivo nativo (Lista de horarios, Botones de confirmación o Solicitud de ubicación GPS)
     if (result.interactivePayload) {
-      await sleep(350);
+      if (bubbles.length > 0) await sleep(300);
       const sentInteractive = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
         type: 'interactive',
         interactive: result.interactivePayload,
       });
-      if (!sentInteractive.ok) {
-        console.error('No se pudo enviar lista interactiva de horarios');
+      if (sentInteractive.ok && sentInteractive.resolvedTo) {
+        targetTo = sentInteractive.resolvedTo;
+      } else if (!sentInteractive.ok) {
+        console.error('No se pudo enviar mensaje interactivo:', result.interactivePayload?.type);
       }
+    }
+
+    // Enviar pin nativo de ubicación del local (si el turno quedó confirmado y el tenant cargó coordenadas)
+    if (result.locationPayload && result.locationPayload.latitude && result.locationPayload.longitude) {
+      await sleep(300);
+      await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+        type: 'location',
+        location: {
+          latitude: Number(result.locationPayload.latitude),
+          longitude: Number(result.locationPayload.longitude),
+          name: String(result.locationPayload.name || tenant.tenantSlug || 'Ubicación').slice(0, 100),
+          address: String(result.locationPayload.address || '').slice(0, 200),
+        },
+      });
     }
 
     for (const mediaUrl of result.mediaUrls || []) {

@@ -12,7 +12,7 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, x-arm-key, x-arm-tenant',
 };
 
-const ALLOWED_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios']);
+const ALLOWED_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos']);
 const VALID_STATUSES = ['pending', 'confirmed', 'completed', 'cancelled', 'no_show'];
 
 function json(data, status = 200) {
@@ -70,7 +70,7 @@ async function sbReq(env, method, path, body = null, extraHeaders = {}) {
 }
 
 const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
-const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|estet|salud|odont|clinic|medic|consultor|servic|tecnic|taller/i;
+const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|cancha|futbol|padel|peloter|salon|alquiler|event|catering|music|show|servic|tecnic|taller|plomer|electr|aire|reparac/i;
 
 function isAppointmentsEnabledForTenant(tenant) {
   if (!tenant) return false;

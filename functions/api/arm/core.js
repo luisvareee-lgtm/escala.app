@@ -1,4 +1,4 @@
-// Motor ARM Core v3.0 (Agenda State Machine + 10m Hold + Anti-Accidental Tap) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.1 (Fase 1: Multi-Rubro + Visión Técnica + Ubicación Nativa) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -6,17 +6,20 @@ import {
   analyzeConfirmationGuardrail,
 } from './vertical-profiles.js';
 import {
-  VET_INTAKE_SYSTEM_PROMPT,
   checkWeightSanity,
   inferPetSize,
 } from './vet_intake.js';
+import {
+  NON_AGENDA_RE,
+  AGENDA_HINT_RE,
+  supportsLocationRequest,
+  buildServiceIntakePrompt,
+  buildMediaVisionPrompt,
+} from './service_profiles.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
-const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios']);
-
-const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
-const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|estet|salud|odont|clinic|medic|consultor|servic|tecnic|taller/i;
+const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos']);
 
 function isAppointmentsEnabled(tenant) {
   if (!tenant) return false;
@@ -29,6 +32,21 @@ function isAppointmentsEnabled(tenant) {
   const rawMods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
   if (rawMods.appointments === true) return true;
   return tenant.agent_config?.modules_enabled?.appointments === true;
+}
+
+
+function extractTenantLocationPin(tenant) {
+  const loc = tenant?.agent_config?.location || tenant?.agent_config?.business_location || null;
+  if (!loc || typeof loc !== 'object') return null;
+  const lat = Number(loc.latitude ?? loc.lat);
+  const lng = Number(loc.longitude ?? loc.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return {
+    latitude: lat,
+    longitude: lng,
+    name: String(loc.name || tenant.name || 'Ubicación').trim(),
+    address: String(loc.address || '').trim(),
+  };
 }
 
 function isVetTenant(tenant) {
@@ -630,6 +648,27 @@ function buildToolDefinitions(tenant) {
 
   }
 
+  if (supportsLocationRequest(tenant)) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'request_client_location',
+        description:
+          'Envía un botón nativo de WhatsApp ("Enviar ubicación") para que el cliente comparta su pin de GPS sin errores de tipeo. Úsala en servicios técnicos a domicilio, eventos/catering o entregas cuando necesites la dirección exacta.',
+        parameters: {
+          type: 'object',
+          properties: {
+            prompt_text: {
+              type: 'string',
+              description: 'Texto breve y amable que acompaña al botón de ubicación (máx. 140 caracteres).',
+            },
+          },
+          required: [],
+        },
+      },
+    });
+  }
+
   tools.push({
     type: 'function',
     function: {
@@ -846,13 +885,8 @@ async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
     .toLowerCase();
 
   const prompt = isAudio
-    ? `Transcribí con máxima fidelidad al español argentino este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). Respetá exactamente cantidades, productos, pesos, barrios y modismos locales sin inventar palabras. Si está vacío o es completamente inaudible, respondé exactamente "[AUDIO_INAUDIBLE]". Devolvé únicamente la transcripción.`
-    : `Analizá esta imagen o documento enviado por WhatsApp a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}).
-1) Clasificá el tipo: LISTA_PEDIDO, COMPROBANTE_PAGO, PRODUCTO_O_RECLAMO, DOCUMENTO u OTRO.
-2) Si es una lista (incluso manuscrita), transcribí cada ítem y cantidad con precisión.
-3) Si es un comprobante de transferencia/pago, extraé: monto, fecha/hora, emisor, destinatario/CBU/alias y número de operación (recordando que el modo es "${guardrails.receipt_vision_mode || 'pre_validate_only'}": solo pre-validación, nunca confirmar acreditación).
-4) Si es foto de un producto, rotura o problema, describí objetivamente lo visible.
-No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respondé en texto plano y conciso.`;
+    ? `Transcribí con máxima fidelidad al español argentino este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). Respetá exactamente cantidades, productos, pesos, horarios, barrios y modismos locales sin inventar palabras. Si está vacío o es completamente inaudible, respondé exactamente "[AUDIO_INAUDIBLE]". Devolvé únicamente la transcripción.`
+    : buildMediaVisionPrompt(tenant, guardrails);
 
   for (const model of candidateQueue) {
     const controller = new AbortController();
@@ -1268,6 +1302,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       const saved = Array.isArray(created) ? created[0] : apRow;
       ctx.lastAppointmentId = saved?.id || null;
       ctx.interactivePayload = null;
+      ctx.locationPayload = extractTenantLocationPin(ctx.tenant);
 
       // Cerrar/bloquear el flujo de agenda para evitar toques accidentales en selectores viejos
       ctx.collectedSlots = {
@@ -1449,6 +1484,25 @@ async function executeArmTool(env, toolName, args, ctx) {
     }
   }
 
+  if (toolName === 'request_client_location') {
+    const bodyText = String(
+      args.prompt_text ||
+      'Tocá el botón de abajo para compartir tu ubicación exacta así coordinamos sin errores:'
+    ).trim().slice(0, 240);
+
+    ctx.interactivePayload = {
+      type: 'location_request_message',
+      body: { text: bodyText },
+      action: { name: 'send_location' },
+    };
+
+    return JSON.stringify({
+      ok: true,
+      instruction:
+        'Se enviará el botón nativo "Enviar ubicación" debajo de tu respuesta. Mantené tu texto breve (1 línea) sin repetir el pedido dos veces.',
+    });
+  }
+
   if (toolName === 'escalate_to_human') {
     const priority = args.priority === 'rojo' ? 'rojo' : 'amarillo';
     const reason = String(args.reason || 'derivacion_agente');
@@ -1607,10 +1661,9 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
   const hasCatalog = enabledModules.catalog_search;
   const hasKitchenKds = enabledModules.kitchen_kds;
   const hasAppointments = isAppointmentsEnabled(tenant);
-  const isVet = isVetTenant(tenant);
   const verticalSection = buildVerticalPromptSection(tenant);
-
-  const vetSection = isVet ? `\n${VET_INTAKE_SYSTEM_PROMPT}\n` : '';
+  const serviceIntakeText = buildServiceIntakePrompt(tenant);
+  const vetSection = serviceIntakeText ? `\n${serviceIntakeText}\n` : '';
   const agendaRule = hasAppointments
     ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y Si el cliente pide cancelar su turno confirmado, usá "cancel_appointment". Si pide cambiarlo, llamá a "get_available_slots" para mostrarle los horarios reales. NUNCA llames a "escalate_to_human" para agendar, reprogramar o cancelar turnos normales.'
     : (hasKitchenKds
@@ -1967,7 +2020,7 @@ export async function runArmOrchestrator(env, input) {
   if (appointmentsEnabledNow && effectiveMessage) {
     await expireStalePendingAppointments(env, tenant.id);
 
-    const saveAiAndReturn = async (replyText, interactivePayload = null) => {
+    const saveAiAndReturn = async (replyText, interactivePayload = null, { skipBubble = false, locationPayload = null } = {}) => {
       const nowIso = new Date().toISOString();
       await supabaseRest(env, 'arm_messages', {
         method: 'POST',
@@ -1988,9 +2041,10 @@ export async function runArmOrchestrator(env, input) {
         skipped: false,
         conversationId: conversation.id,
         status: 'ai_active',
-        bubbles: [replyText],
+        bubbles: skipBubble ? [] : [replyText],
         mediaUrls: [],
         interactivePayload,
+        locationPayload,
         collectedSlots: conversation.collected_slots || {},
         voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
         debug: { fastPath: true },
@@ -2050,7 +2104,9 @@ export async function runArmOrchestrator(env, input) {
 
       const whenLabel = formatArDateTimeLabel(ap.starts_at);
       return saveAiAndReturn(
-        `¡Turno confirmado! Te esperamos el *${whenLabel}* para ${ap.service_title}. Si más adelante necesitás cambiarlo o cancelarlo, escribime por acá. ¡Gracias!`
+        `¡Turno confirmado! Te esperamos el *${whenLabel}* para ${ap.service_title}. Si más adelante necesitás cambiarlo o cancelarlo, escribime por acá. ¡Gracias!`,
+        null,
+        { locationPayload: extractTenantLocationPin(tenant) }
       );
     }
 
@@ -2156,8 +2212,9 @@ export async function runArmOrchestrator(env, input) {
       const whenLabel = formatArDateTimeLabel(apRow.starts_at);
       const confirmButtons = buildConfirmButtonsInteractive(saved.id, whenLabel, serviceTitle);
       return saveAiAndReturn(
-        `Pre-reservé *${serviceTitle}* para el *${whenLabel}*. Confirmame en el botón de abajo (si no confirmás en ${HOLD_TTL_MINUTES} minutos, el lugar se libera automáticamente).`,
-        confirmButtons
+        `Pre-reservé ${serviceTitle} para el ${whenLabel} (válido ${HOLD_TTL_MINUTES} min).`,
+        confirmButtons,
+        { skipBubble: true }
       );
     }
   }
@@ -2214,6 +2271,7 @@ export async function runArmOrchestrator(env, input) {
     lastOrderNumber: null,
     lastAppointmentId: null,
     interactivePayload: null,
+    locationPayload: null,
     toolsCalled: [],
   };
 
@@ -2226,10 +2284,11 @@ export async function runArmOrchestrator(env, input) {
     let json = null;
     let lastError = '';
 
-    for (let round = 0; round < 1 && !json; round++) {
+    for (let round = 0; round < 2 && !json; round++) {
+      if (round > 0) await sleep(550);
       for (const candidateModel of candidateQueue) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 7000);
+        const timeoutId = setTimeout(() => controller.abort(), 7500);
         try {
           const res = await fetch(endpoint, {
             method: 'POST',
@@ -2419,6 +2478,7 @@ export async function runArmOrchestrator(env, input) {
     bubbles,
     mediaUrls: toolCtx.mediaQueue,
     interactivePayload: toolCtx.interactivePayload || null,
+    locationPayload: toolCtx.locationPayload || null,
     collectedSlots: toolCtx.collectedSlots,
     voiceConfig: {
       mode: voiceMode,
