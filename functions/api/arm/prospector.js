@@ -1,6 +1,6 @@
 // API del Módulo Prospector (/arm-prospector) — Exclusivo Admin (ARM_PANEL_KEY)
-// v17c: Cero concurrencia excesiva (1 conexión saliente a la vez para evitar HTTP 502 en Cloudflare Workers),
-// timeouts estrictos en cada fetch, análisis rápido con Gemini y respaldo heurístico de dolores sobre reseñas.
+// v18: Soporte nativo para Serper.dev (SERPER_API_KEY — 2.500 consultas gratis sin tarjeta ni Google Cloud Billing)
+// + respaldo automático para Google Places API (GOOGLE_PLACES_API_KEY) si se configura.
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -49,6 +49,14 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 7000) {
   }
 }
 
+function getActiveProvider(env) {
+  const serperKey = String(env.SERPER_API_KEY || '').trim();
+  if (serperKey) return { provider: 'serper', apiKey: serperKey };
+  const googleKey = String(env.GOOGLE_PLACES_API_KEY || '').trim();
+  if (googleKey) return { provider: 'google_places', apiKey: googleKey };
+  return { provider: 'none', apiKey: '' };
+}
+
 function checkAdminAuth(request, env) {
   const adminKey = String(env.ARM_PANEL_KEY || '').trim();
   const provided = String(request.headers.get('x-arm-key') || '').trim();
@@ -95,6 +103,193 @@ async function sbReq(env, method, path, body = null, extraHeaders = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+// ===========================================================================
+// PROVEEDOR 1: SERPER.DEV (sin tarjeta ni Google Cloud Billing)
+// ===========================================================================
+function translateSerperError(status, rawBody) {
+  let msg = '';
+  try {
+    const parsed = JSON.parse(rawBody);
+    msg = String(parsed?.message || parsed?.error || '');
+  } catch {
+    msg = String(rawBody || '').slice(0, 200);
+  }
+  if (status === 401 || status === 403) {
+    return `Serper.dev rechazó la clave SERPER_API_KEY (${status}). Verificá que copiaste bien la API Key desde serper.dev/api-key y reintentá la implementación en Cloudflare.`;
+  }
+  if (/credit|quota|limit|balance/i.test(msg)) {
+    return `Serper.dev indicó que se agotaron los créditos de la cuenta: ${msg}`;
+  }
+  return `Serper.dev (${status}): ${msg || 'Error consultando Google Maps'}`;
+}
+
+async function runSerperMapsSingle(apiKey, textQuery, verticalKey) {
+  const endpoints = ['https://google.serper.dev/maps', 'https://google.serper.dev/places'];
+  let rawPlaces = [];
+
+  for (let i = 0; i < endpoints.length; i++) {
+    const endpoint = endpoints[i];
+    const payload = endpoint.endsWith('/places')
+      ? { q: textQuery, gl: 'ar', hl: 'es', num: 10 }
+      : { q: textQuery, gl: 'ar', hl: 'es' };
+
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: {
+          'X-API-KEY': apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      },
+      6500
+    );
+
+    const raw = await res.text();
+    if (!res.ok) {
+      throw new Error(translateSerperError(res.status, raw));
+    }
+
+    let parsed = {};
+    try { parsed = JSON.parse(raw); } catch {}
+    rawPlaces = Array.isArray(parsed.places) ? parsed.places : [];
+    if (rawPlaces.length > 0) break;
+  }
+
+  return rawPlaces.map((p) => {
+    const rawPlaceId = String(p.placeId || p.place_id || '').trim();
+    const cid = String(p.cid || '').trim();
+    const fid = String(p.fid || '').trim();
+    const stableId = rawPlaceId || (cid ? `cid:${cid}` : (fid ? `fid:${fid}` : ''));
+
+    const name = String(p.title || p.name || 'Sin nombre').trim();
+    const address = String(p.address || '').trim();
+    const phone = String(p.phoneNumber || p.phone || '').trim();
+    const website = String(p.website || '').trim();
+    const ratingVal = p.rating !== undefined && p.rating !== null && p.rating !== ''
+      ? Number(p.rating)
+      : null;
+    const rating = Number.isFinite(ratingVal) ? ratingVal : null;
+    const ratingCount = Number(p.ratingCount ?? p.reviewsCount ?? p.userRatingCount ?? 0) || 0;
+
+    const hoursObj = p.openingHours || p.hours || null;
+    const hasHours = Boolean(
+      hoursObj && (Array.isArray(hoursObj) ? hoursObj.length > 0 : Object.keys(hoursObj).length > 0)
+    );
+
+    const mapsUrl = rawPlaceId
+      ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(rawPlaceId)}`
+      : (cid
+          ? `https://maps.google.com/?cid=${encodeURIComponent(cid)}`
+          : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${address}`)}`);
+
+    const reviewUrl = rawPlaceId
+      ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(rawPlaceId)}`
+      : (cid ? `https://maps.google.com/?cid=${encodeURIComponent(cid)}` : '');
+
+    return {
+      place_id: stableId,
+      name,
+      vertical_key: verticalKey,
+      address,
+      phone,
+      website,
+      google_maps_url: mapsUrl,
+      google_review_url: reviewUrl,
+      rating,
+      user_rating_count: ratingCount,
+      has_hours: hasHours,
+      has_phone: Boolean(phone),
+      sample_reviews: [],
+      _cid: cid,
+      _fid: fid,
+      _rawPlaceId: rawPlaceId,
+    };
+  }).filter((p) => p.place_id);
+}
+
+async function fetchSerperReviewsForPlace(apiKey, place) {
+  const idPayload = place._cid
+    ? { cid: place._cid }
+    : (place._fid ? { fid: place._fid } : (place._rawPlaceId ? { placeId: place._rawPlaceId } : null));
+
+  if (!idPayload) return [];
+
+  try {
+    const res = await fetchWithTimeout(
+      'https://google.serper.dev/reviews',
+      {
+        method: 'POST',
+        headers: {
+          'X-API-KEY': apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ...idPayload,
+          gl: 'ar',
+          hl: 'es',
+        }),
+      },
+      5000
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data.reviews) ? data.reviews : [];
+    return list.slice(0, 5).map((r) => ({
+      rating: Number(r.rating || 0),
+      text: String(r.snippet || r.text || '').trim().slice(0, 240),
+      when: String(r.date || r.relativeDate || '').trim(),
+      author: String(r.user?.name || r.author || '').trim(),
+    })).filter((r) => r.text || r.rating > 0);
+  } catch {
+    return [];
+  }
+}
+
+async function searchWithSerperForVertical(apiKey, zoneQuery, verticalKey, maxResults = 6) {
+  const terms = VERTICAL_SEARCH_TERMS[verticalKey] || [verticalKey];
+  const collected = [];
+  const errors = [];
+  const seen = new Set();
+
+  for (const term of terms) {
+    if (collected.length >= maxResults) break;
+    try {
+      const batch = await runSerperMapsSingle(apiKey, `${term} en ${zoneQuery}`, verticalKey);
+      for (const p of batch) {
+        if (!seen.has(p.place_id) && collected.length < maxResults) {
+          seen.add(p.place_id);
+          collected.push(p);
+        }
+      }
+    } catch (err) {
+      errors.push(err.name === 'AbortError' ? 'Timeout consultando Serper.dev (>6.5s).' : (err.message || String(err)));
+      if (/SERPER_API_KEY|créditos/i.test(errors[errors.length - 1])) break;
+    }
+  }
+
+  // Enriquecer con reseñas reales (máx 5 locales por rubro para mantener velocidad y ahorrar créditos)
+  // Prioriza locales con reseñas y puntaje desequilibrado o pocos reviews
+  const candidatesForReviews = collected
+    .filter((p) => p.user_rating_count > 0)
+    .sort((a, b) => {
+      const aPri = (a.rating !== null && a.rating <= 4.4 ? 0 : 1) + (a.user_rating_count <= 5 ? 0 : 0.5);
+      const bPri = (b.rating !== null && b.rating <= 4.4 ? 0 : 1) + (b.user_rating_count <= 5 ? 0 : 0.5);
+      return aPri - bPri;
+    })
+    .slice(0, 5);
+
+  for (const place of candidatesForReviews) {
+    place.sample_reviews = await fetchSerperReviewsForPlace(apiKey, place);
+  }
+
+  return { places: collected, errors };
+}
+
+// ===========================================================================
+// PROVEEDOR 2 (RESPALDO): GOOGLE PLACES API (NEW)
+// ===========================================================================
 function translatePlacesError(status, rawBody) {
   let message = '';
   try {
@@ -106,21 +301,15 @@ function translatePlacesError(status, rawBody) {
 
   const lower = message.toLowerCase();
   if (lower.includes('has not been used') || lower.includes('is disabled') || lower.includes('places-backend')) {
-    return `Google Cloud rechazó la consulta (${status}): habilitá "Places API (New)" en Biblioteca de APIs (la "Places API" vieja no sirve). Detalle: ${message}`;
+    return `Google Cloud rechazó la consulta (${status}): habilitá "Places API (New)" en Biblioteca de APIs. Detalle: ${message}`;
   }
-  if (lower.includes('billing')) {
-    return `Google Cloud requiere facturación activa en el proyecto para usar Places API (New). Detalle: ${message}`;
-  }
-  if (lower.includes('referer') || lower.includes('referrer') || lower.includes('blocked')) {
-    return `La API key tiene restricción de sitios web (HTTP referrer) o de API que bloquea a Cloudflare. En Google Cloud dejá "Restricciones de aplicación" en "Ninguna" y solo restringí la API a "Places API (New)". Detalle: ${message}`;
-  }
-  if (lower.includes('api key not valid') || (status === 400 && lower.includes('key'))) {
-    return `La GOOGLE_PLACES_API_KEY guardada en Cloudflare es inválida o tiene espacios extra. Detalle: ${message}`;
+  if (lower.includes('billing') || status === 403) {
+    return `Google Places API (${status}): ${message || 'Permiso denegado'}. Sugerencia: cargá SERPER_API_KEY (gratis en serper.dev sin tarjeta) en Cloudflare para evitar Google Cloud Billing.`;
   }
   return `Google Places API (${status}): ${message || 'Error desconocido'}`;
 }
 
-async function runSinglePlacesQuery(apiKey, textQuery, verticalKey, maxResults) {
+async function runSingleGooglePlacesQuery(apiKey, textQuery, verticalKey, maxResults) {
   const res = await fetchWithTimeout(
     'https://places.googleapis.com/v1/places:searchText',
     {
@@ -152,9 +341,7 @@ async function runSinglePlacesQuery(apiKey, textQuery, verticalKey, maxResults) 
   );
 
   const raw = await res.text();
-  if (!res.ok) {
-    throw new Error(translatePlacesError(res.status, raw));
-  }
+  if (!res.ok) throw new Error(translatePlacesError(res.status, raw));
 
   let parsed = {};
   try { parsed = JSON.parse(raw); } catch {}
@@ -189,18 +376,17 @@ async function runSinglePlacesQuery(apiKey, textQuery, verticalKey, maxResults) 
   }).filter((p) => p.place_id);
 }
 
-async function searchPlacesForVertical(apiKey, zoneQuery, verticalKey, maxResults = 6) {
+async function searchWithGoogleForVertical(apiKey, zoneQuery, verticalKey, maxResults = 6) {
   const terms = VERTICAL_SEARCH_TERMS[verticalKey] || [verticalKey];
   const collected = [];
   const errors = [];
   const seen = new Set();
 
-  // Ejecución secuencial: nunca dispara más de 1 conexión simultánea en Cloudflare Workers
   for (const term of terms) {
     if (collected.length >= maxResults) break;
     const needed = Math.min(10, Math.max(3, maxResults - collected.length + 1));
     try {
-      const batch = await runSinglePlacesQuery(apiKey, `${term} en ${zoneQuery}`, verticalKey, needed);
+      const batch = await runSingleGooglePlacesQuery(apiKey, `${term} en ${zoneQuery}`, verticalKey, needed);
       for (const p of batch) {
         if (!seen.has(p.place_id) && collected.length < maxResults) {
           seen.add(p.place_id);
@@ -209,16 +395,16 @@ async function searchPlacesForVertical(apiKey, zoneQuery, verticalKey, maxResult
       }
     } catch (err) {
       errors.push(err.name === 'AbortError' ? 'Timeout consultando Google Places (>6.5s).' : (err.message || String(err)));
-      // Si es error de clave/permiso/billing, cortar enseguida sin reintentar más términos
-      if (/Google Cloud|API key|facturación|habilitá/i.test(errors[errors.length - 1])) {
-        break;
-      }
+      if (/Google Cloud|Google Places API \(403\)|SERPER_API_KEY/i.test(errors[errors.length - 1])) break;
     }
   }
 
   return { places: collected, errors };
 }
 
+// ===========================================================================
+// ANÁLISIS HEURÍSTICO + GEMINI
+// ===========================================================================
 function detectPainTagsFromReviews(reviews = []) {
   const found = new Set();
   for (const r of reviews) {
@@ -313,7 +499,7 @@ Analizá estos comercios y devolvé SOLO JSON válido:
 Reglas:
 - pain_tags solo de: ["atencion","reclamos","calidad","demoras","retencion","visitas"]. [] si no hay evidencia.
 - segment: "A" dolor comprobado (quejas o <=4.3 con >=15 reseñas), "B" 0 a 5 reseñas, "C" estable (4.4-5.0 con volumen).
-- ai_diagnosis: máximo 2 líneas concretas en español rioplatense basadas en las reseñas reales.
+- ai_diagnosis: máximo 2 líneas concretas en español rioplatense basadas en las reseñas reales (sin inventar quejas).
 - ai_pitch: 1 frase directa para decirle al dueño en el mostrador.
 Comercios:
 ${JSON.stringify(compactInput)}`;
@@ -372,7 +558,6 @@ ${JSON.stringify(compactInput)}`;
     }
     return map;
   } catch {
-    // Si Gemini tarda >7s o está saturado, el respaldo heurístico ya cubre todo sin colgar Cloudflare
     return {};
   }
 }
@@ -413,10 +598,13 @@ export async function onRequestGet({ request, env }) {
 
     const prospects = (await sbReq(env, 'GET', path)) || [];
     const stats = buildStats(prospects);
+    const active = getActiveProvider(env);
 
     return json({
       ok: true,
-      hasPlacesKey: Boolean(String(env.GOOGLE_PLACES_API_KEY || '').trim()),
+      provider: active.provider,
+      hasSearchKey: active.provider !== 'none',
+      hasPlacesKey: active.provider !== 'none',
       prospects,
       stats,
     });
@@ -434,14 +622,14 @@ export async function onRequestPost({ request, env }) {
     const { action } = body || {};
     if (!action) return json({ ok: false, error: 'Falta action' }, 400);
 
-    // 1. Escanear zona (recomendado 1 rubro por llamada desde el frontend para máxima velocidad)
+    // 1. Escanear zona con Serper.dev (o Google Places si está activo) + Gemini
     if (action === 'scan_zone') {
-      const placesKey = String(env.GOOGLE_PLACES_API_KEY || '').trim();
-      if (!placesKey) {
+      const { provider, apiKey } = getActiveProvider(env);
+      if (provider === 'none') {
         return json(
           {
             ok: false,
-            error: 'Falta configurar GOOGLE_PLACES_API_KEY en Cloudflare Pages (Configuración -> Variables y secretos) y reintentar la implementación.',
+            error: 'Falta configurar SERPER_API_KEY en Cloudflare Pages (registrate gratis sin tarjeta en serper.dev, copiá tu API Key y cargala como Secreto en Variables y secretos).',
           },
           400
         );
@@ -461,16 +649,18 @@ export async function onRequestPost({ request, env }) {
       const uniqueMap = new Map();
       const allErrors = [];
 
-      // Búsqueda secuencial por rubro para evitar saturar conexiones en Cloudflare
       for (const v of requestedVerticals) {
-        const resObj = await searchPlacesForVertical(placesKey, zoneQuery, v, maxPerVertical);
+        const resObj = provider === 'serper'
+          ? await searchWithSerperForVertical(apiKey, zoneQuery, v, maxPerVertical)
+          : await searchWithGoogleForVertical(apiKey, zoneQuery, v, maxPerVertical);
+
         for (const p of resObj.places || []) {
           if (!uniqueMap.has(p.place_id)) uniqueMap.set(p.place_id, p);
         }
         for (const e of resObj.errors || []) {
           if (e && !allErrors.includes(e)) allErrors.push(e);
         }
-        if (allErrors.some((e) => /Google Cloud|API key|facturación|habilitá/i.test(e))) {
+        if (allErrors.some((e) => /SERPER_API_KEY|créditos|Google Cloud|Google Places API \(403\)/i.test(e))) {
           break;
         }
       }
@@ -483,14 +673,14 @@ export async function onRequestPost({ request, env }) {
         }
         return json({
           ok: true,
+          provider,
           scannedCount: 0,
           prospects: [],
           stats: buildStats([]),
-          note: `Google Places respondió sin resultados para "${zoneQuery}". Probá acortar la zona (ej: "Burzaco, Buenos Aires").`,
+          note: `Sin resultados para "${zoneQuery}". Probá acortar la zona (ej: "Burzaco, Buenos Aires").`,
         });
       }
 
-      // Análisis IA en 1 sola llamada rápida (máx 8 comercios por request) + respaldo heurístico
       const aiMap = await analyzeBatchWithGemini(env, uniquePlaces);
 
       const nowIso = new Date().toISOString();
@@ -535,6 +725,7 @@ export async function onRequestPost({ request, env }) {
       const sorted = (saved || []).sort((a, b) => (b.score || 0) - (a.score || 0));
       return json({
         ok: true,
+        provider,
         scannedCount: sorted.length,
         aiAnalyzed: Object.keys(aiMap).length,
         prospects: sorted,
