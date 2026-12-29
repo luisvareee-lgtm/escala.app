@@ -95,6 +95,16 @@
               ${ap.professional_name ? ` · ${esc(ap.professional_name)}` : ''}
               ${ap.notes ? ` · ${esc(ap.notes)}` : ''}
             </div>
+            ${(ap.pet_name || ap.pet_breed || ap.pet_weight_kg || ap.needs_muzzle !== null || ap.is_first_visit !== null) ? `
+              <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">
+                ${ap.pet_name ? `<span class="badge badge-blue">Mascota: ${esc(ap.pet_name)}</span>` : ''}
+                ${ap.pet_breed ? `<span class="badge">${esc(ap.pet_breed)}</span>` : ''}
+                ${ap.pet_weight_kg ? `<span class="badge">${esc(ap.pet_weight_kg)} kg${ap.pet_size ? ` (${esc(ap.pet_size)})` : ''}</span>` : ''}
+                ${ap.needs_muzzle === true ? `<span class="badge badge-rose">Requiere bozal</span>` : (ap.needs_muzzle === false ? `<span class="badge badge-emerald">Sin bozal</span>` : '')}
+                ${ap.is_first_visit === true ? `<span class="badge badge-amber">Primera vez</span>` : (ap.is_first_visit === false ? `<span class="badge badge-emerald">Frecuente</span>` : '')}
+                ${ap.special_notes ? `<span class="badge">${esc(ap.special_notes)}</span>` : ''}
+              </div>
+            ` : ''}
           </div>
           <div class="ap-actions">
             ${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener" class="btn-link btn-sm">Recordar WA</a>` : ''}
@@ -113,7 +123,7 @@
     listEl.querySelectorAll('.sel-ap-status').forEach((sel) => {
       sel.addEventListener('change', async () => {
         try {
-          await apiReq('/api/arm/agenda', {
+          const createdRes = await apiReq('/api/arm/agenda', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'update_appointment', id: sel.dataset.id, status: sel.value }),
@@ -142,6 +152,7 @@
       toggleHidden('tenantBadge', false);
       toggleHidden('blockedView', true);
       toggleHidden('appBody', false);
+      toggleHidden('vetFields', String(data.tenant.vertical || '').toLowerCase() !== 'veterinaria');
 
       setText('stTotal', String(data.stats?.total || 0));
       setText('stConfirmed', String(data.stats?.confirmed || 0));
@@ -192,13 +203,18 @@
             duration_min: Number($('selDuration').value || 30),
             professional_name: $('inpPro').value.trim(),
             notes: $('inpNotes').value.trim(),
+            pet_name: $('inpPetName') ? $('inpPetName').value.trim() : '',
+            pet_breed: $('inpPetBreed') ? $('inpPetBreed').value.trim() : '',
+            pet_weight_kg: $('inpPetWeight') ? $('inpPetWeight').value.trim() : '',
+            needs_muzzle: $('selMuzzle') && $('selMuzzle').value !== '' ? $('selMuzzle').value === 'true' : null,
+            is_first_visit: $('selFirstVisit') && $('selFirstVisit').value !== '' ? $('selFirstVisit').value === 'true' : null,
+            special_notes: $('inpSpecial') ? $('inpSpecial').value.trim() : '',
           }),
         });
-        $('inpCustomer').value = '';
-        $('inpPhone').value = '';
-        $('inpService').value = '';
-        $('inpNotes').value = '';
-        showToast('Turno agendado.', 'success');
+        ['inpCustomer','inpPhone','inpService','inpNotes','inpPetName','inpPetBreed','inpPetWeight','inpSpecial'].forEach((id) => { if ($(id)) $(id).value = ''; });
+        if ($('selMuzzle')) $('selMuzzle').value = '';
+        if ($('selFirstVisit')) $('selFirstVisit').value = '';
+        showToast(createdRes.weight_warning ? `Turno agendado. Ojo: ${createdRes.weight_warning}` : 'Turno agendado en la agenda real.', createdRes.weight_warning ? 'info' : 'success', createdRes.weight_warning ? 7000 : 3500);
         await loadAgenda();
       } catch (err) {
         showToast(err.message, 'error', 5500);

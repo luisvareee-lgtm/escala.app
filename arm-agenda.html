@@ -278,6 +278,22 @@
           <option value="90">90 min</option>
         </select>
         <input id="inpPro" type="text" placeholder="Profesional / Técnico (opcional)" />
+        <div id="vetFields" class="hidden" style="grid-column: 1 / -1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding-top:6px; border-top:1px solid var(--border);">
+          <input id="inpPetName" type="text" placeholder="Nombre de la mascota" />
+          <input id="inpPetBreed" type="text" placeholder="Raza (ej: Bulldog francés)" />
+          <input id="inpPetWeight" type="number" step="0.5" min="0.5" max="90" placeholder="Peso aprox. (kg)" />
+          <select id="selMuzzle">
+            <option value="">¿Usa bozal?</option>
+            <option value="true">Sí, necesita bozal / reactivo</option>
+            <option value="false">No, tranquilo</option>
+          </select>
+          <select id="selFirstVisit">
+            <option value="">¿Primera vez?</option>
+            <option value="true">Sí, primera vez</option>
+            <option value="false">No, cliente frecuente</option>
+          </select>
+          <input id="inpSpecial" type="text" placeholder="Nudos / vacunas / indicación" />
+        </div>
         <input id="inpNotes" type="text" placeholder="Notas (ej: mascota, obra social, dirección)" style="grid-column: 1 / -1;" />
         <div style="grid-column: 1 / -1; display:flex; justify-content:flex-end;">
           <button type="submit" class="btn-primary" id="btnCreate">Agendar turno</button>
@@ -306,6 +322,6 @@
     <section id="agendaList" class="list"></section>
   </main>
 
-  <script src="/arm-agenda.js?v=1" defer></script>
+  <script src="/arm-agenda.js?v=2" defer></script>
 </body>
 </html>
