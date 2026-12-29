@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" id="metaThemeColor" content="#0b0c0f" />
+  <title>EskalApp ARM — Agenda de Turnos</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('arm_theme');
+        var theme = saved === 'light' || saved === 'dark'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#0b0c0f');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root, :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b0c0f;
+      --surface: #12141a;
+      --surface-elevated: #181b23;
+      --surface-hover: #202430;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f4f4f5;
+      --text-soft: #d4d4d8;
+      --muted: #8b92a5;
+      --primary: #fafafa;
+      --primary-ink: #09090b;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --emerald-ink: #6ee7b7;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --amber-ink: #fcd34d;
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --rose-ink: #fda4af;
+      --blue: #3b82f6;
+      --blue-soft: rgba(59, 130, 246, 0.15);
+      --blue-ink: #93c5fd;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f4f6;
+      --surface: #ffffff;
+      --surface-elevated: #f8fafc;
+      --surface-hover: #eef2f6;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --text: #111827;
+      --text-soft: #374151;
+      --muted: #6b7280;
+      --primary: #111827;
+      --primary-ink: #ffffff;
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.11);
+      --emerald-ink: #047857;
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.11);
+      --amber-ink: #b45309;
+      --rose: #e11d48;
+      --rose-soft: rgba(225, 29, 72, 0.10);
+      --rose-ink: #be123c;
+      --blue: #2563eb;
+      --blue-soft: rgba(37, 99, 235, 0.10);
+      --blue-ink: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .hidden { display: none !important; }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      min-height: 54px;
+      padding: 8px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand-title { font-weight: 700; font-size: 14px; }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-soft);
+    }
+    .badge-blue { background: var(--blue-soft); color: var(--blue-ink); border-color: rgba(59,130,246,0.32); }
+    .badge-emerald { background: var(--emerald-soft); color: var(--emerald-ink); border-color: rgba(16,185,129,0.32); }
+    .badge-amber { background: var(--amber-soft); color: var(--amber-ink); border-color: rgba(245,158,11,0.35); }
+    .badge-rose { background: var(--rose-soft); color: var(--rose-ink); border-color: rgba(244,63,94,0.35); }
+
+    button, input, select, a.btn-link {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 11px;
+      text-decoration: none;
+      font-size: 12.5px;
+    }
+    button, a.btn-link {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      font-weight: 500;
+    }
+    .btn-primary { background: var(--primary); color: var(--primary-ink); border-color: transparent; font-weight: 600; }
+    .btn-emerald { background: var(--emerald); color: #fff; border-color: transparent; font-weight: 600; }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--text-soft); }
+    .btn-sm { padding: 6px 9px; font-size: 12px; }
+
+    .container {
+      width: min(1040px, 100%);
+      margin: 0 auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+    }
+    .stat-k { font-size: 11px; color: var(--muted); }
+    .stat-v { font-size: 20px; font-weight: 700; margin-top: 2px; }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .list { display: flex; flex-direction: column; gap: 9px; }
+    .ap-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--blue);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ap-card.st-confirmed { border-left-color: var(--emerald); }
+    .ap-card.st-pending { border-left-color: var(--amber); }
+    .ap-card.st-cancelled, .ap-card.st-no_show { border-left-color: var(--rose); opacity: 0.72; }
+    .ap-title { font-size: 14.5px; font-weight: 700; }
+    .ap-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .ap-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+    .blocked-box {
+      margin: 40px auto;
+      max-width: 480px;
+      background: var(--surface);
+      border: 1px solid rgba(245,158,11,0.4);
+      border-radius: 14px;
+      padding: 22px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .toast-stack {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 90;
+      width: min(400px, 92vw);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .toast {
+      padding: 10px 13px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+    }
+    .toast.success { border-color: var(--emerald); color: var(--emerald-ink); }
+    .toast.error { border-color: var(--rose); color: var(--rose-ink); }
+
+    @media (max-width: 720px) {
+      .form-grid { grid-template-columns: 1fr; }
+      .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div id="toastStack" class="toast-stack"></div>
+
+  <header>
+    <div class="brand">
+      <span class="brand-title">Agenda de Turnos y Visitas</span>
+      <span id="tenantBadge" class="badge badge-blue hidden"></span>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <a href="/arm-inbox" class="btn-link btn-ghost btn-sm">Volver al Inbox</a>
+    </div>
+  </header>
+
+  <div id="blockedView" class="blocked-box hidden">
+    <h3 style="margin:0;">Módulo no habilitado para este rubro</h3>
+    <p id="blockedMsg" style="margin:0;font-size:13px;color:var(--muted);line-height:1.45;"></p>
+    <div><a href="/arm-inbox" class="btn-link btn-primary btn-sm">Volver al Inbox</a></div>
+  </div>
+
+  <main id="appBody" class="container hidden">
+    <section class="stats-row">
+      <div class="stat-box"><div class="stat-k">Total rango</div><div class="stat-v" id="stTotal">0</div></div>
+      <div class="stat-box"><div class="stat-k">Confirmados</div><div class="stat-v" id="stConfirmed">0</div></div>
+      <div class="stat-box"><div class="stat-k">Pendientes</div><div class="stat-v" id="stPending">0</div></div>
+      <div class="stat-box"><div class="stat-k">Completados</div><div class="stat-v" id="stCompleted">0</div></div>
+    </section>
+
+    <section class="card">
+      <div style="font-weight:700;font-size:13.5px;">Nuevo turno / visita</div>
+      <form id="createForm" class="form-grid">
+        <input id="inpCustomer" type="text" placeholder="Nombre del cliente *" required />
+        <input id="inpPhone" type="text" placeholder="WhatsApp (ej: 1155554444)" />
+        <input id="inpService" type="text" placeholder="Servicio / Motivo *" required />
+        <input id="inpStart" type="datetime-local" required />
+        <select id="selDuration">
+          <option value="20">20 min</option>
+          <option value="30" selected>30 min</option>
+          <option value="45">45 min</option>
+          <option value="60">60 min</option>
+          <option value="90">90 min</option>
+        </select>
+        <input id="inpPro" type="text" placeholder="Profesional / Técnico (opcional)" />
+        <input id="inpNotes" type="text" placeholder="Notas (ej: mascota, obra social, dirección)" style="grid-column: 1 / -1;" />
+        <div style="grid-column: 1 / -1; display:flex; justify-content:flex-end;">
+          <button type="submit" class="btn-primary" id="btnCreate">Agendar turno</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <select id="selRange" class="btn-sm">
+          <option value="today">Hoy</option>
+          <option value="week" selected>Próximos 7 días</option>
+          <option value="all">Todos</option>
+        </select>
+        <select id="selStatus" class="btn-sm">
+          <option value="all">Todos los estados</option>
+          <option value="confirmed">Confirmados</option>
+          <option value="pending">Pendientes</option>
+          <option value="completed">Completados</option>
+          <option value="cancelled">Cancelados</option>
+        </select>
+      </div>
+      <button type="button" class="btn-sm" id="btnRefresh">Actualizar</button>
+    </div>
+
+    <section id="agendaList" class="list"></section>
+  </main>
+
+  <script src="/arm-agenda.js?v=1" defer></script>
+</body>
+</html>

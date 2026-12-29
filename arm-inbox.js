@@ -268,6 +268,7 @@
   function updateModuleButtons() {
     const mods = state.modules || {};
     toggleHidden('btnGoKitchen', !Boolean(mods.kitchen_kds));
+    toggleHidden('btnGoAgenda', !Boolean(mods.appointments));
   }
 
   function updateChatReviewButton() {
