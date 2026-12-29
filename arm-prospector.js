@@ -254,7 +254,17 @@
     const data = await apiGet('/api/arm/prospector');
     state.prospects = data.prospects || [];
     state.stats = data.stats || null;
-    toggleHidden('missingKeyWarn', Boolean(data.hasPlacesKey));
+    const hasKey = Boolean(data.hasSearchKey ?? data.hasPlacesKey);
+    toggleHidden('missingKeyWarn', hasKey);
+    if (data.provider === 'serper') {
+      setText('providerBadge', 'Motor: Serper.dev');
+      toggleHidden('providerBadge', false);
+    } else if (data.provider === 'google_places') {
+      setText('providerBadge', 'Motor: Google Places');
+      toggleHidden('providerBadge', false);
+    } else {
+      toggleHidden('providerBadge', true);
+    }
     renderStats();
     renderCards();
   }
@@ -336,7 +346,7 @@
           } catch (err) {
             errors.push(`${label}: ${err.message}`);
             // Si falta clave/permiso/billing en Google Cloud, frenar el resto para no repetir el error
-            if (/Google Cloud|API key|facturación|habilitá|GOOGLE_PLACES_API_KEY|arm_prospects/i.test(err.message)) {
+            if (/SERPER_API_KEY|créditos|Google Cloud|API key|facturación|habilitá|GOOGLE_PLACES_API_KEY|arm_prospects/i.test(err.message)) {
               break;
             }
           }

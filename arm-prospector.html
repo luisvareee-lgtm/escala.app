@@ -435,6 +435,7 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </div>
         <span class="brand-title">Prospector de Zona · Admin</span>
+        <span id="providerBadge" class="badge badge-blue hidden"></span>
       </div>
 
       <div class="header-actions">
@@ -463,7 +464,7 @@
     <main id="appBody" class="container hidden">
       <section class="scanner-card">
         <div id="missingKeyWarn" class="warn-banner hidden">
-          Falta agregar la variable <b>GOOGLE_PLACES_API_KEY</b> en Cloudflare Pages (Configuración → Variables y secretos) con la API <b>Places API (New)</b> habilitada en Google Cloud.
+          Falta agregar la variable <b>SERPER_API_KEY</b> en Cloudflare Pages (Configuración → Variables y secretos). Sacala gratis sin tarjeta en <b>serper.dev</b> (2.500 consultas) y reintentá la implementación.
         </div>
         <div id="scanErrorBanner" class="auth-error hidden"></div>
 
@@ -519,7 +520,7 @@
   </div>
 
   <script
-    src="/arm-prospector.js?v=3"
+    src="/arm-prospector.js?v=4"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
   ></script>
