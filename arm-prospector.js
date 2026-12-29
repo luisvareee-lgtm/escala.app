@@ -22,6 +22,40 @@
     return String(s ?? '').replace(/[&<>"']/g, (ch) => map[ch]);
   }
 
+  async function copyToClipboard(text) {
+    const str = String(text || '').trim();
+    if (!str) return false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(str);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function buildWhatsAppUrl(phone, text) {
+    const digits = String(phone || '').replace(/\D+/g, '');
+    if (digits.length < 8) return '';
+    let normalized = digits;
+    if (normalized.startsWith('0')) normalized = normalized.slice(1);
+    if (!normalized.startsWith('54')) normalized = '549' + normalized;
+    return `https://wa.me/${normalized}?text=${encodeURIComponent(String(text || ''))}`;
+  }
+
   const PAIN_LABELS = {
     atencion: 'Atención',
     reclamos: 'Reclamos',
@@ -111,8 +145,45 @@
     });
   }
 
+  // Selección táctica Top 6: 4 Seg. A sin churn + 2 Seg. B sin churn (completa por score sin churn)
+  function pickTacticalTop6(list) {
+    const clean = list.filter((p) => !p.expert?.churn_warning);
+    const segA = clean.filter((p) => p.segment === 'A').sort((a, b) => (b.score || 0) - (a.score || 0));
+    const segB = clean.filter((p) => p.segment === 'B').sort((a, b) => (b.score || 0) - (a.score || 0));
+
+    const picked = [];
+    const usedIds = new Set();
+
+    for (const item of segA.slice(0, 4)) {
+      picked.push(item);
+      usedIds.add(item.id);
+    }
+    for (const item of segB.slice(0, 2)) {
+      if (picked.length < 6 && !usedIds.has(item.id)) {
+        picked.push(item);
+        usedIds.add(item.id);
+      }
+    }
+
+    // Completar hasta 6 priorizando sin churn, luego el resto por score
+    const restClean = clean.filter((p) => !usedIds.has(p.id)).sort((a, b) => (b.score || 0) - (a.score || 0));
+    for (const item of restClean) {
+      if (picked.length >= 6) break;
+      picked.push(item);
+      usedIds.add(item.id);
+    }
+    if (picked.length < 6) {
+      const restAll = list.filter((p) => !usedIds.has(p.id)).sort((a, b) => (b.score || 0) - (a.score || 0));
+      for (const item of restAll) {
+        if (picked.length >= 6) break;
+        picked.push(item);
+      }
+    }
+    return picked;
+  }
+
   function renderStats() {
-    const st = state.stats || { total: 0, segments: { A: 0, B: 0, C: 0 }, pains: {} };
+    const st = state.stats || { total: 0, segments: { A: 0, B: 0, C: 0 }, pains: {}, pending_ai_upgrade: 0 };
     setText('pAtencion', String(st.pains?.atencion || 0));
     setText('pReclamos', String(st.pains?.reclamos || 0));
     setText('pDemoras', String(st.pains?.demoras || 0));
@@ -124,20 +195,39 @@
     setText('cntA', String(st.segments?.A || 0));
     setText('cntB', String(st.segments?.B || 0));
     setText('cntC', String(st.segments?.C || 0));
+
+    const pendingAi = Number(st.pending_ai_upgrade || 0);
+    setText('cntPendingAi', String(pendingAi));
+    toggleHidden('btnUpgradeBatch', pendingAi === 0);
   }
 
   function renderCards() {
     const grid = $('cardsGrid');
     if (!grid) return;
 
-    let list = [...state.prospects];
+    let baseList = [...state.prospects];
     if (state.statusFilter !== 'all') {
-      list = list.filter((p) => p.visit_status === state.statusFilter);
+      baseList = baseList.filter((p) => p.visit_status === state.statusFilter);
     }
+
+    let list = baseList;
     if (state.segFilter === 'top6') {
-      list = list.slice(0, 6);
-    } else if (['A', 'B', 'C'].includes(state.segFilter)) {
-      list = list.filter((p) => p.segment === state.segFilter);
+      list = pickTacticalTop6(baseList);
+      const cntA = list.filter((p) => p.segment === 'A').length;
+      const cntB = list.filter((p) => p.segment === 'B').length;
+      const cntC = list.filter((p) => p.segment === 'C').length;
+      setText(
+        'mixNote',
+        list.length
+          ? `Mix táctico sugerido para salir hoy (${cntA} urgencia · ${cntB} blindaje${cntC ? ` · ${cntC} líder` : ''}) — prioriza Fit ARM + Caja evitando alertas de churn.`
+          : ''
+      );
+      toggleHidden('mixNote', list.length === 0);
+    } else {
+      toggleHidden('mixNote', true);
+      if (['A', 'B', 'C'].includes(state.segFilter)) {
+        list = baseList.filter((p) => p.segment === state.segFilter);
+      }
     }
 
     if (list.length === 0) {
@@ -146,22 +236,29 @@
     }
 
     grid.innerHTML = list.map((p) => {
-      const segBadge = p.segment === 'A'
-        ? '<span class="badge badge-rose">Seg. A · Dolor</span>'
-        : (p.segment === 'B'
-            ? '<span class="badge badge-amber">Seg. B · Potencial</span>'
-            : '<span class="badge badge-emerald">Seg. C · Estable</span>');
+      const ex = p.expert || {};
+      const starGap = ex.star_gap || {};
+      const evidence = ex.evidence_quote || null;
+
+      const archBadgeClass = p.segment === 'A'
+        ? 'badge-rose'
+        : (p.segment === 'B' ? 'badge-amber' : 'badge-emerald');
+      const archLabel = ex.archetype_label || (p.segment === 'A' ? 'Dolor operativo' : (p.segment === 'B' ? 'Blindaje' : 'Líder'));
 
       const painHtml = (p.pain_tags || [])
-        .map((t) => `<span class="badge badge-rose">${esc(PAIN_LABELS[t] || t)}</span>`)
+        .map((t) => `<span class="badge ${t === 'calidad' ? 'badge-amber' : 'badge-rose'}">${esc(PAIN_LABELS[t] || t)}</span>`)
         .join('');
 
       const ratingStr = p.rating !== null && p.rating !== undefined
         ? `${Number(p.rating).toFixed(1)} ★ (${p.user_rating_count || 0})`
         : `Sin puntaje (${p.user_rating_count || 0})`;
 
+      const counterPitch = ex.counter_pitch || p.ai_pitch || '';
+      const whatsappPitch = ex.whatsapp_pitch || '';
+      const waHref = buildWhatsAppUrl(p.phone, whatsappPitch);
+
       return `
-        <article class="pcard seg-${esc(p.segment || 'B')}">
+        <article class="pcard seg-${esc(p.segment || 'B')} ${ex.churn_warning ? 'has-churn' : ''}">
           <div class="pcard-top">
             <div>
               <div class="pcard-title">${esc(p.name)}</div>
@@ -173,15 +270,80 @@
             </div>
           </div>
 
+          <div class="metrics-strip">
+            <div class="metric-pill">
+              <span class="metric-k">Fit ARM</span>
+              <span class="metric-v">${esc(ex.fit_score ?? 0)} / 40</span>
+            </div>
+            <div class="metric-pill">
+              <span class="metric-k">Caja / Tráfico</span>
+              <span class="metric-v">${esc(ex.capacity_score ?? 0)} / 25</span>
+            </div>
+            <div class="metric-pill highlight" title="${esc(starGap.label || '')}">
+              <span class="metric-k">Brecha 5★</span>
+              <span class="metric-v">${esc(starGap.short_badge || ratingStr)}</span>
+            </div>
+          </div>
+
           <div class="badges-row">
-            ${segBadge}
+            <span class="badge ${archBadgeClass}">${esc(archLabel)}</span>
             <span class="badge">${esc(ratingStr)}</span>
             ${p.recommended_module ? `<span class="badge badge-blue">${esc(p.recommended_module)}</span>` : ''}
+            ${ex.ai_upgraded ? '<span class="badge badge-violet">IA v19</span>' : ''}
             ${painHtml}
           </div>
 
+          ${ex.churn_warning ? `
+            <div class="churn-banner">
+              <b>Alerta Churn (${esc(ex.churn_penalty || -12)} pts):</b> ${esc(ex.churn_reason || 'Posible problema de calidad de producto.')}
+            </div>
+          ` : ''}
+
+          ${evidence ? `
+            <div class="evidence-box ${evidence.kind === 'praise' ? 'praise' : ''}">
+              <div class="evidence-head">
+                ${evidence.kind === 'praise' ? 'Elogio en mano' : 'Prueba en mano'}
+                ${evidence.rating ? ` · ${esc(evidence.rating)}★` : ''}${evidence.when ? ` · ${esc(evidence.when)}` : ''}
+              </div>
+              “${esc(evidence.text)}”
+            </div>
+          ` : ''}
+
           <div class="diag-box">${esc(p.ai_diagnosis || '')}</div>
-          ${p.ai_pitch ? `<div class="pitch-box"><b>Gancho:</b> ${esc(p.ai_pitch)}</div>` : ''}
+
+          <div class="script-card script-counter">
+            <div class="script-head">
+              <span class="script-title">Guión Mostrador (15 seg)</span>
+              <button type="button" class="btn-ghost btn-xs btn-copy-counter" data-id="${esc(p.id)}">Copiar</button>
+            </div>
+            <div>${esc(counterPitch)}</div>
+          </div>
+
+          ${whatsappPitch ? `
+            <div class="script-card script-wa">
+              <div class="script-head">
+                <span class="script-title">Mensaje WhatsApp (3 líneas)</span>
+                <div class="script-btns">
+                  <button type="button" class="btn-ghost btn-xs btn-copy-wa" data-id="${esc(p.id)}">Copiar</button>
+                  ${waHref ? `<a href="${esc(waHref)}" target="_blank" rel="noopener" class="btn-link btn-xs">Abrir WA</a>` : ''}
+                </div>
+              </div>
+              <div>${esc(whatsappPitch)}</div>
+            </div>
+          ` : ''}
+
+          ${ex.top_objection ? `
+            <details class="obj-box">
+              <summary>
+                <span>Objeción probable #1</span>
+                <span style="font-size:11px;color:var(--muted);">Ver respuesta ▾</span>
+              </summary>
+              <div class="obj-body">
+                <div><b>Dueño:</b> “${esc(ex.top_objection)}”</div>
+                <div><b>Respuesta:</b> ${esc(ex.objection_reply || '')}</div>
+              </div>
+            </details>
+          ` : ''}
 
           <div class="pcard-footer">
             <select class="btn-sm status-sel" data-id="${esc(p.id)}">
@@ -194,12 +356,52 @@
 
             <div class="pcard-actions">
               ${p.google_maps_url ? `<a href="${esc(p.google_maps_url)}" target="_blank" rel="noopener" class="btn-link btn-ghost btn-sm">Maps</a>` : ''}
+              <button type="button" class="btn-violet btn-sm btn-reanalyze" data-id="${esc(p.id)}" title="Generar guión experto con Gemini (0 créditos Serper)">IA</button>
               <button type="button" class="btn-emerald btn-sm btn-create-demo" data-id="${esc(p.id)}">Crear Demo 30s</button>
             </div>
           </div>
         </article>
       `;
     }).join('');
+
+    grid.querySelectorAll('.btn-copy-counter').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const p = state.prospects.find((x) => x.id === btn.dataset.id);
+        if (!p) return;
+        const ok = await copyToClipboard(p.expert?.counter_pitch || p.ai_pitch || '');
+        showToast(ok ? 'Guión de mostrador copiado.' : 'No se pudo copiar.', ok ? 'success' : 'error', 2000);
+      });
+    });
+
+    grid.querySelectorAll('.btn-copy-wa').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const p = state.prospects.find((x) => x.id === btn.dataset.id);
+        if (!p) return;
+        const ok = await copyToClipboard(p.expert?.whatsapp_pitch || '');
+        showToast(ok ? 'Mensaje de WhatsApp copiado.' : 'No se pudo copiar.', ok ? 'success' : 'error', 2000);
+      });
+    });
+
+    grid.querySelectorAll('.btn-reanalyze').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.id;
+        btn.disabled = true;
+        btn.textContent = '...';
+        try {
+          const res = await apiPost('/api/arm/prospector', { action: 'reanalyze_prospect', id });
+          if (res.prospect) {
+            const idx = state.prospects.findIndex((x) => x.id === id);
+            if (idx >= 0) state.prospects[idx] = res.prospect;
+          }
+          showToast('Guión experto actualizado con Gemini.', 'success', 2600);
+          await loadProspects();
+        } catch (err) {
+          showToast(err.message, 'error', 5000);
+          btn.disabled = false;
+          btn.textContent = 'IA';
+        }
+      });
+    });
 
     grid.querySelectorAll('.status-sel').forEach((sel) => {
       sel.addEventListener('change', async () => {
@@ -257,10 +459,10 @@
     const hasKey = Boolean(data.hasSearchKey ?? data.hasPlacesKey);
     toggleHidden('missingKeyWarn', hasKey);
     if (data.provider === 'serper') {
-      setText('providerBadge', 'Motor: Serper.dev');
+      setText('providerBadge', 'Serper.dev');
       toggleHidden('providerBadge', false);
     } else if (data.provider === 'google_places') {
-      setText('providerBadge', 'Motor: Google Places');
+      setText('providerBadge', 'Google Places');
       toggleHidden('providerBadge', false);
     } else {
       toggleHidden('providerBadge', true);
@@ -315,6 +517,25 @@
       });
     });
 
+    on('btnUpgradeBatch', 'click', async () => {
+      const btn = $('btnUpgradeBatch');
+      if (!btn) return;
+      const oldHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = 'Enriqueciendo con IA...';
+      try {
+        const res = await apiPost('/api/arm/prospector', { action: 'reanalyze_batch' });
+        showToast(res.note || 'Prospectos enriquecidos.', 'success', 4500);
+        await loadProspects();
+      } catch (err) {
+        showToast(err.message, 'error', 6500);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = oldHtml;
+        renderStats();
+      }
+    });
+
     on('scanForm', 'submit', async (e) => {
       e.preventDefault();
       const zoneQuery = $('inpZone').value.trim();
@@ -345,7 +566,6 @@
             await loadProspects();
           } catch (err) {
             errors.push(`${label}: ${err.message}`);
-            // Si falta clave/permiso/billing en Google Cloud, frenar el resto para no repetir el error
             if (/SERPER_API_KEY|créditos|Google Cloud|API key|facturación|habilitá|GOOGLE_PLACES_API_KEY|arm_prospects/i.test(err.message)) {
               break;
             }
@@ -357,7 +577,7 @@
           toggleHidden('scanErrorBanner', false);
         }
         if (totalScanned > 0) {
-          showToast(`Escaneo completo: ${totalScanned} comercios analizados.`, 'success', 5000);
+          showToast(`Escaneo experto completo: ${totalScanned} comercios analizados.`, 'success', 5000);
         } else if (errors.length > 0) {
           showToast(errors[0], 'error', 8500);
         } else {

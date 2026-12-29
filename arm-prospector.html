@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" id="metaThemeColor" content="#0b0c0f" />
-  <title>EskalApp ARM — Prospector de Zona</title>
+  <title>EskalApp ARM — Prospector Experto</title>
   <script>
     (function () {
       try {
@@ -36,7 +36,7 @@
       --primary-hover: #e4e4e7;
       --primary-ink: #09090b;
       --emerald: #10b981;
-      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --emerald-soft: rgba(16, 185, 129, 0.13);
       --emerald-ink: #6ee7b7;
       --amber: #f59e0b;
       --amber-soft: rgba(245, 158, 11, 0.14);
@@ -47,6 +47,9 @@
       --blue: #3b82f6;
       --blue-soft: rgba(59, 130, 246, 0.15);
       --blue-ink: #93c5fd;
+      --violet: #8b5cf6;
+      --violet-soft: rgba(139, 92, 246, 0.15);
+      --violet-ink: #c4b5fd;
       --ghost-hover: rgba(255, 255, 255, 0.06);
       --shadow-pop: 0 18px 42px rgba(0, 0, 0, 0.55);
       --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -68,17 +71,20 @@
       --primary-hover: #1f2937;
       --primary-ink: #ffffff;
       --emerald: #059669;
-      --emerald-soft: rgba(5, 150, 105, 0.11);
+      --emerald-soft: rgba(5, 150, 105, 0.10);
       --emerald-ink: #047857;
       --amber: #d97706;
-      --amber-soft: rgba(217, 119, 6, 0.12);
+      --amber-soft: rgba(217, 119, 6, 0.11);
       --amber-ink: #b45309;
       --rose: #e11d48;
-      --rose-soft: rgba(225, 29, 72, 0.1);
+      --rose-soft: rgba(225, 29, 72, 0.10);
       --rose-ink: #be123c;
       --blue: #2563eb;
-      --blue-soft: rgba(37, 99, 235, 0.1);
+      --blue-soft: rgba(37, 99, 235, 0.10);
       --blue-ink: #1d4ed8;
+      --violet: #7c3aed;
+      --violet-soft: rgba(124, 58, 237, 0.10);
+      --violet-ink: #6d28d9;
       --ghost-hover: rgba(15, 23, 42, 0.06);
       --shadow-pop: 0 14px 36px rgba(15, 23, 42, 0.14);
     }
@@ -105,17 +111,17 @@
       top: 0;
       z-index: 25;
       min-height: 54px;
-      padding: 8px 16px;
+      padding: 8px 14px;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
 
-    .brand { display: flex; align-items: center; gap: 9px; }
+    .brand { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .brand-mark {
       width: 28px;
       height: 28px;
@@ -149,7 +155,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 5px;
       white-space: nowrap;
       user-select: none;
     }
@@ -160,10 +166,12 @@
     .btn-primary { background: var(--primary); color: var(--primary-ink); border-color: transparent; font-weight: 600; }
     .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: transparent; }
     .btn-emerald { background: var(--emerald); color: #fff; border-color: transparent; font-weight: 600; }
+    .btn-violet { background: var(--violet-soft); color: var(--violet-ink); border-color: rgba(139, 92, 246, 0.35); font-weight: 600; }
     .btn-ghost { background: transparent; border-color: transparent; color: var(--text-soft); }
     .btn-ghost:hover:not(:disabled) { background: var(--ghost-hover); color: var(--strong); border-color: transparent; }
     .btn-icon { width: 34px; height: 34px; padding: 0; }
-    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-sm { padding: 6px 9px; font-size: 12px; border-radius: 8px; }
+    .btn-xs { padding: 4px 8px; font-size: 11px; border-radius: 7px; }
 
     .auth-gate {
       margin: auto;
@@ -189,15 +197,16 @@
       border-radius: 9px;
       padding: 9px 11px;
       font-size: 12.5px;
+      line-height: 1.4;
     }
 
     .container {
-      width: min(1240px, 100%);
+      width: min(1260px, 100%);
       margin: 0 auto;
-      padding: 14px 16px 28px;
+      padding: 14px 14px 32px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 13px;
     }
 
     /* Scanner panel */
@@ -205,10 +214,10 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 14px;
+      padding: 13px;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 10px;
     }
     .scanner-row {
       display: flex;
@@ -216,7 +225,7 @@
       flex-wrap: wrap;
       align-items: center;
     }
-    .scanner-row input { flex: 1; min-width: 220px; }
+    .scanner-row input { flex: 1; min-width: 210px; }
 
     .chips-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .vchip {
@@ -254,25 +263,25 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 11px;
-      padding: 10px 12px;
+      padding: 9px 11px;
       display: flex;
       flex-direction: column;
       gap: 2px;
     }
     .pain-label { font-size: 11px; color: var(--muted); font-weight: 500; }
-    .pain-val { font-size: 19px; font-weight: 700; }
+    .pain-val { font-size: 18px; font-weight: 700; }
 
     /* Filter tabs */
     .filter-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
     .seg-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .stab {
-      padding: 7px 12px;
+      padding: 6px 11px;
       border-radius: 999px;
       font-size: 12px;
       background: var(--surface);
@@ -284,6 +293,14 @@
       color: var(--primary-ink);
       border-color: transparent;
       font-weight: 600;
+    }
+
+    .filter-right { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+    .mix-note {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 0 2px;
     }
 
     /* Cards grid */
@@ -305,6 +322,7 @@
     .pcard.seg-A { border-left: 3px solid var(--rose); }
     .pcard.seg-B { border-left: 3px solid var(--amber); }
     .pcard.seg-C { border-left: 3px solid var(--emerald); }
+    .pcard.has-churn { border-color: rgba(245, 158, 11, 0.35); }
 
     .pcard-top {
       display: flex;
@@ -313,21 +331,44 @@
       gap: 10px;
     }
     .pcard-title { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; }
-    .pcard-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .pcard-sub { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
 
     .score-pill {
       display: flex;
       flex-direction: column;
       align-items: center;
-      min-width: 52px;
+      min-width: 54px;
       padding: 5px 8px;
       border-radius: 10px;
       background: var(--surface-elevated);
       border: 1px solid var(--border-strong);
       flex-shrink: 0;
     }
-    .score-num { font-size: 17px; font-weight: 800; line-height: 1.1; }
+    .score-num { font-size: 18px; font-weight: 800; line-height: 1.1; }
     .score-lbl { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+    /* Sub-metrics strip */
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .metric-pill {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .metric-pill.highlight {
+      background: var(--blue-soft);
+      border-color: rgba(59, 130, 246, 0.3);
+    }
+    .metric-k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .metric-v { font-size: 12px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .metric-pill.highlight .metric-v { color: var(--blue-ink); }
 
     .badges-row { display: flex; flex-wrap: wrap; gap: 5px; }
     .badge {
@@ -346,25 +387,106 @@
     .badge-amber { background: var(--amber-soft); color: var(--amber-ink); border-color: rgba(245, 158, 11, 0.35); }
     .badge-emerald { background: var(--emerald-soft); color: var(--emerald-ink); border-color: rgba(16, 185, 129, 0.32); }
     .badge-blue { background: var(--blue-soft); color: var(--blue-ink); border-color: rgba(59, 130, 246, 0.32); }
+    .badge-violet { background: var(--violet-soft); color: var(--violet-ink); border-color: rgba(139, 92, 246, 0.32); }
+
+    .churn-banner {
+      font-size: 12px;
+      line-height: 1.4;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--amber-soft);
+      border: 1px solid rgba(245, 158, 11, 0.38);
+      color: var(--amber-ink);
+    }
+
+    .evidence-box {
+      font-size: 12px;
+      line-height: 1.42;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--surface-elevated);
+      border-left: 3px solid var(--rose);
+      color: var(--text-soft);
+    }
+    .evidence-box.praise { border-left-color: var(--emerald); }
+    .evidence-head {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
 
     .diag-box {
-      font-size: 12.5px;
-      line-height: 1.48;
+      font-size: 12.3px;
+      line-height: 1.45;
       color: var(--text-soft);
+    }
+
+    .script-card {
+      border-radius: 10px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.2px;
+      line-height: 1.45;
+    }
+    .script-counter {
+      background: var(--emerald-soft);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      color: var(--emerald-ink);
+    }
+    .script-wa {
       background: var(--surface-elevated);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 9px 11px;
+      color: var(--text-soft);
+      white-space: pre-line;
     }
-    .pitch-box {
-      font-size: 12.5px;
-      line-height: 1.45;
-      color: var(--emerald-ink);
-      background: var(--emerald-soft);
-      border: 1px solid rgba(16, 185, 129, 0.25);
-      border-radius: 10px;
-      padding: 9px 11px;
+    .script-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
     }
+    .script-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      opacity: 0.9;
+    }
+    .script-btns { display: flex; gap: 5px; }
+
+    details.obj-box {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 10px;
+      font-size: 12px;
+      line-height: 1.42;
+    }
+    details.obj-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text-soft);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    details.obj-box summary::-webkit-details-marker { display: none; }
+    .obj-body {
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .obj-body b { color: var(--text); }
 
     .pcard-footer {
       display: flex;
@@ -372,7 +494,7 @@
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      padding-top: 4px;
+      padding-top: 6px;
       border-top: 1px solid var(--border);
     }
     .pcard-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -422,6 +544,8 @@
     }
     @media (max-width: 560px) {
       .pain-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metrics-strip { grid-template-columns: 1fr 1fr; }
+      .metrics-strip .metric-pill:last-child { grid-column: 1 / -1; }
     }
   </style>
 </head>
@@ -434,7 +558,7 @@
         <div class="brand-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </div>
-        <span class="brand-title">Prospector de Zona · Admin</span>
+        <span class="brand-title">Prospector Experto · v19</span>
         <span id="providerBadge" class="badge badge-blue hidden"></span>
       </div>
 
@@ -499,28 +623,35 @@
 
       <div class="filter-bar">
         <div class="seg-tabs" id="segTabs">
-          <button type="button" class="stab active" data-seg="top6">Top 6 del día</button>
+          <button type="button" class="stab active" data-seg="top6">Top 6 táctico</button>
           <button type="button" class="stab" data-seg="all">Todos (<span id="cntAll">0</span>)</button>
           <button type="button" class="stab" data-seg="A">Seg. A · Dolor (<span id="cntA">0</span>)</button>
-          <button type="button" class="stab" data-seg="B">Seg. B · Nuevos (<span id="cntB">0</span>)</button>
-          <button type="button" class="stab" data-seg="C">Seg. C · Estables (<span id="cntC">0</span>)</button>
+          <button type="button" class="stab" data-seg="B">Seg. B · Blindaje (<span id="cntB">0</span>)</button>
+          <button type="button" class="stab" data-seg="C">Seg. C · Líderes (<span id="cntC">0</span>)</button>
         </div>
 
-        <select id="selStatusFilter" class="btn-sm">
-          <option value="all">Todos los estados</option>
-          <option value="to_visit" selected>Solo por visitar</option>
-          <option value="visited">Visitados</option>
-          <option value="demo_sent">Demo enviada</option>
-          <option value="closed">Cerrados</option>
-        </select>
+        <div class="filter-right">
+          <button type="button" class="btn-violet btn-sm hidden" id="btnUpgradeBatch" title="Enriquece hasta 6 prospectos ya guardados con guiones expertos de Gemini (sin gastar créditos de Serper)">
+            Enriquecer IA (<span id="cntPendingAi">0</span>)
+          </button>
+          <select id="selStatusFilter" class="btn-sm">
+            <option value="all">Todos los estados</option>
+            <option value="to_visit" selected>Solo por visitar</option>
+            <option value="visited">Visitados</option>
+            <option value="demo_sent">Demo enviada</option>
+            <option value="closed">Cerrados</option>
+          </select>
+        </div>
       </div>
+
+      <div id="mixNote" class="mix-note hidden"></div>
 
       <section class="cards-grid" id="cardsGrid"></section>
     </main>
   </div>
 
   <script
-    src="/arm-prospector.js?v=4"
+    src="/arm-prospector.js?v=5"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
   ></script>
