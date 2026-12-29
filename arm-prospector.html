@@ -566,6 +566,49 @@
     }
     .pcard-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
+    
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(4px);
+      display: grid;
+      place-items: center;
+      padding: 12px;
+    }
+    .modal-card {
+      width: min(560px, 96vw);
+      max-height: 90dvh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 15px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      box-shadow: var(--shadow-pop);
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .modal-head h3 { margin: 0; font-size: 15px; }
+    .cust-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .cust-field { display: flex; flex-direction: column; gap: 4px; }
+    .cust-field.full { grid-column: 1 / -1; }
+    .cust-field label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .cust-field textarea {
+      font: inherit;
+      font-size: 12.5px;
+      color: var(--text);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      resize: vertical;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+    @media (max-width: 560px) { .cust-grid { grid-template-columns: 1fr; } }
+
     .empty-state {
       grid-column: 1 / -1;
       text-align: center;
@@ -625,7 +668,7 @@
         <div class="brand-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </div>
-        <span class="brand-title">Prospector Experto · v20</span>
+        <span class="brand-title">Prospector Experto · v30</span>
         <span id="providerBadge" class="badge badge-blue hidden"></span>
       </div>
 
@@ -717,8 +760,96 @@
     </main>
   </div>
 
+
+  <!-- Modal: Ficha de Personalización en Visita (v30) -->
+  <div id="customModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
+    <form id="customForm" class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="customModalTitle">Personalizar agente en visita</h3>
+          <div id="customModalSub" style="font-size:11.5px;color:var(--muted);margin-top:2px;">Cargá la operatoria real con el dueño para adaptar la demo en vivo.</div>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseCustomModal" aria-label="Cerrar">✕</button>
+      </div>
+
+      <input type="hidden" id="custProspectId" />
+
+      <div class="cust-grid">
+        <div class="cust-field">
+          <label for="custServiceMode">Modalidad de atención</label>
+          <select id="custServiceMode">
+            <option value="in_shop">En local / consultorio</option>
+            <option value="on_site">A domicilio (técnico / visitas)</option>
+            <option value="hybrid">Híbrido (local + domicilio)</option>
+          </select>
+        </div>
+
+        <div class="cust-field">
+          <label for="custFeePolicy">Política de visita / seña</label>
+          <select id="custFeePolicy">
+            <option value="catalog_defined">Según catálogo del negocio</option>
+            <option value="fixed_fee">Visita fija (sin descuento)</option>
+            <option value="deductible">Visita descontable si aprueba</option>
+            <option value="free_quote">Presupuesto sin cargo</option>
+            <option value="deposit_required">Seña previa obligatoria</option>
+          </select>
+        </div>
+
+        <div class="cust-field full">
+          <label for="custResources">Profesionales / Canchas / Gabinetes (separados por coma, opcional)</label>
+          <input id="custResources" type="text" placeholder="Ej: Dra. López, Dr. Pérez  o  Cancha F5 #1, Cancha F5 #2" />
+        </div>
+
+        <div class="cust-field full">
+          <label for="custHours">Días y horarios de atención reales</label>
+          <input id="custHours" type="text" placeholder="Ej: Lunes a Viernes 9 a 19, Sábados 9 a 13" />
+        </div>
+
+        <div class="cust-field">
+          <label for="custDepositAmount">Monto de seña (opcional)</label>
+          <input id="custDepositAmount" type="text" placeholder="Ej: $15.000" />
+        </div>
+
+        <div class="cust-field">
+          <label for="custVoiceMode">Modo de voz en WhatsApp</label>
+          <select id="custVoiceMode">
+            <option value="mirror">Espejo (audio ante audio)</option>
+            <option value="always">Siempre voz (respuestas cortas)</option>
+            <option value="off">Solo texto</option>
+          </select>
+        </div>
+
+        <div class="cust-field full">
+          <label for="custDepositUrl">Link de pago de seña (Mercado Pago, para botón CTA)</label>
+          <input id="custDepositUrl" type="url" placeholder="https://mpago.la/..." />
+        </div>
+
+        <div class="cust-field full">
+          <label for="custReviewUrl">Link de Google Reviews</label>
+          <input id="custReviewUrl" type="url" placeholder="https://search.google.com/local/writereview?placeid=..." />
+        </div>
+
+        <div class="cust-field full">
+          <label for="custCalWebhook">Webhook Google Calendar push (opcional)</label>
+          <input id="custCalWebhook" type="url" placeholder="https://... (dejar vacío para usar suscripción .ics 1-clic)" />
+        </div>
+
+        <div class="cust-field full">
+          <label for="custInstructions">Reglas clave relevadas con el dueño</label>
+          <textarea id="custInstructions" rows="3" placeholder="Ej: No trabajamos domingos, no damos turnos menores de 30 min, siempre pedir DNI y obra social..."></textarea>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost btn-sm" id="btnCancelCustomModal">Cancelar</button>
+        <button type="submit" class="btn-sm" id="btnSaveCustomOnly">Guardar ficha</button>
+        <button type="button" class="btn-emerald btn-sm" id="btnSaveCustomApply">Guardar y aplicar a Demo</button>
+      </div>
+    </form>
+  </div>
+
   <script
-    src="/arm-prospector.js?v=6"
+    src="/arm-prospector.js?v=7"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
   ></script>

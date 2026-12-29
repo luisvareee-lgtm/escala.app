@@ -299,7 +299,7 @@
             <span class="badge ${archBadgeClass}">${esc(archLabel)}</span>
             <span class="badge">${esc(ratingStr)}</span>
             ${p.recommended_module ? `<span class="badge badge-blue">${esc(p.recommended_module)}</span>` : ''}
-            ${ex.council ? '<span class="badge badge-violet">Consejo 6x listo</span>' : (ex.ai_upgraded ? '<span class="badge badge-violet">IA v19</span>' : '')}
+            ${ex.customization ? '<span class="badge badge-emerald">Personalizado</span>' : ''}${ex.council ? '<span class="badge badge-violet">Consejo 6x listo</span>' : (ex.ai_upgraded ? '<span class="badge badge-violet">IA v19</span>' : '')}
             ${painHtml}
           </div>
 
@@ -402,7 +402,7 @@
             <div class="pcard-actions">
               ${p.google_maps_url ? `<a href="${esc(p.google_maps_url)}" target="_blank" rel="noopener" class="btn-link btn-ghost btn-sm">Maps</a>` : ''}
               <button type="button" class="btn-violet btn-sm btn-council" data-id="${esc(p.id)}" title="Correr Consejo de 6 Especialistas + Ingesta Pública (Web/Redes)">${ex.council ? 'Re-votar' : 'Consejo IA'}</button>
-              <button type="button" class="btn-ghost btn-sm btn-reanalyze" data-id="${esc(p.id)}" title="Actualizar guión experto con Gemini (0 créditos Serper)">Guión</button>
+              <button type="button" class="btn-sm btn-customize" data-id="${esc(p.id)}" title="Relevar y aplicar personalización operativa con el dueño">${ex.customization ? 'Editar ficha' : 'Personalizar'}</button>
               <button type="button" class="btn-emerald btn-sm btn-create-demo" data-id="${esc(p.id)}">${ex.council ? 'Demo Pre-entrenada' : 'Crear Demo 30s'}</button>
             </div>
           </div>
@@ -447,6 +447,13 @@
           btn.disabled = false;
           btn.textContent = 'Consejo IA';
         }
+      });
+    });
+
+    grid.querySelectorAll('.btn-customize').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = state.prospects.find((x) => x.id === btn.dataset.id);
+        if (p) openCustomModal(p);
       });
     });
 
@@ -506,6 +513,15 @@
             activateNow: true,
           });
           storageSet('arm_tenant_slug', res.tenant.slug);
+          if (p.expert?.customization) {
+            await apiPost('/api/arm/prospector', {
+              action: 'save_customization',
+              id: p.id,
+              tenantSlug: res.tenant.slug,
+              applyToTenant: true,
+              customization: p.expert.customization,
+            }).catch(() => {});
+          }
           await apiPost('/api/arm/prospector', {
             action: 'update_prospect',
             id: p.id,
@@ -520,6 +536,85 @@
         }
       });
     });
+  }
+
+
+  function openCustomModal(prospect) {
+    if (!prospect) return;
+    const ex = prospect.expert || {};
+    const c = ex.customization || {};
+    const v = String(prospect.vertical_key || '').toLowerCase();
+    const defaultMode = (v === 'servicios' || v === 'eventos') ? 'on_site' : 'in_shop';
+
+    if ($('custProspectId')) $('custProspectId').value = prospect.id;
+    setText('customModalTitle', `Personalizar · ${prospect.name}`);
+    setText(
+      'customModalSub',
+      ex.linked_tenant_slug
+        ? `Vinculado a tenant "${ex.linked_tenant_slug}" — los cambios se aplican directo al agente.`
+        : 'Relevá los datos con el dueño; al crear la Demo se aplicarán automáticamente.'
+    );
+    if ($('custServiceMode')) $('custServiceMode').value = c.service_mode || defaultMode;
+    if ($('custFeePolicy')) $('custFeePolicy').value = c.visit_fee_policy || 'catalog_defined';
+    if ($('custResources')) $('custResources').value = Array.isArray(c.resources) ? c.resources.join(', ') : '';
+    if ($('custHours')) $('custHours').value = c.business_hours_summary || '';
+    if ($('custDepositAmount')) $('custDepositAmount').value = c.deposit_amount || '';
+    if ($('custVoiceMode')) $('custVoiceMode').value = c.voice_mode || ex.council?.recommended_voice_mode || 'mirror';
+    if ($('custDepositUrl')) $('custDepositUrl').value = c.deposit_payment_url || '';
+    if ($('custReviewUrl')) $('custReviewUrl').value = c.google_review_url || prospect.google_review_url || '';
+    if ($('custCalWebhook')) $('custCalWebhook').value = c.calendar_webhook_url || '';
+    if ($('custInstructions')) $('custInstructions').value = c.custom_instructions || '';
+
+    toggleHidden('customModalBackdrop', false);
+  }
+
+  function closeCustomModal() {
+    toggleHidden('customModalBackdrop', true);
+  }
+
+  async function submitCustomization(applyToTenant = false) {
+    const id = $('custProspectId')?.value?.trim();
+    if (!id) return;
+    const btn = applyToTenant ? $('btnSaveCustomApply') : $('btnSaveCustomOnly');
+    const prevTxt = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+
+    try {
+      const res = await apiPost('/api/arm/prospector', {
+        action: 'save_customization',
+        id,
+        applyToTenant,
+        customization: {
+          service_mode: $('custServiceMode')?.value || 'in_shop',
+          visit_fee_policy: $('custFeePolicy')?.value || 'catalog_defined',
+          resources_text: $('custResources')?.value || '',
+          business_hours_summary: $('custHours')?.value?.trim() || '',
+          deposit_amount: $('custDepositAmount')?.value?.trim() || '',
+          voice_mode: $('custVoiceMode')?.value || 'mirror',
+          deposit_payment_url: $('custDepositUrl')?.value?.trim() || '',
+          google_review_url: $('custReviewUrl')?.value?.trim() || '',
+          calendar_webhook_url: $('custCalWebhook')?.value?.trim() || '',
+          custom_instructions: $('custInstructions')?.value?.trim() || '',
+        },
+      });
+      if (res.prospect) {
+        const idx = state.prospects.findIndex((x) => x.id === id);
+        if (idx >= 0) state.prospects[idx] = res.prospect;
+      }
+      closeCustomModal();
+      renderCards();
+      if (applyToTenant && res.appliedToTenant) {
+        showToast(`Personalización aplicada en vivo al agente "${res.appliedToTenant}".`, 'success', 4500);
+      } else if (applyToTenant) {
+        showToast('Ficha guardada. Tocá "Demo Pre-entrenada" para crear el agente con esta personalización.', 'info', 5000);
+      } else {
+        showToast('Ficha de personalización guardada en el prospecto.', 'success', 3200);
+      }
+    } catch (err) {
+      showToast(err.message, 'error', 6000);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+    }
   }
 
   async function loadProspects() {
@@ -565,6 +660,11 @@
     if (status) { status.textContent = 'Listo para ingresar'; status.classList.add('ok'); }
 
     on('btnThemeToggle', 'click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark', true));
+    on('btnCloseCustomModal', 'click', closeCustomModal);
+    on('btnCancelCustomModal', 'click', closeCustomModal);
+    on('customModalBackdrop', 'click', (e) => { if (e.target === $('customModalBackdrop')) closeCustomModal(); });
+    on('customForm', 'submit', (e) => { e.preventDefault(); submitCustomization(false); });
+    on('btnSaveCustomApply', 'click', () => submitCustomization(true));
 
     on('loginForm', 'submit', (e) => {
       e.preventDefault();

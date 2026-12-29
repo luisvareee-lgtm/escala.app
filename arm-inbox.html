@@ -1279,6 +1279,8 @@
           </select>
           <button type="button" class="btn-sm" id="btnAgRefresh">Actualizar</button>
           <button type="button" class="btn-sm" id="btnAgRunAuto" title="Ejecutar recordatorios 24h/2h y seguimientos pendientes ahora">Recordatorios</button>
+          <button type="button" class="btn-sm" id="btnAgCopyCal" title="Copiar enlace .ics para sincronizar en Google Calendar">Google Calendar</button>
+          <select id="agResourceSel" class="btn-sm hidden"><option value="all">Todos los recursos</option></select>
         </div>
         <button type="button" class="btn-primary btn-sm" id="btnAgToggleNew">+ Nuevo turno</button>
       </div>
@@ -1320,7 +1322,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=29"
+    src="/arm-inbox.js?v=30"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

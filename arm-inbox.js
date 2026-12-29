@@ -1187,7 +1187,25 @@
 
     try {
       const data = await apiAgenda(`/api/arm/agenda${qs.length ? '?' + qs.join('&') : ''}`);
-      const list = data.appointments || [];
+      state.calendarFeedUrl = data.tenant?.calendar_feed_url || '';
+      const resources = Array.isArray(data.tenant?.resources) ? data.tenant.resources : [];
+      const resSel = $('agResourceSel');
+      if (resSel) {
+        if (resources.length >= 2) {
+          const prevVal = resSel.value || 'all';
+          resSel.innerHTML = '<option value="all">Todos los recursos</option>' +
+            resources.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+          resSel.value = resources.includes(prevVal) ? prevVal : 'all';
+          toggleHidden('agResourceSel', false);
+        } else {
+          toggleHidden('agResourceSel', true);
+        }
+      }
+      const selectedResFilter = resSel && !resSel.classList.contains('hidden') ? resSel.value : 'all';
+      const allList = data.appointments || [];
+      const list = selectedResFilter !== 'all'
+        ? allList.filter((ap) => String(ap.professional_name || '') === selectedResFilter)
+        : allList;
       setText('agStatsBadge', `${list.length} turno${list.length === 1 ? '' : 's'} · ${data.stats?.confirmed || 0} conf.`);
       toggleHidden('agVetFields', !/veterin|peluq|canin|mascota|pet/i.test(`${data.tenant?.vertical || ''} ${state.tenantVertical || ''} ${state.tenantName || ''}`));
 
@@ -1206,7 +1224,7 @@
             <div style="min-width:190px;flex:1;">
               <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${esc(whenStr)} · ${esc(ap.customer_name)}</span>${ap.reminder_confirmed_at ? '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(16,185,129,0.16);color:#6ee7b7;font-weight:600;">Asistencia OK</span>' : ''}</div>
               <div style="font-size:12px;color:var(--muted);margin-top:2px;">
-                ${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
+                ${ap.professional_name ? `<span style="color:var(--blue-ink);font-weight:600;">[${esc(ap.professional_name)}]</span> ` : ''}${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
               </div>
               ${(ap.pet_name || ap.pet_weight_kg || ap.needs_muzzle !== null || ap.is_first_visit !== null) ? `
                 <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;font-size:11px;">
@@ -1304,6 +1322,23 @@
       });
       on('agRangeSel', 'change', loadEmbeddedAgenda);
       on('agStatusSel', 'change', loadEmbeddedAgenda);
+      on('agResourceSel', 'change', loadEmbeddedAgenda);
+      on('btnAgCopyCal', 'click', async () => {
+        if (!state.calendarFeedUrl) {
+          showToast('Todavía no se generó el link de calendario. Tocá Actualizar primero.', 'info');
+          return;
+        }
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(state.calendarFeedUrl);
+            showToast('Link .ics copiado. Pegalo en Google Calendar → Otros calendarios → Desde URL.', 'success', 6000);
+          } else {
+            window.prompt('Copiá este link para Google Calendar (Otros calendarios → Desde URL):', state.calendarFeedUrl);
+          }
+        } catch {
+          window.prompt('Copiá este link para Google Calendar:', state.calendarFeedUrl);
+        }
+      });
       on('btnAgToggleNew', 'click', () => {
         const f = $('agCreateForm');
         if (f) f.classList.toggle('hidden');
