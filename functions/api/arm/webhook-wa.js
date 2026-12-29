@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.7 (Fase 4: WhatsApp Flows + Omnicanal) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.8 (Flow Retry + Safe Fallback) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -272,6 +272,7 @@ async function sendWaMessage(phoneNumberId, accessToken, toNumber, messagePayloa
     const candidate = candidates[i];
     const result = await waGraphPost(phoneNumberId, accessToken, {
       messaging_product: 'whatsapp',
+      recipient_type: 'individual',
       to: candidate,
       ...messagePayload,
     });
@@ -660,17 +661,42 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       }
     }
 
-    // Enviar mensaje interactivo nativo (Lista de horarios, Botones de confirmación o Solicitud de ubicación GPS)
+    // Enviar mensaje interactivo nativo (Flow, Lista de horarios, Botones o Ubicación GPS)
     if (result.interactivePayload) {
       if (bubbles.length > 0) await sleep(300);
-      const sentInteractive = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+      let sentInteractive = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
         type: 'interactive',
         interactive: result.interactivePayload,
       });
+
+      // Si falló un Flow con flow_action_payload, reintentar 1 vez en formato mínimo (Meta abre la primera pantalla por defecto)
+      if (!sentInteractive.ok && result.interactivePayload?.type === 'flow' && result.interactivePayload?.action?.parameters?.flow_action_payload) {
+        const minimalFlow = JSON.parse(JSON.stringify(result.interactivePayload));
+        delete minimalFlow.action.parameters.flow_action_payload;
+        sentInteractive = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+          type: 'interactive',
+          interactive: minimalFlow,
+        });
+      }
+
       if (sentInteractive.ok && sentInteractive.resolvedTo) {
         targetTo = sentInteractive.resolvedTo;
       } else if (!sentInteractive.ok) {
-        console.error('No se pudo enviar mensaje interactivo:', result.interactivePayload?.type, sentInteractive.status, sentInteractive.errorText || '');
+        console.error(
+          'No se pudo enviar mensaje interactivo:',
+          result.interactivePayload?.type,
+          sentInteractive.status,
+          sentInteractive.errorText || ''
+        );
+        // Respaldo: si el Flow no pudo enviarse, nunca dejar al cliente mirando "botón de abajo" sin botón
+        if (result.interactivePayload?.type === 'flow') {
+          await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+            type: 'text',
+            text: {
+              body: 'El formulario rápido no cargó en este momento, pero lo resolvemos directo por acá: pasame los datos por texto o audio y te muestro los horarios disponibles.',
+            },
+          });
+        }
       }
     }
 

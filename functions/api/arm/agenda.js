@@ -400,6 +400,110 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
+    // 5. Probar envío directo del WhatsApp Flow y devolver el error exacto de Meta en pantalla (v33)
+    if (action === 'test_flow') {
+      const toPhone = String(body.to_phone || '').replace(/\D/g, '').trim();
+      if (toPhone.length < 8) {
+        return json({ ok: false, error: 'Ingresá un número de WhatsApp válido (ej: 5491126050224) para probar el Flow.' }, 400);
+      }
+
+      const flowId = String(body.flow_id || auth.tenant.agent_config?.whatsapp_flow?.flow_id || '').trim();
+      const mode = (body.mode || auth.tenant.agent_config?.whatsapp_flow?.mode) === 'draft' ? 'draft' : 'published';
+      const screen = String(body.screen || auth.tenant.agent_config?.whatsapp_flow?.screen || 'VET_INTAKE').trim();
+      const flowCta = String(body.flow_cta || auth.tenant.agent_config?.whatsapp_flow?.flow_cta || 'Completar datos').trim().slice(0, 20);
+
+      if (!flowId) {
+        return json({ ok: false, error: 'Falta el Flow ID numérico para probar.' }, 400);
+      }
+
+      const phoneNumberId = String(auth.tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID || '').trim();
+      const accessToken = String(auth.tenant.wa_access_token || env.WA_ACCESS_TOKEN || '').trim();
+      if (!phoneNumberId || !accessToken) {
+        return json({
+          ok: false,
+          error: 'Faltan wa_phone_number_id o WA_ACCESS_TOKEN en el tenant/Cloudflare para enviar la prueba.',
+        }, 400);
+      }
+
+      const candidates = [toPhone];
+      if (toPhone.startsWith('549')) candidates.push('54' + toPhone.slice(3));
+      else if (toPhone.startsWith('54')) candidates.push('549' + toPhone.slice(2));
+
+      const buildFlowPayload = (toCandidate, includeScreen) => ({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: toCandidate,
+        type: 'interactive',
+        interactive: {
+          type: 'flow',
+          header: { type: 'text', text: 'Prueba de formulario' },
+          body: { text: `Prueba directa de WhatsApp Flow desde ${auth.tenant.name || auth.tenant.slug}.` },
+          footer: { text: `Modo: ${mode}` },
+          action: {
+            name: 'flow',
+            parameters: {
+              flow_message_version: '3',
+              flow_token: `arm_test_${Date.now()}`,
+              flow_id: flowId,
+              flow_cta: flowCta,
+              flow_action: 'navigate',
+              ...(includeScreen && screen ? { flow_action_payload: { screen } } : {}),
+              ...(mode === 'draft' ? { mode: 'draft' } : {}),
+            },
+          },
+        },
+      });
+
+      let lastStatus = 0;
+      let lastParsed = null;
+      let lastRaw = '';
+
+      for (const candidate of [...new Set(candidates)]) {
+        const res = await fetchWithTimeout(
+          `https://graph.facebook.com/v22.0/${phoneNumberId}/messages`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(buildFlowPayload(candidate, true)),
+          },
+          7000
+        );
+        lastStatus = res.status;
+        lastRaw = await res.text();
+        try { lastParsed = JSON.parse(lastRaw); } catch { lastParsed = null; }
+
+        if (res.ok) {
+          return json({
+            ok: true,
+            sent_to: candidate,
+            phone_number_id: phoneNumberId,
+            message_id: lastParsed?.messages?.[0]?.id || null,
+            note: `Meta aceptó el Flow (${flowId} · ${mode}) y lo envió a ${candidate}.`,
+          });
+        }
+
+        // Si el error es 131030 (formato de número AR), probar siguiente candidato
+        if (res.status === 400 && lastRaw.includes('131030')) {
+          continue;
+        }
+        break;
+      }
+
+      const metaErr = lastParsed?.error || {};
+      return json({
+        ok: false,
+        meta_status: lastStatus,
+        meta_code: metaErr.code || null,
+        meta_subcode: metaErr.error_subcode || null,
+        meta_details: metaErr.error_data?.details || null,
+        phone_number_id: phoneNumberId,
+        error: `Meta rechazó el Flow (HTTP ${lastStatus}${metaErr.code ? ` · código ${metaErr.code}` : ''}): ${metaErr.message || lastRaw.slice(0, 260)}${metaErr.error_data?.details ? ` — Detalle: ${metaErr.error_data.details}` : ''}`,
+      }, 200);
+    }
+
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);
   } catch (err) {
     return json({ ok: false, error: err.message || 'Error en agenda API' }, 500);
