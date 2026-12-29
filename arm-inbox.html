@@ -1331,8 +1331,11 @@
         </select>
         <input id="agFlowScreen" type="text" placeholder="Pantalla inicial (ej: VET_INTAKE)" />
         <input id="agFlowCta" type="text" maxlength="20" placeholder="Texto botón (ej: Completar datos)" />
-        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+        <input id="agFlowTestPhone" type="text" placeholder="Tu WhatsApp para probar (ej: 5491126050224)" style="grid-column:1/-1;" />
+        <div id="agFlowDiagBox" class="hidden" style="grid-column:1/-1;font-size:11.5px;line-height:1.45;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);word-break:break-word;"></div>
+        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn-ghost btn-sm" id="btnAgFlowCancel">Cerrar</button>
+          <button type="button" class="btn-sm" id="btnAgFlowTest">Probar envío WA</button>
           <button type="submit" class="btn-primary btn-sm" id="btnAgFlowSave">Guardar Flow</button>
         </div>
       </form>
@@ -1374,7 +1377,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=32"
+    src="/arm-inbox.js?v=33"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

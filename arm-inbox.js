@@ -1382,6 +1382,58 @@
       on('btnAgFlowToggle', 'click', () => {
         const f = $('agFlowForm');
         if (f) f.classList.toggle('hidden');
+        const phoneEl = $('agFlowTestPhone');
+        if (phoneEl && !phoneEl.value.trim()) {
+          const guess = state.selectedContact?.external_id || state.conversations?.[0]?.contact?.external_id || '';
+          if (guess) phoneEl.value = guess;
+        }
+      });
+      on('btnAgFlowTest', 'click', async () => {
+        const btn = $('btnAgFlowTest');
+        const diag = $('agFlowDiagBox');
+        const toPhone = $('agFlowTestPhone')?.value?.trim() || '';
+        if (!toPhone) {
+          showToast('Escribí tu número de WhatsApp (ej: 5491126050224) para probar el envío.', 'error');
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Probando...'; }
+        if (diag) {
+          diag.classList.remove('hidden');
+          diag.style.color = 'var(--muted)';
+          diag.textContent = 'Consultando a Meta Graph API...';
+        }
+        try {
+          const res = await fetch('/api/arm/agenda', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-arm-key': state.key,
+              ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+            },
+            body: JSON.stringify({
+              action: 'test_flow',
+              to_phone: toPhone,
+              flow_id: $('agFlowId')?.value?.trim() || '',
+              mode: $('agFlowMode')?.value || 'draft',
+              screen: $('agFlowScreen')?.value?.trim() || '',
+              flow_cta: $('agFlowCta')?.value?.trim() || 'Completar datos',
+            }),
+          });
+          const data = await res.json();
+          if (diag) {
+            diag.style.color = data.ok ? 'var(--emerald-ink)' : 'var(--rose-ink)';
+            diag.textContent = data.ok ? data.note : (data.error || 'Error desconocido de Meta');
+          }
+          showToast(data.ok ? 'Flow enviado por WhatsApp.' : 'Meta rechazó el Flow (mirá el detalle en rojo).', data.ok ? 'success' : 'error', 5500);
+        } catch (err) {
+          if (diag) {
+            diag.style.color = 'var(--rose-ink)';
+            diag.textContent = err.message;
+          }
+          showToast(err.message, 'error', 5500);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Probar envío WA'; }
+        }
       });
       on('btnAgFlowCancel', 'click', () => toggleHidden('agFlowForm', true));
       on('agFlowForm', 'submit', async (e) => {
