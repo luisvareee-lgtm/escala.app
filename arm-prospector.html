@@ -459,6 +459,73 @@
     }
     .script-btns { display: flex; gap: 5px; }
 
+    
+    details.council-box {
+      background: var(--violet-soft);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      border-radius: 11px;
+      padding: 9px 11px;
+      font-size: 12px;
+      line-height: 1.42;
+    }
+    details.council-box summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: var(--violet-ink);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    details.council-box summary::-webkit-details-marker { display: none; }
+    .council-body {
+      margin-top: 9px;
+      padding-top: 9px;
+      border-top: 1px solid rgba(139, 92, 246, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      color: var(--text-soft);
+    }
+    .council-votes {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .vote-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .vote-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .vote-weight { color: var(--amber-ink); font-size: 10.5px; }
+    .vote-txt { font-size: 11.3px; color: var(--muted); line-height: 1.35; }
+    .council-sources {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .council-sources a { color: var(--blue-ink); text-decoration: none; }
+    .council-sources a:hover { text-decoration: underline; }
+    @media (max-width: 560px) {
+      .council-votes { grid-template-columns: 1fr; }
+    }
+
     details.obj-box {
       background: var(--surface-elevated);
       border: 1px solid var(--border);
@@ -558,7 +625,7 @@
         <div class="brand-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </div>
-        <span class="brand-title">Prospector Experto · v19</span>
+        <span class="brand-title">Prospector Experto · v20</span>
         <span id="providerBadge" class="badge badge-blue hidden"></span>
       </div>
 
@@ -651,7 +718,7 @@
   </div>
 
   <script
-    src="/arm-prospector.js?v=5"
+    src="/arm-prospector.js?v=6"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
   ></script>

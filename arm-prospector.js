@@ -65,6 +65,16 @@
     visitas: 'Visitas/Turnos',
   };
 
+    const SKILL_LABELS = {
+    kitchen_kds: 'Comandas /arm-cocina',
+    vision_lists: 'Visión listas/comprobantes',
+    appointments: 'Agenda turnos',
+    reputation_recovery: 'Recuperador + Reseñas',
+    sales_closer: 'Cierre comercial',
+    faq_onboarding: 'FAQ clientes nuevos',
+    owner_copilot: 'Copiloto dueño',
+  };
+
   const VERTICAL_LABELS = {
     gastronomia: 'Gastronomía',
     corralon: 'Corralón',
@@ -289,7 +299,7 @@
             <span class="badge ${archBadgeClass}">${esc(archLabel)}</span>
             <span class="badge">${esc(ratingStr)}</span>
             ${p.recommended_module ? `<span class="badge badge-blue">${esc(p.recommended_module)}</span>` : ''}
-            ${ex.ai_upgraded ? '<span class="badge badge-violet">IA v19</span>' : ''}
+            ${ex.council ? '<span class="badge badge-violet">Consejo 6x listo</span>' : (ex.ai_upgraded ? '<span class="badge badge-violet">IA v19</span>' : '')}
             ${painHtml}
           </div>
 
@@ -332,6 +342,41 @@
             </div>
           ` : ''}
 
+          ${ex.council ? `
+            <details class="council-box" open>
+              <summary>
+                <span>Consejo 6x · ${esc(ex.council.winning_model || 'Agente a medida')}</span>
+                <span class="badge badge-violet">Consenso ${esc(ex.council.consensus_level || 'Alto')}</span>
+              </summary>
+              <div class="council-body">
+                <div>${esc(ex.council.consensus_summary || '')}</div>
+                <div class="badges-row">
+                  ${(ex.council.recommended_skills || []).map((sk) => `<span class="badge badge-blue">${esc(SKILL_LABELS[sk] || sk)}</span>`).join('')}
+                  <span class="badge badge-emerald">${esc((ex.council.knowledge_items || []).length)} ítems listos para Demo</span>
+                </div>
+                ${(ex.council.votes || []).length ? `
+                  <div class="council-votes">
+                    ${(ex.council.votes || []).map((v) => `
+                      <div class="vote-item">
+                        <div class="vote-head">
+                          <span>${esc(v.label || v.role)}</span>
+                          <span class="vote-weight">${esc(v.weight || 3)}/5</span>
+                        </div>
+                        <div class="vote-txt">${esc(v.insight || '')}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+                ${(ex.council.public_sources || []).length ? `
+                  <div class="council-sources">
+                    <b>Fuentes públicas ingeridas (${esc(ex.council.public_sources.length)}):</b>
+                    ${ex.council.public_sources.slice(0, 3).map((s) => `<span>· ${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>` : esc(s.title || '')}</span>`).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            </details>
+          ` : ''}
+
           ${ex.top_objection ? `
             <details class="obj-box">
               <summary>
@@ -356,8 +401,9 @@
 
             <div class="pcard-actions">
               ${p.google_maps_url ? `<a href="${esc(p.google_maps_url)}" target="_blank" rel="noopener" class="btn-link btn-ghost btn-sm">Maps</a>` : ''}
-              <button type="button" class="btn-violet btn-sm btn-reanalyze" data-id="${esc(p.id)}" title="Generar guión experto con Gemini (0 créditos Serper)">IA</button>
-              <button type="button" class="btn-emerald btn-sm btn-create-demo" data-id="${esc(p.id)}">Crear Demo 30s</button>
+              <button type="button" class="btn-violet btn-sm btn-council" data-id="${esc(p.id)}" title="Correr Consejo de 6 Especialistas + Ingesta Pública (Web/Redes)">${ex.council ? 'Re-votar' : 'Consejo IA'}</button>
+              <button type="button" class="btn-ghost btn-sm btn-reanalyze" data-id="${esc(p.id)}" title="Actualizar guión experto con Gemini (0 créditos Serper)">Guión</button>
+              <button type="button" class="btn-emerald btn-sm btn-create-demo" data-id="${esc(p.id)}">${ex.council ? 'Demo Pre-entrenada' : 'Crear Demo 30s'}</button>
             </div>
           </div>
         </article>
@@ -379,6 +425,28 @@
         if (!p) return;
         const ok = await copyToClipboard(p.expert?.whatsapp_pitch || '');
         showToast(ok ? 'Mensaje de WhatsApp copiado.' : 'No se pudo copiar.', ok ? 'success' : 'error', 2000);
+      });
+    });
+
+    grid.querySelectorAll('.btn-council').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.id;
+        btn.disabled = true;
+        btn.textContent = 'Analizando 6x...';
+        try {
+          const res = await apiPost('/api/arm/prospector', { action: 'run_council', id });
+          if (res.prospect) {
+            const idx = state.prospects.findIndex((x) => x.id === id);
+            if (idx >= 0) state.prospects[idx] = res.prospect;
+          }
+          const itemsCnt = (res.council?.knowledge_items || []).length;
+          showToast(`Consejo listo: ${res.council?.winning_model || 'Blueprint generado'} (${itemsCnt} ítems ingeridos).`, 'success', 4200);
+          renderCards();
+        } catch (err) {
+          showToast(err.message, 'error', 6500);
+          btn.disabled = false;
+          btn.textContent = 'Consejo IA';
+        }
       });
     });
 
@@ -426,13 +494,15 @@
         btn.disabled = true;
         btn.textContent = 'Creando...';
         try {
+          const council = p.expert?.council || null;
+          const injectedItems = Array.isArray(council?.knowledge_items) ? council.knowledge_items : [];
           const res = await apiPost('/api/arm/action', {
             action: 'create_quick_demo',
             name: p.name,
             verticalKey: p.vertical_key || 'bazar',
-            voiceMode: 'mirror',
+            voiceMode: council?.recommended_voice_mode || 'mirror',
             googleReviewUrl: p.google_review_url || '',
-            items: [],
+            items: injectedItems,
             activateNow: true,
           });
           storageSet('arm_tenant_slug', res.tenant.slug);
