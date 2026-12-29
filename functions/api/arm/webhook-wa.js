@@ -486,6 +486,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
         userMessage: finalUserText,
         mediaType: activeMediaType,
         mediaAttachment,
+        skipBurstWait: Boolean(burst),
         onTyping: () => sendTypingIndicator(phoneNumberId, tenant.accessToken, finalWaMessageId),
       });
     } catch (err) {

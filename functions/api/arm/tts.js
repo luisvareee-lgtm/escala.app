@@ -1,7 +1,9 @@
-// Generación de notas de voz claras con timeout seguro (ElevenLabs Multilingual v2 / OpenAI)
-// Incluye conversión de montos a palabras en español para evitar trabas en precios (ej. $14.400)
+// Generación de notas de voz rápidas y claras con timeout seguro (ElevenLabs Flash v2.5 / OpenAI)
+// v23: Usa eleven_flash_v2_5 por defecto (~5x más rápido que multilingual_v2, con soporte nativo 'es'),
+//      baja timeouts a 5s para evitar cortes en Cloudflare y caer a texto al instante si ElevenLabs demora.
 const GRAPH_API_VERSION = 'v22.0';
-const TTS_TIMEOUT_MS = 9000;
+const TTS_TIMEOUT_MS = 5000;
+const UPLOAD_TIMEOUT_MS = 4500;
 
 async function fetchWithTimeout(url, options, timeoutMs = TTS_TIMEOUT_MS) {
   const controller = new AbortController();
@@ -116,7 +118,6 @@ export function cleanTextForSpeech(bubbles) {
     .replace(/\b[A-Z]{2,6}-[A-Z0-9-]{2,}\b/g, '')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
 
-  // Horarios claros: "18:00 a 22:30" / "20:00 hs"
   text = text.replace(
     /\b0?(\d{1,2}):00\s*(?:-|a|hasta)\s*0?(\d{1,2}):00\b/gi,
     'de $1 a $2 horas'
@@ -124,19 +125,16 @@ export function cleanTextForSpeech(bubbles) {
   text = text.replace(/\b0?(\d{1,2}):30\s*hs?\.?\b/gi, '$1 y media');
   text = text.replace(/\b0?(\d{1,2}):00\s*hs?\.?\b/gi, '$1 horas');
 
-  // Dólares: "USD 120", "U$S 1.500", "US$ 90"
   text = text.replace(
     /\b(?:USD|US\$|U\$S)\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?\b/gi,
     (_, intPart, decPart) => formatMoneyForSpeech(intPart, decPart, 'dólares')
   );
 
-  // Pesos con punto de miles o sin punto: "$14.400", "$ 45.000,50 ARS", "$20000"
   text = text.replace(
     /\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?(?:\s*ARS)?\b/gi,
     (_, intPart, decPart) => formatMoneyForSpeech(intPart, decPart, 'pesos')
   );
 
-  // Números grandes con separador de miles fuera de moneda (evita leer "14 punto 400")
   text = text.replace(/\b(\d{1,3}(?:\.\d{3})+)\b/g, (m) => {
     const val = parseInt(m.replace(/\./g, ''), 10);
     return Number.isFinite(val) && val <= 999999999 ? numberToSpanishWords(val, false) : m.replace(/\./g, '');
@@ -179,7 +177,7 @@ export function shouldSendAsVoice({ mode, incomingMediaType, bubbles }) {
   return true;
 }
 
-async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, includeSpeed = true) {
+async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, includeSpeed = true, timeoutMs = TTS_TIMEOUT_MS) {
   const voiceSettings = {
     stability: 0.62,
     similarity_boost: 0.78,
@@ -199,7 +197,7 @@ async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, incl
   }
 
   return fetchWithTimeout(
-    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}&optimize_streaming_latency=3`,
     {
       method: 'POST',
       headers: {
@@ -208,7 +206,7 @@ async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, incl
       },
       body: JSON.stringify(payload),
     },
-    TTS_TIMEOUT_MS
+    timeoutMs
   );
 }
 
@@ -219,10 +217,11 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
     if (!env.ELEVENLABS_API_KEY) return { ok: false, error: 'Falta ELEVENLABS_API_KEY' };
     const voiceId = voiceConfig.voice || env.ELEVENLABS_VOICE_ID;
     if (!voiceId) return { ok: false, error: 'Falta ELEVENLABS_VOICE_ID' };
-    const modelId = env.ELEVENLABS_MODEL_ID || 'eleven_multilingual_v2';
+    // Flash v2.5 responde en <1s en español vs 4-7s de multilingual_v2
+    const modelId = env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5';
 
     try {
-      let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, modelId, text, 'opus_48000_64', true);
+      let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, modelId, text, 'opus_48000_64', true, TTS_TIMEOUT_MS);
       if (res.ok) {
         return {
           ok: true,
@@ -234,7 +233,8 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
       }
 
       if (res.status === 400 || res.status === 403 || res.status === 422) {
-        res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, modelId, text, 'mp3_44100_128', false);
+        // Fallback rápido a mp3 con timeout corto (3.5s) para no colgar Cloudflare
+        res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, modelId, text, 'mp3_44100_128', false, 3500);
         if (res.ok) {
           return {
             ok: true,
@@ -246,9 +246,9 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
         }
       }
 
-      return { ok: false, error: `ElevenLabs ${res.status}: ${await res.text()}` };
+      return { ok: false, error: `ElevenLabs ${res.status}: ${(await res.text()).slice(0, 180)}` };
     } catch (err) {
-      return { ok: false, error: err.name === 'AbortError' ? 'ElevenLabs timeout (>9s)' : err.message };
+      return { ok: false, error: err.name === 'AbortError' ? 'ElevenLabs timeout (>5s)' : err.message };
     }
   }
 
@@ -277,7 +277,7 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
       );
 
       if (!res.ok) {
-        return { ok: false, error: `OpenAI TTS ${res.status}: ${await res.text()}` };
+        return { ok: false, error: `OpenAI TTS ${res.status}: ${(await res.text()).slice(0, 180)}` };
       }
 
       return {
@@ -288,7 +288,7 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
         isVoiceNote: true,
       };
     } catch (err) {
-      return { ok: false, error: err.name === 'AbortError' ? 'OpenAI TTS timeout (>9s)' : err.message };
+      return { ok: false, error: err.name === 'AbortError' ? 'OpenAI TTS timeout (>5s)' : err.message };
     }
   }
 
@@ -309,7 +309,7 @@ export async function uploadWaMedia(phoneNumberId, accessToken, { buffer, mimeTy
         headers: { Authorization: `Bearer ${accessToken}` },
         body: form,
       },
-      8000
+      UPLOAD_TIMEOUT_MS
     );
 
     const text = await res.text();
@@ -321,6 +321,6 @@ export async function uploadWaMedia(phoneNumberId, accessToken, { buffer, mimeTy
     const parsed = JSON.parse(text);
     return parsed?.id ? { ok: true, mediaId: parsed.id } : { ok: false, error: 'Sin media_id' };
   } catch (err) {
-    return { ok: false, error: err.name === 'AbortError' ? 'Meta upload timeout (>8s)' : err.message };
+    return { ok: false, error: err.name === 'AbortError' ? 'Meta upload timeout (>4.5s)' : err.message };
   }
 }

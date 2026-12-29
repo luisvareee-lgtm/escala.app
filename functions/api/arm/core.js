@@ -1,18 +1,35 @@
-// Motor ARM Core v2.5 - Comandas Automáticas (arm_orders) + Anti-Doble Respuesta en Ráfagas + Multi-Rubro Adaptativo + Calculadora Exacta
+// Motor ARM Core v2.6 - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
   getEnabledModules,
   analyzeConfirmationGuardrail,
 } from './vertical-profiles.js';
+import {
+  VET_INTAKE_SYSTEM_PROMPT,
+  checkWeightSanity,
+  inferPetSize,
+} from './vet_intake.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
+const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios']);
+
+function isAppointmentsEnabled(tenant) {
+  if (!tenant) return false;
+  const enabled = getEnabledModules(tenant) || {};
+  if (enabled.appointments === true) return true;
+  if (enabled.appointments === false) return false;
+  const rawMods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
+  if (rawMods.appointments === true) return true;
+  if (rawMods.appointments === false) return false;
+  return APPOINTMENT_VERTICALS.has(String(tenant.vertical || '').toLowerCase().trim());
+}
 
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
   const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.5-flash-lite';
-  return [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash'])];
+  return [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
 }
 
 function formatMoney(amount, currency = 'ARS') {
@@ -45,11 +62,12 @@ function getLocalDateTimeString(timezone) {
 }
 
 function computeBurstWaitMs(mediaType, rawText) {
-  if (mediaType === 'audio') return 3500;
-  if (mediaType && mediaType !== 'text') return 2500;
+  // v2.6: tiempos reducidos para no desperdiciar ventana de Cloudflare en audios
+  if (mediaType === 'audio') return 600;
+  if (mediaType && mediaType !== 'text') return 800;
   const len = String(rawText || '').trim().length;
-  if (len <= 45) return 2800;
-  return 1400;
+  if (len <= 45) return 1800;
+  return 900;
 }
 
 function buildToolDefinitions(tenant) {
@@ -75,11 +93,11 @@ function buildToolDefinitions(tenant) {
   slotProperties.pedido_actual = {
     type: 'string',
     description:
-      'Estado vigente y actualizado del pedido o consulta del cliente (ej. "1 docena empanadas: 6 carne, 6 jyq"). Reemplazar completo cuando el cliente corrige cantidades.',
+      'Estado vigente y actualizado del pedido o consulta del cliente. Reemplazar completo cuando el cliente corrige cantidades.',
   };
   slotProperties.notas_adicionales = {
     type: 'string',
-    description: 'Cualquier otro dato útil o preferencia que haya mencionado el cliente (ej. con cuánto abona si pide cambio).',
+    description: 'Cualquier otro dato útil o preferencia que haya mencionado el cliente.',
   };
   slotProperties.customer_name = {
     type: 'string',
@@ -194,6 +212,8 @@ function buildToolDefinitions(tenant) {
   }
 
   const enabledModules = getEnabledModules(tenant);
+
+  // Herramienta exclusiva de Gastronomía (Comandas /arm-cocina)
   if (enabledModules.catalog_search && enabledModules.kitchen_kds) {
     tools.push({
       type: 'function',
@@ -256,12 +276,52 @@ function buildToolDefinitions(tenant) {
     });
   }
 
+  // Herramienta exclusiva de Agenda (/arm-agenda): SOLO Veterinaria, Estética/Salud y Servicios Técnicos
+  const hasAppointments = isAppointmentsEnabled(tenant);
+  if (hasAppointments) {
+    const isVet = String(tenant.vertical || '').toLowerCase() === 'veterinaria';
+    const apProps = {
+      customer_name: { type: 'string', description: 'Nombre del cliente/tutor.' },
+      service_title: { type: 'string', description: 'Servicio exacto (ej: Baño y corte, Consulta clínica, Vacuna).' },
+      starts_at_iso: {
+        type: 'string',
+        description: 'Fecha y hora exacta en formato ISO 8601 con zona Argentina -03:00 (ej: 2026-12-30T16:30:00-03:00).',
+      },
+      duration_min: { type: 'number', description: 'Duración estimada en minutos (30, 45, 60 o 90).' },
+      notes: { type: 'string', description: 'Observaciones adicionales.' },
+    };
+
+    if (isVet) {
+      apProps.pet_name = { type: 'string', description: 'Nombre de la mascota.' };
+      apProps.pet_breed = { type: 'string', description: 'Raza o especie (ej: Bulldog francés, Mestizo, Gato).' };
+      apProps.pet_weight_kg = { type: 'number', description: 'Peso aproximado en kg.' };
+      apProps.needs_muzzle = { type: 'boolean', description: 'true si usa bozal o es reactivo/nervioso, false si es tranquilo.' };
+      apProps.is_first_visit = { type: 'boolean', description: 'true si es primera vez, false si ya vino antes.' };
+      apProps.special_notes = { type: 'string', description: 'Nudos, piel sensible, vacunas o indicaciones especiales.' };
+      apProps.weight_confirmed_by_user = { type: 'boolean', description: 'true solo si ya repreguntaste y el cliente reconfirmó un peso atípico.' };
+    }
+
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'book_appointment',
+        description:
+          'Guarda un turno o visita REAL en la agenda del negocio (/arm-agenda) y verifica disponibilidad horaria. INVOCALA OBLIGATORIAMENTE cuando el cliente haya confirmado día, hora y los datos mínimos del servicio. NUNCA digas que quedó agendado sin invocar esta herramienta primero. Si devuelve ok:true, NO llames escalate_to_human.',
+        parameters: {
+          type: 'object',
+          properties: apProps,
+          required: ['customer_name', 'service_title', 'starts_at_iso'],
+        },
+      },
+    });
+  }
+
   tools.push({
     type: 'function',
     function: {
       name: 'escalate_to_human',
       description:
-        'Pausa la IA en esta conversación y dispara la alerta real al dueño/local. Para urgencias, reclamos o comprobantes de pago invocála de inmediato. Para pedidos confirmados o turnos (amarillo), invocála ÚNICAMENTE después de que el cliente haya confirmado explícitamente en su mensaje y tengas todos los datos mínimos del rubro; NUNCA la invoques en el mismo turno en que todavía preguntás si confirma.',
+        'Pausa la IA en esta conversación y dispara la alerta real al dueño/local. Úsala para urgencias, reclamos o comprobantes de pago. Si el negocio tiene book_appointment activo y el turno ya quedó guardado en agenda, NO invoques escalate_to_human.',
       parameters: {
         type: 'object',
         properties: {
@@ -305,30 +365,38 @@ async function supabaseRest(env, table, { method = 'GET', params = null, body = 
   };
   if (prefer) headers.Prefer = prefer;
 
-  const res = await fetch(`${baseUrl}/rest/v1/${table}${queryStr}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6500);
 
-  const text = await res.text();
-  let data = null;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = text;
+  try {
+    const res = await fetch(`${baseUrl}/rest/v1/${table}${queryStr}`, {
+      method,
+      signal: controller.signal,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+
+    const text = await res.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = text;
+      }
     }
-  }
 
-  if (!res.ok) {
-    const err = new Error(data?.message || `Supabase error ${res.status}`);
-    err.status = res.status;
-    err.code = data?.code;
-    throw err;
-  }
+    if (!res.ok) {
+      const err = new Error(data?.message || `Supabase error ${res.status}`);
+      err.status = res.status;
+      err.code = data?.code;
+      throw err;
+    }
 
-  return data;
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function isSupersededByNewerUserMessage(env, conversationId, currentMsgId) {
@@ -351,9 +419,7 @@ async function isSupersededByNewerUserMessage(env, conversationId, currentMsgId)
 }
 
 async function waitForInFlightMediaAndCheckSupersede(env, conversationId, currentMsgId) {
-  // Si otro mensaje multimedia reciente (<15s) sigue transcribiéndose, esperamos hasta ~5s
-  // para responder una sola vez con todo el contexto completo.
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const recent = await supabaseRest(env, 'arm_messages', {
         params: {
@@ -374,11 +440,11 @@ async function waitForInFlightMediaAndCheckSupersede(env, conversationId, curren
       const hasPendingMedia = recent.some((m) => {
         if (!String(m.content || '').startsWith(PROCESSING_PREFIX)) return false;
         const ageMs = nowMs - new Date(m.created_at).getTime();
-        return Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 15000;
+        return Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 12000;
       });
 
       if (!hasPendingMedia) return { superseded: false };
-      await sleep(850);
+      await sleep(750);
     } catch {
       return { superseded: false };
     }
@@ -466,7 +532,7 @@ async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
     .toLowerCase();
 
   const prompt = isAudio
-    ? `Transcribí con máxima fidelidad al español argentino este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). Respetá exactamente cantidades, productos, barrios y modismos locales sin inventar palabras. Si está vacío o es completamente inaudible, respondé exactamente "[AUDIO_INAUDIBLE]". Devolvé únicamente la transcripción.`
+    ? `Transcribí con máxima fidelidad al español argentino este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). Respetá exactamente cantidades, productos, pesos, barrios y modismos locales sin inventar palabras. Si está vacío o es completamente inaudible, respondé exactamente "[AUDIO_INAUDIBLE]". Devolvé únicamente la transcripción.`
     : `Analizá esta imagen o documento enviado por WhatsApp a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}).
 1) Clasificá el tipo: LISTA_PEDIDO, COMPROBANTE_PAGO, PRODUCTO_O_RECLAMO, DOCUMENTO u OTRO.
 2) Si es una lista (incluso manuscrita), transcribí cada ítem y cantidad con precisión.
@@ -476,8 +542,13 @@ No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respond�
 
   for (const model of candidateQueue) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const timeoutId = setTimeout(() => controller.abort(), 7000);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+    const genConfig = { temperature: 0.1 };
+    if (/2\.5/.test(model)) {
+      genConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
 
     try {
       const res = await fetch(url, {
@@ -497,7 +568,7 @@ No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respond�
               ],
             },
           ],
-          generationConfig: { temperature: 0.1 },
+          generationConfig: genConfig,
         }),
       });
 
@@ -584,7 +655,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       return JSON.stringify({
         found: false,
         message:
-          'No se encontraron ítems para esa búsqueda en el catálogo oficial. Si ya revisaste toda la base (query "") y esa categoría o producto no existe, decile claramente al cliente que no trabajan ese producto/categoría. PROHIBIDO inventar opciones o decir "tenemos lo clásico".',
+          'No se encontraron ítems para esa búsqueda en el catálogo oficial. Si ya revisaste toda la base (query "") y esa categoría o producto no existe, decile claramente al cliente que no trabajan ese producto/categoría.',
       });
     }
     return JSON.stringify({ found: true, items });
@@ -706,6 +777,128 @@ async function executeArmTool(env, toolName, args, ctx) {
     return JSON.stringify({ sent: true, count: item.media_urls.length, title: item.title });
   }
 
+  // NUEVA HERRAMIENTA v2.6: Agendamiento real en arm_appointments (solo rubros con agenda)
+  if (toolName === 'book_appointment') {
+    if (!ctx.appointmentsEnabled) {
+      return JSON.stringify({
+        ok: false,
+        note: 'El módulo de agenda no corresponde a este rubro.',
+      });
+    }
+
+    const isVet = String(ctx.tenantVertical || '').toLowerCase() === 'veterinaria';
+    const customerName = String(args.customer_name || ctx.contactName || 'Cliente').trim().slice(0, 120);
+    const serviceTitle = String(args.service_title || 'Turno').trim().slice(0, 140);
+    const startsAtRaw = String(args.starts_at_iso || '').trim();
+    const durationMin = Math.min(240, Math.max(15, Math.round(Number(args.duration_min) || 45)));
+
+    const startMs = new Date(startsAtRaw).getTime();
+    if (!Number.isFinite(startMs)) {
+      return JSON.stringify({
+        ok: false,
+        error: 'Fecha/hora inválida. Enviá starts_at_iso en formato ISO 8601 con zona -03:00 (ej: 2026-12-30T16:30:00-03:00).',
+      });
+    }
+
+    // Chequeo suave de peso atípico en Veterinaria antes de agendar
+    const weightNum = Number(args.pet_weight_kg);
+    const weightKg = Number.isFinite(weightNum) && weightNum > 0 ? weightNum : null;
+    if (isVet && weightKg && args.weight_confirmed_by_user !== true) {
+      const sanity = checkWeightSanity(args.pet_breed || serviceTitle, weightKg);
+      if (!sanity.ok) {
+        return JSON.stringify({
+          ok: false,
+          needs_weight_confirmation: true,
+          warning: sanity.warning,
+          instruction: 'NO agendes todavía: repreguntá con tacto al cliente si el peso es correcto o fue un error de tipeo/audio antes de cerrar el turno.',
+        });
+      }
+    }
+
+    const endMs = startMs + durationMin * 60000;
+    const winFrom = new Date(startMs - 6 * 3600000).toISOString();
+    const winTo = new Date(endMs + 6 * 3600000).toISOString();
+
+    try {
+      const nearby = (await supabaseRest(env, 'arm_appointments', {
+        params: {
+          select: 'id,customer_name,service_title,starts_at,duration_min,status',
+          tenant_id: `eq.${ctx.tenantId}`,
+          starts_at: `gte.${winFrom}`,
+        },
+      })) || [];
+
+      const conflict = nearby.find((ap) => {
+        if (ap.status === 'cancelled' || ap.status === 'no_show') return false;
+        const s = new Date(ap.starts_at).getTime();
+        const e = s + (Number(ap.duration_min || 30) * 60000);
+        return startMs < e && endMs > s;
+      });
+
+      if (conflict) {
+        return JSON.stringify({
+          ok: false,
+          conflict: true,
+          message: `Esa franja ya está ocupada (${conflict.service_title}). Ofrecele al cliente otro horario cercano disponible.`,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const apRow = {
+        tenant_id: ctx.tenantId,
+        customer_name: customerName,
+        customer_phone: ctx.externalUserId || null,
+        service_title: serviceTitle,
+        starts_at: new Date(startMs).toISOString(),
+        duration_min: durationMin,
+        status: 'confirmed',
+        source: 'whatsapp',
+        notes: String(args.notes || '').trim().slice(0, 400) || null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      if (isVet) {
+        apRow.pet_name = String(args.pet_name || '').trim().slice(0, 80) || null;
+        apRow.pet_breed = String(args.pet_breed || '').trim().slice(0, 80) || null;
+        apRow.pet_weight_kg = weightKg;
+        apRow.pet_size = inferPetSize(weightKg);
+        apRow.needs_muzzle = typeof args.needs_muzzle === 'boolean' ? args.needs_muzzle : null;
+        apRow.is_first_visit = typeof args.is_first_visit === 'boolean' ? args.is_first_visit : null;
+        apRow.special_notes = String(args.special_notes || '').trim().slice(0, 300) || null;
+        apRow.conversation_id = ctx.conversationId;
+      }
+
+      const created = await supabaseRest(env, 'arm_appointments', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: apRow,
+      });
+
+      const saved = Array.isArray(created) ? created[0] : apRow;
+      ctx.lastAppointmentId = saved?.id || null;
+
+      await supabaseRest(env, 'arm_contacts', {
+        method: 'PATCH',
+        params: { id: `eq.${ctx.contactId}` },
+        body: { full_name: customerName, funnel_stage: 'vendido', last_interaction_at: nowIso },
+      }).catch(() => {});
+
+      return JSON.stringify({
+        ok: true,
+        appointment_id: saved?.id || null,
+        starts_at: apRow.starts_at,
+        instruction:
+          'Turno guardado con éxito en la agenda real (/arm-agenda). Confirmale al cliente de forma clara día, hora y servicio. NO invoques escalate_to_human ni pauses el bot.',
+      });
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        error: `No se pudo guardar en arm_appointments (${err.message}). Si faltan correr los SQL 006/007 en Supabase, avisá al equipo con escalate_to_human.`,
+      });
+    }
+  }
+
   if (toolName === 'create_order') {
     if (!ctx.kitchenKdsEnabled) {
       return JSON.stringify({
@@ -732,11 +925,11 @@ async function executeArmTool(env, toolName, args, ctx) {
           const rawName = String(it?.name || '').trim();
           const cleanName = !rawName || /^(ítem|item|producto)$/i.test(rawName) ? fallbackItemLabel : rawName;
           return {
-          name: cleanName,
-          qty: Number(it?.qty || it?.quantity || 1) || 1,
-          unit_price: Number(it?.unit_price) || 0,
-          line_total: Number(it?.line_total) || (Number(it?.qty || 1) * (Number(it?.unit_price) || 0)),
-          notes: String(it?.notes || '').trim(),
+            name: cleanName,
+            qty: Number(it?.qty || it?.quantity || 1) || 1,
+            unit_price: Number(it?.unit_price) || 0,
+            line_total: Number(it?.line_total) || (Number(it?.qty || 1) * (Number(it?.unit_price) || 0)),
+            notes: String(it?.notes || '').trim(),
           };
         })
       : (ctx.lastCalculation?.breakdown || []).map((b) => ({
@@ -862,8 +1055,6 @@ async function executeArmTool(env, toolName, args, ctx) {
       reason,
     };
 
-    // Sincronización automática con /arm-cocina:
-    // 1) Si llegó comprobante de pago, marcar orden pendiente como proof_sent
     if (ctx.kitchenKdsEnabled && /comprobante|pago|sena|seña/i.test(reason)) {
       try {
         const pendingOrders = await supabaseRest(env, 'arm_orders', {
@@ -885,7 +1076,6 @@ async function executeArmTool(env, toolName, args, ctx) {
       } catch {}
     }
 
-    // 2) Si es pedido confirmado y el modelo olvidó llamar create_order, crear comanda de respaldo automática
     if (ctx.kitchenKdsEnabled && /pedido_confirmado|pedido_mayorista/i.test(reason) && !ctx.lastOrderId) {
       try {
         const recentOrders = await supabaseRest(env, 'arm_orders', {
@@ -971,7 +1161,16 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
   const enabledModules = getEnabledModules(tenant);
   const hasCatalog = enabledModules.catalog_search;
   const hasKitchenKds = enabledModules.kitchen_kds;
+  const hasAppointments = isAppointmentsEnabled(tenant);
+  const isVet = String(tenant.vertical || '').toLowerCase() === 'veterinaria';
   const verticalSection = buildVerticalPromptSection(tenant);
+
+  const vetSection = isVet ? `\n${VET_INTAKE_SYSTEM_PROMPT}\n` : '';
+  const agendaRule = hasAppointments
+    ? '4. AGENDA REAL ACTIVA: Cuando el cliente confirme día, hora y los datos mínimos del servicio, ejecutá obligatoriamente "book_appointment" (que guarda el turno real en /arm-agenda y chequea disponibilidad). NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment". Si el turno se guardó bien, NO invoques "escalate_to_human" (el bot sigue activo).'
+    : (hasKitchenKds
+        ? '4. Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". NUNCA ejecutes "create_order" ni "escalate_to_human" en el mismo turno en que todavía preguntás si confirma.'
+        : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.');
 
   const voiceSection = voiceEligible
     ? `
@@ -981,7 +1180,7 @@ MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR HUMANO):
   * Escribí UNA SOLA burbuja fluida (sin usar "|||") de máximo 320 caracteres (~15 segundos de audio).
   * Redactá tal como se habla por WhatsApp: frases naturales con pausas usando comas y puntos, sin guiones, sin paréntesis, sin códigos SKU ni listas con viñetas.
   * Evitá sonar a locutor: hablá como alguien real del mostrador que responde mientras trabaja.
-- Excepción inteligente: si tenés que pasar un presupuesto con 2 o más productos/precios, un link o datos bancarios, escribilo claro y ordenado en texto (el sistema detectará varios precios y lo enviará escrito automáticamente para que el cliente pueda leer los números sin perderse).
+- Excepción inteligente: si tenés que pasar un presupuesto con 2 o más productos/precios, un link o datos bancarios, escribilo claro y ordenado en texto.
 `
     : `
 FORMATO ESCRITO:
@@ -990,24 +1189,22 @@ FORMATO ESCRITO:
 
   return `
 ${verticalSection}
-
+${vetSection}
 FECHA Y HORA LOCAL ACTUAL DEL NEGOCIO: ${localNow}
 
 TONO, CRITERIO Y NATURALIDAD HUMANA:
 - Dialecto: ${config?.tone?.dialect || 'es-AR'} (voseo: ${config?.tone?.voseo ? 'SÍ' : 'NO'}).
 - Estilo base: ${config?.tone?.style || 'cercano, claro y resolutivo'}.
 - Prohibido sonar repetitivo o robótico: NO empieces todos los mensajes con "¡Excelente!", "¡Buenísimo!", "¡Perfecto!" o "¡Anotado!". Variá los arranques o andá directo al grano como una persona real del lugar.
-- Si llegan varios mensajes seguidos del cliente en el historial reciente, respondé TODO junto en una sola respuesta coherente sin repetir saludos ni preguntas que ya contestó en el segundo mensaje.
-- Aplicá criterio antes de preguntar: hacé como máximo UNA pregunta concreta por turno (o agrupá brevemente los 2-3 datos que falten antes de confirmar). Si el cliente está armando o corrigiendo una lista de productos, no lo interrumpas con preguntas innecesarias hasta cerrar el pedido.
-- Si el cliente responde algo mínimo como "Ok" o "Dale" después de un presupuesto, no le vuelvas a recitar los mismos precios desde cero: confirmá en una línea y avanzá al siguiente paso puntual.
-- Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige ("son 3 de arena, 2 cal, 2 cemento" o "cambiame a..."), REEMPLAZÁ las cantidades anteriores de esos ítems (no las sumes). Solo sumá si dice "agregame", "sumame" o "más". Actualizá siempre "pedido_actual" con update_slots.
-- Respetá exactamente las unidades del catálogo (si en la base dice "bolsón 1m3", nunca digas "bolsa").
+- Si llegan varios mensajes seguidos del cliente en el historial reciente, respondé TODO junto en una sola respuesta coherente sin repetir saludos ni preguntas que ya contestó.
+- Aplicá criterio antes de preguntar: hacé como máximo UNA o DOS preguntas concretas por turno.
+- Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige cantidades, REEMPLAZÁ las anteriores (no las sumes). Solo sumá si dice "agregame", "sumame" o "más".
 ${voiceSection}
 
 USO OBLIGATORIO DE HERRAMIENTAS (NO SIMULAR ACCIONES EN TEXTO):
 1. SIEMPRE que el cliente aporte o corrija datos (incluyendo audios transcritos o fotos/listas analizadas), ejecutá primero "update_slots" en este mismo turno.
-${hasCatalog ? '2. SIEMPRE que necesites precios, aranceles, disponibilidad, descuentos o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.\n3. SIEMPRE que tengas que multiplicar cantidades o sumar 2 o más productos, ejecutá "calculate_totals" y usá EXACTAMENTE los subtotales y el total devueltos por la herramienta. NUNCA sumes de memoria.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
-${hasKitchenKds ? '4. Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". NUNCA ejecutes "create_order" ni "escalate_to_human" en el mismo turno en que todavía preguntás si confirma.' : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.'}
+${hasCatalog ? '2. SIEMPRE que necesites precios, aranceles, disponibilidad, descuentos o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.\n3. SIEMPRE que tengas que multiplicar cantidades o sumar 2 o más productos, ejecutá "calculate_totals" y usá EXACTAMENTE los subtotales y el total devueltos por la herramienta.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
+${agendaRule}
 5. Si un mensaje empieza con "🎤 [Audio transcrito]:" o "🖼️ [Archivo analizado]:", tratalo como contenido natural del cliente sin repetir esos prefijos técnicos.
 
 HORARIOS DEL NEGOCIO:
@@ -1016,11 +1213,10 @@ ${JSON.stringify(config?.business_hours || {})}
 REGLAS DE CALIFICACIÓN:
 ${JSON.stringify(config?.qualification || {})}
 - Datos aún faltantes para calificar: ${missingSlots.length > 0 ? JSON.stringify(missingSlots) : 'NINGUNO (ya están todos los datos requeridos)'}.
-- Si ask_before_price es true y todavía faltan datos requeridos, pedí máximo 1 dato faltante de forma natural ANTES de cerrar una cotización definitiva.
 
 REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
-- Si un producto o categoría entera (ej. bebidas, gaseosas, cervezas, postres, marcas o servicios no cargados) NO figura en search_knowledge, decí claramente que no lo trabajan/no figura disponible. NUNCA improvises respuestas genéricas como "tenemos lo clásico de la casa" o "manejamos varias opciones".
+- Si un producto o categoría entera NO figura en search_knowledge, decí claramente que no lo trabajan/no figura disponible.
 ${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.custom_instructions}` : ''}
 
 DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
@@ -1038,9 +1234,7 @@ export async function runArmOrchestrator(env, input) {
   const channel = input.channel || 'whatsapp';
 
   if (!env.GEMINI_API_KEY) {
-    throw new Error(
-      'Falta GEMINI_API_KEY en Cloudflare (revisá el entorno y reintentá la implementación)'
-    );
+    throw new Error('Falta GEMINI_API_KEY en Cloudflare (revisá el entorno y reintentá la implementación)');
   }
 
   // 1. Cargar tenant
@@ -1057,7 +1251,7 @@ export async function runArmOrchestrator(env, input) {
     throw new Error(`Tenant no encontrado o inactivo: ${input.tenantSlug}`);
   }
 
-  // 1b. Chequear duplicado ANTES de gastar Gemini en audios/imágenes
+  // 1b. Chequear duplicado ANTES de gastar Gemini
   if (input.waMessageId) {
     const existing = await supabaseRest(env, 'arm_messages', {
       params: {
@@ -1134,7 +1328,7 @@ export async function runArmOrchestrator(env, input) {
     Promise.resolve(input.onTyping()).catch(() => {});
   }
 
-  // 3b y 4. Registro idempotente + placeholder inmediato para media (evita carreras cuando mandan 2 audios o audio+texto seguidos)
+  // 3b y 4. Registro idempotente + transcripción/visión
   let candidateQueue = buildCandidateModels(env);
   const rawUserText = String(input.userMessage || '').trim();
   const effectiveMediaType = input.mediaAttachment?.type || input.mediaType || 'text';
@@ -1262,7 +1456,7 @@ export async function runArmOrchestrator(env, input) {
     };
   }
 
-  // 5b. Agrupador adaptativo de ráfagas (anti-doble respuesta cuando mandan 2 audios o 2 textos pegados)
+  // 5b. Agrupador de ráfagas (solo si webhook-wa no corrió debounce ya)
   if (channel === 'whatsapp' && !input.skipBurstWait && currentMsgId) {
     const burstWaitMs = computeBurstWaitMs(effectiveMediaType, rawUserText);
     await sleep(burstWaitMs);
@@ -1280,7 +1474,6 @@ export async function runArmOrchestrator(env, input) {
       };
     }
 
-    // Releer estado y slots frescos después del espera-ráfaga (por si un humano pausó o un turno previo guardó slots)
     const freshConvs = await supabaseRest(env, 'arm_conversations', {
       params: {
         select: 'status,collected_slots',
@@ -1305,7 +1498,7 @@ export async function runArmOrchestrator(env, input) {
     }
   }
 
-  // 6. Historial reciente (últimos 15 mensajes, filtrando placeholders en curso)
+  // 6. Historial reciente
   const historyRows = await supabaseRest(env, 'arm_messages', {
     params: {
       select: 'sender_type,content',
@@ -1341,6 +1534,7 @@ export async function runArmOrchestrator(env, input) {
     tenantId: tenant.id,
     tenantVertical: tenant.vertical || 'general',
     kitchenKdsEnabled: getEnabledModules(tenant).kitchen_kds,
+    appointmentsEnabled: isAppointmentsEnabled(tenant),
     contactId: contact.id,
     contactName: contact.full_name || '',
     externalUserId: input.externalUserId || contact.external_id || '',
@@ -1353,24 +1547,25 @@ export async function runArmOrchestrator(env, input) {
     lastCalculation: null,
     lastOrderId: null,
     lastOrderNumber: null,
+    lastAppointmentId: null,
     toolsCalled: [],
   };
 
-  // 7. Ciclo LLM + Tool Calling con reintento backoff ante 503/429
+  // 7. Ciclo LLM + Tool Calling con timeouts ajustados (8.5s por intento)
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
   let finalReply = '';
   let modelUsed = '';
 
-  for (let turn = 0; turn < 6; turn++) {
+  for (let turn = 0; turn < 5; turn++) {
     let json = null;
     let lastError = '';
 
     for (let round = 0; round < 2 && !json; round++) {
-      if (round > 0) await sleep(800);
+      if (round > 0) await sleep(500);
 
       for (const candidateModel of candidateQueue) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        const timeoutId = setTimeout(() => controller.abort(), 8500);
         const reasoningEffort = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'].includes(candidateModel)
           ? 'low'
           : 'minimal';
@@ -1409,7 +1604,7 @@ export async function runArmOrchestrator(env, input) {
         } catch (err) {
           clearTimeout(timeoutId);
           if (err.name === 'AbortError') {
-            lastError = `Timeout (>10s) en ${candidateModel}`;
+            lastError = `Timeout (>8.5s) en ${candidateModel}`;
             continue;
           }
           throw err;
@@ -1451,8 +1646,7 @@ export async function runArmOrchestrator(env, input) {
     break;
   }
 
-  // 7b. Chequeo final anti-carrera: si entró un mensaje más nuevo del cliente mientras Gemini pensaba,
-  // descartamos esta respuesta vieja para que el turno más nuevo conteste todo junto una sola vez.
+  // 7b. Chequeo final anti-carrera
   if (channel === 'whatsapp' && !input.skipBurstWait && currentMsgId) {
     const supersededDuringLlm = await isSupersededByNewerUserMessage(env, conversation.id, currentMsgId);
     if (supersededDuringLlm) {
@@ -1472,7 +1666,7 @@ export async function runArmOrchestrator(env, input) {
     }
   }
 
-  // 8. Dividir en máximo 2 burbujas compactas + Guardrail anti-autoconfirmación
+  // 8. Burbujas + Guardrail
   const maxBubbles = Math.min(tenant.agent_config?.tone?.max_bubbles ?? 2, 2);
   const rawBubbles = finalReply
     .split(/\|\|\|?/)
@@ -1527,6 +1721,7 @@ export async function runArmOrchestrator(env, input) {
       modelUsed,
       mediaAnalysis: mediaAnalysisMeta,
       toolsCalled: toolCtx.toolsCalled,
+      lastAppointmentId: toolCtx.lastAppointmentId,
       revertedPrematureHandoff: guarded.shouldRevertPrematureHandoff,
     },
   };
