@@ -1,12 +1,18 @@
 // API del Módulo Prospector (/arm-prospector) — Exclusivo Admin (ARM_PANEL_KEY)
-// v18: Soporte nativo para Serper.dev (SERPER_API_KEY — 2.500 consultas gratis sin tarjeta ni Google Cloud Billing)
-// + respaldo automático para Google Places API (GOOGLE_PLACES_API_KEY) si se configura.
+// v19 (Edición Experta):
+// - Scoring separado en 4 ejes: Fit ARM (0-40), Recencia/Abandono (0-20), Caja/Tráfico (0-25), Alerta Churn (0 a -20)
+// - Brecha Matemática de Estrellas (cantidad exacta de reseñas 5★ para subir de escalón o blindar)
+// - 4 Arquetipos comerciales sin mencionar "bot" ni "IA" (Hemorragia, Brecha, Blindaje, Saturación)
+// - Bloque "Prueba en mano" (cita textual real) + Guión Mostrador (15s) + WhatsApp (3 líneas) + Objeción #1
+// - Cero cambios de esquema SQL (empaqueta metadata experta dentro de ai_pitch con prefijo __ARM_V19__:)
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, x-arm-key',
 };
+
+const V19_PREFIX = '__ARM_V19__:';
 
 const VERTICAL_SEARCH_TERMS = {
   gastronomia: ['rotisería', 'pizzería empanadas'],
@@ -17,16 +23,36 @@ const VERTICAL_SEARCH_TERMS = {
   servicios: ['servicio técnico electrodomésticos', 'reparación aire acondicionado'],
 };
 
+const VERTICAL_TICKET_WEIGHT = {
+  estetica: 8,
+  corralon: 8,
+  veterinaria: 7,
+  servicios: 6,
+  gastronomia: 5,
+  bazar: 5,
+  general: 4,
+};
+
 const VALID_PAIN_TAGS = ['atencion', 'reclamos', 'calidad', 'demoras', 'retencion', 'visitas'];
 const VALID_VISIT_STATUSES = ['to_visit', 'visited', 'demo_sent', 'closed', 'discarded'];
 
 const PAIN_KEYWORDS = {
-  atencion: /mal(a)? atenci[oó]n|mal trato|maleducad|p[eé]sim(a|o) atenci[oó]n|no contestan|no responden|no atienden|soberbi|desagradable|desatend|ignor/i,
+  atencion: /mal(a)? atenci[oó]n|mal trato|maleducad|p[eé]sim(a|o) atenci[oó]n|no contestan|no responden|no atienden|whatsapp|tel[eé]fono|soberbi|desagradable|desatend|ignor/i,
   reclamos: /reclam|estaf|robaron|falt(a|aron|ante)|equivoc|error en el pedido|cobr(aron|o) de m[aá]s|devoluci[oó]n|queja|no se hicieron cargo/i,
-  calidad: /mala calidad|horrible|feo|crudo|fr[ií]o|quemad|vencid|rot(o|a)|fallad|mal estado|incomible|baja calidad|p[eé]sim(a|o)/i,
+  calidad: /mala calidad|horrible|feo|crudo|fr[ií]o|quemad|vencid|rot(o|a)|fallad|mal estado|incomible|baja calidad|truch|asqueros/i,
   demoras: /demor|tard(an|aron|ó|o)|espera|hora(s)? de espera|lento|lenta|nunca lleg[oó]|atras(o|ado)/i,
   retencion: /no vuelvo|no volver[ií]a|no recomend|no compr(en|o)|nunca m[aá]s|perdieron un cliente|no vayan|eviten/i,
-  visitas: /turno|desorganiz|desorden|fila|cola|sin aviso|cancel(aron|ó)|me hicieron ir|local cerrado|horario/i,
+  visitas: /turno|desorganiz|desorden|fila|cola|sin aviso|cancel(aron|ó)|me hicieron ir|local cerrado|horario|presupuesto/i,
+};
+
+const HIGH_FIT_SIGNAL_RE = /whatsapp|tel[eé]fono|llam[eé]|no contestan|no responden|no atienden|tardan en responder|turno|reprogram|presupuesto|pedido perdido|nunca confirm|sin aviso|demor(a|aron|ó)|entrega|delivery|comprobante/i;
+const CHURN_QUALITY_RE = /crudo|quemad|vencid|incomible|asqueros|estaf|robaron|truch|mala calidad|p[eé]sima calidad|mal estado|podrid|intoxic|horrible la comida/i;
+
+const ARCHETYPE_LABELS = {
+  A1_HEMORRAGIA: 'Hemorragia Operativa',
+  A2_BRECHA: 'Brecha de Reputación',
+  B_BLINDAJE: 'Blindaje / Potencial',
+  C_SATURACION: 'Líder Saturado',
 };
 
 function json(data, status = 200) {
@@ -101,6 +127,487 @@ async function sbReq(env, method, path, body = null, extraHeaders = {}) {
     throw new Error(`Supabase ${method} ${res.status}: ${text.slice(0, 260)}`);
   }
   return text ? JSON.parse(text) : null;
+}
+
+// ===========================================================================
+// EMPAQUETADO SIN MIGRACIÓN SQL (dentro de ai_pitch)
+// ===========================================================================
+function unpackExpertPitch(rawPitch) {
+  const str = String(rawPitch || '').trim();
+  if (!str.startsWith(V19_PREFIX)) {
+    return {
+      isV19: false,
+      counter_pitch: str,
+      whatsapp_pitch: '',
+      top_objection: '',
+      objection_reply: '',
+      archetype: '',
+      evidence_quote_text: '',
+      churn_warning: null,
+      churn_reason: '',
+      ai_upgraded: false,
+    };
+  }
+  try {
+    const parsed = JSON.parse(str.slice(V19_PREFIX.length));
+    return {
+      isV19: true,
+      counter_pitch: String(parsed.counter_pitch || '').trim(),
+      whatsapp_pitch: String(parsed.whatsapp_pitch || '').trim(),
+      top_objection: String(parsed.top_objection || '').trim(),
+      objection_reply: String(parsed.objection_reply || '').trim(),
+      archetype: String(parsed.archetype || '').trim(),
+      evidence_quote_text: String(parsed.evidence_quote_text || '').trim(),
+      churn_warning: typeof parsed.churn_warning === 'boolean' ? parsed.churn_warning : null,
+      churn_reason: String(parsed.churn_reason || '').trim(),
+      ai_upgraded: Boolean(parsed.ai_upgraded),
+    };
+  } catch {
+    return {
+      isV19: false,
+      counter_pitch: str,
+      whatsapp_pitch: '',
+      top_objection: '',
+      objection_reply: '',
+      archetype: '',
+      evidence_quote_text: '',
+      churn_warning: null,
+      churn_reason: '',
+      ai_upgraded: false,
+    };
+  }
+}
+
+function packExpertPitch(payload) {
+  return V19_PREFIX + JSON.stringify({
+    counter_pitch: String(payload.counter_pitch || '').trim(),
+    whatsapp_pitch: String(payload.whatsapp_pitch || '').trim(),
+    top_objection: String(payload.top_objection || '').trim(),
+    objection_reply: String(payload.objection_reply || '').trim(),
+    archetype: String(payload.archetype || '').trim(),
+    evidence_quote_text: String(payload.evidence_quote_text || '').trim(),
+    churn_warning: typeof payload.churn_warning === 'boolean' ? payload.churn_warning : null,
+    churn_reason: String(payload.churn_reason || '').trim(),
+    ai_upgraded: Boolean(payload.ai_upgraded),
+  });
+}
+
+// ===========================================================================
+// MOTOR EXPERTO DETERMINÍSTICO: BRECHA 5★ + 4 EJES + EVIDENCIA + GUIONES
+// ===========================================================================
+function calculateStarGap(ratingRaw, countRaw) {
+  const count = Math.max(0, Number(countRaw || 0));
+  const rating = ratingRaw !== null && ratingRaw !== undefined && ratingRaw !== ''
+    ? Number(ratingRaw)
+    : null;
+
+  if (count === 0 || rating === null || !Number.isFinite(rating) || rating <= 0) {
+    return {
+      mode: 'bootstrap',
+      current_rating: null,
+      target_rating: 4.8,
+      reviews_needed: 5,
+      short_badge: 'Arranque: +5 reseñas 5★',
+      label: 'Con 5 reseñas iniciales de 5★ activa visibilidad real en búsquedas de la zona.',
+    };
+  }
+
+  // Pocas reseñas y puntaje bueno -> riesgo de caída brusca (Blindaje)
+  if (count <= 5 && rating >= 4.4) {
+    const dropIfOneStar = ((count * rating + 1) / (count + 1)).toFixed(1);
+    return {
+      mode: 'shield',
+      current_rating: Number(rating.toFixed(1)),
+      target_rating: Number(rating.toFixed(1)),
+      reviews_needed: 8,
+      short_badge: 'Blindaje: +8 reseñas 5★',
+      label: `Hoy 1 sola reseña de 1★ los baja de ${rating.toFixed(1)}★ a ${dropIfOneStar}★; con +8 reseñas 5★ blindan la ficha.`,
+    };
+  }
+
+  // Puntaje bajo o desequilibrado (< 4.4)
+  if (rating < 4.4) {
+    let target = 4.4;
+    let needed = Math.ceil((count * (target - rating)) / (5 - target));
+    // Si la brecha a 4.4 es demasiado grande por volumen alto y rating muy bajo, proponer escalón intermedio alcanzable
+    if (needed > 80 && rating < 4.0) {
+      target = Math.min(4.4, Number((Math.ceil((rating + 0.35) * 10) / 10).toFixed(1)));
+      needed = Math.ceil((count * (target - rating)) / (5 - target));
+    }
+    needed = Math.max(1, needed);
+    return {
+      mode: 'climb',
+      current_rating: Number(rating.toFixed(1)),
+      target_rating: target,
+      reviews_needed: needed,
+      short_badge: `Meta ${target.toFixed(1)}★: +${needed} de 5★`,
+      label: `Necesita ${needed} reseñas de 5★ para pasar de ${rating.toFixed(1)}★ a ${target.toFixed(1)}★ (sobre ${count} reseñas).`,
+    };
+  }
+
+  // Entre 4.4 y 4.69 -> salto a líder local (4.7★)
+  if (rating < 4.7) {
+    const target = 4.7;
+    const needed = Math.max(1, Math.ceil((count * (target - rating)) / (5 - target)));
+    return {
+      mode: 'top_tier',
+      current_rating: Number(rating.toFixed(1)),
+      target_rating: target,
+      reviews_needed: needed,
+      short_badge: `Meta 4.7★: +${needed} de 5★`,
+      label: `Con ${needed} reseñas de 5★ salta de ${rating.toFixed(1)}★ a 4.7★ y domina el ranking local.`,
+    };
+  }
+
+  // Líder consolidado (>= 4.7 y > 5 reseñas)
+  return {
+    mode: 'leader',
+    current_rating: Number(rating.toFixed(1)),
+    target_rating: Number(rating.toFixed(1)),
+    reviews_needed: 0,
+    short_badge: `Líder ${rating.toFixed(1)}★`,
+    label: `Reputación consolidada (${rating.toFixed(1)}★ en ${count} reseñas): enfoque comercial por ahorro de tiempo operativo.`,
+  };
+}
+
+function isRecentReview(whenStr) {
+  const s = String(whenStr || '').toLowerCase();
+  if (!s) return false;
+  if (/hoy|ayer|hora|minuto|d[ií]a|semana|today|yesterday|hour|day|week/i.test(s)) return true;
+  if (/un mes|1 mes|2 meses|3 meses|a month|1 month|2 months|3 months/i.test(s)) return true;
+  return false;
+}
+
+function detectPainTagsFromReviews(reviews = []) {
+  const found = new Set();
+  for (const r of reviews) {
+    const isNegativeOrMixed = Number(r.rating || 0) <= 3;
+    const txt = String(r.text || '');
+    if (!txt) continue;
+    for (const [tag, regex] of Object.entries(PAIN_KEYWORDS)) {
+      if ((isNegativeOrMixed || tag === 'demoras' || tag === 'visitas') && regex.test(txt)) {
+        found.add(tag);
+      }
+    }
+  }
+  return Array.from(found);
+}
+
+function pickBestEvidenceQuote(reviews = [], preferredText = '') {
+  const list = Array.isArray(reviews) ? reviews.filter((r) => String(r?.text || '').trim().length >= 12) : [];
+  if (list.length === 0) {
+    if (preferredText) {
+      return { rating: 0, when: '', text: preferredText.slice(0, 220), kind: 'pain' };
+    }
+    return null;
+  }
+
+  // Si Gemini señaló una cita que matchea con una reseña real, usar esa con su metadata
+  if (preferredText) {
+    const needle = preferredText.slice(0, 28).toLowerCase();
+    const matched = list.find((r) => String(r.text || '').toLowerCase().includes(needle));
+    if (matched) {
+      return {
+        rating: Number(matched.rating || 0),
+        when: String(matched.when || ''),
+        text: String(matched.text || '').slice(0, 220),
+        kind: Number(matched.rating || 0) <= 3 ? 'pain' : 'praise',
+      };
+    }
+  }
+
+  // Priorizar reseña negativa (<=3★) con señal operativa resoluble y reciente
+  const rankedLow = list
+    .filter((r) => Number(r.rating || 0) > 0 && Number(r.rating || 0) <= 3)
+    .map((r) => {
+      let w = 10;
+      if (HIGH_FIT_SIGNAL_RE.test(r.text || '')) w += 20;
+      if (isRecentReview(r.when)) w += 12;
+      if (Number(r.rating) === 1 || Number(r.rating) === 2) w += 4;
+      if (CHURN_QUALITY_RE.test(r.text || '') && !HIGH_FIT_SIGNAL_RE.test(r.text || '')) w -= 6;
+      return { r, w };
+    })
+    .sort((a, b) => b.w - a.w);
+
+  if (rankedLow.length > 0) {
+    const best = rankedLow[0].r;
+    return {
+      rating: Number(best.rating || 0),
+      when: String(best.when || ''),
+      text: String(best.text || '').slice(0, 220),
+      kind: 'pain',
+    };
+  }
+
+  // Si no hay negativas textuales, devolver mejor elogio reciente como "Elogio en mano"
+  const rankedHigh = list
+    .filter((r) => Number(r.rating || 0) >= 4)
+    .sort((a, b) => (isRecentReview(b.when) ? 1 : 0) - (isRecentReview(a.when) ? 1 : 0));
+
+  if (rankedHigh.length > 0) {
+    const best = rankedHigh[0];
+    return {
+      rating: Number(best.rating || 0),
+      when: String(best.when || ''),
+      text: String(best.text || '').slice(0, 220),
+      kind: 'praise',
+    };
+  }
+
+  return null;
+}
+
+function computeExpertScoring(p, existingTags = [], aiOverrides = {}) {
+  const count = Number(p.user_rating_count || 0);
+  const rating = p.rating !== null && p.rating !== undefined && p.rating !== '' ? Number(p.rating) : null;
+  const reviews = Array.isArray(p.sample_reviews) ? p.sample_reviews : [];
+  const detectedTags = detectPainTagsFromReviews(reviews);
+  const painTags = [...new Set([...(existingTags || []), ...detectedTags].filter((t) => VALID_PAIN_TAGS.includes(t)))];
+
+  const lowReviews = reviews.filter((r) => Number(r.rating || 0) > 0 && Number(r.rating || 0) <= 3);
+  const recentLowReviews = lowReviews.filter((r) => isRecentReview(r.when));
+  const highFitReviews = lowReviews.filter((r) => HIGH_FIT_SIGNAL_RE.test(String(r.text || '')));
+  const qualityComplaintReviews = lowReviews.filter((r) => CHURN_QUALITY_RE.test(String(r.text || '')));
+  const ownerNeverReplies = reviews.length >= 2 && reviews.every((r) => r.owner_replied === false);
+
+  // 1. FIT ARM (0-40 pts): Dolores 100% resolubles por WhatsApp + Comandas + Agenda + Reseñas
+  let fitScore = 8;
+  if (painTags.includes('atencion')) fitScore += 11;
+  if (painTags.includes('demoras')) fitScore += 9;
+  if (painTags.includes('visitas')) fitScore += 9;
+  if (painTags.includes('reclamos')) fitScore += 5;
+  if (painTags.includes('retencion') && (painTags.includes('atencion') || painTags.includes('demoras') || painTags.includes('visitas'))) {
+    fitScore += 5;
+  }
+  if (highFitReviews.length >= 1) fitScore += 7;
+  if (highFitReviews.length >= 2) fitScore += 5;
+  // Brecha de puntaje también suma Fit (motor de reseñas)
+  if (count >= 15 && rating !== null && rating <= 4.3) fitScore += 6;
+  if (count <= 5 && (p.has_hours || p.has_phone)) fitScore += 10;
+  fitScore = Math.max(5, Math.min(40, Math.round(fitScore)));
+
+  // 2. RECENCIA Y ABANDONO DEL DUEÑO (0-20 pts)
+  let recencyScore = 4;
+  if (recentLowReviews.length >= 2) recencyScore += 12;
+  else if (recentLowReviews.length === 1) recencyScore += 8;
+  else if (lowReviews.length >= 1) recencyScore += 4;
+  if (ownerNeverReplies) recencyScore += 4;
+  if (count <= 5 && reviews.some((r) => isRecentReview(r.when))) recencyScore += 6;
+  recencyScore = Math.max(0, Math.min(20, Math.round(recencyScore)));
+
+  // 3. CAPACIDAD DE PAGO / TRÁFICO (0-25 pts)
+  let capacityScore = VERTICAL_TICKET_WEIGHT[p.vertical_key] || 4;
+  if (count >= 150) capacityScore += 12;
+  else if (count >= 50) capacityScore += 10;
+  else if (count >= 20) capacityScore += 8;
+  else if (count >= 8) capacityScore += 5;
+  else if (count >= 1) capacityScore += 3;
+  if (p.has_phone) capacityScore += 2;
+  if (p.has_hours) capacityScore += 2;
+  if (p.website) capacityScore += 2;
+  capacityScore = Math.max(3, Math.min(25, Math.round(capacityScore)));
+
+  // 4. ALERTA DE CHURN / DOLOR NO RESOLVIBLE (0 a -20 pts)
+  const hasOperationalFix = painTags.includes('atencion') || painTags.includes('demoras') || painTags.includes('visitas') || highFitReviews.length > 0;
+  let churnPenalty = 0;
+  let churnWarning = false;
+  let churnReason = '';
+
+  if (qualityComplaintReviews.length >= 2 || (painTags.includes('calidad') && !hasOperationalFix && lowReviews.length >= 2)) {
+    churnPenalty = -20;
+    churnWarning = true;
+    churnReason = 'Quejas repetidas de calidad/producto: la automatización no corrige fallas del producto (riesgo alto de baja).';
+  } else if (qualityComplaintReviews.length === 1 && !hasOperationalFix) {
+    churnPenalty = -12;
+    churnWarning = true;
+    churnReason = 'Queja focalizada en calidad del producto sin dolor operativo claro: validar bien antes de ofrecer.';
+  } else if (aiOverrides.churn_warning === true) {
+    churnPenalty = -14;
+    churnWarning = true;
+    churnReason = aiOverrides.churn_reason || 'Señal de riesgo de retención por problemas de calidad no resolubles solo con WhatsApp.';
+  }
+
+  // Segmento y Arquetipo
+  const starGap = calculateStarGap(rating, count);
+  let segment = 'C';
+  let archetype = 'C_SATURACION';
+
+  if (count <= 5) {
+    segment = 'B';
+    archetype = 'B_BLINDAJE';
+  } else if (
+    (count >= 15 && rating !== null && rating <= 4.35) ||
+    lowReviews.length >= 2 ||
+    highFitReviews.length >= 1 ||
+    (painTags.length >= 1 && (painTags.includes('atencion') || painTags.includes('demoras') || painTags.includes('visitas')))
+  ) {
+    segment = 'A';
+    archetype = (highFitReviews.length >= 1 || painTags.includes('atencion') || painTags.includes('demoras') || painTags.includes('visitas'))
+      ? 'A1_HEMORRAGIA'
+      : 'A2_BRECHA';
+  } else {
+    segment = 'C';
+    archetype = 'C_SATURACION';
+  }
+
+  if (aiOverrides.archetype && ARCHETYPE_LABELS[aiOverrides.archetype]) {
+    archetype = aiOverrides.archetype;
+    if (archetype.startsWith('A')) segment = 'A';
+    else if (archetype === 'B_BLINDAJE') segment = 'B';
+    else segment = 'C';
+  }
+
+  const aiFineTune = Number.isFinite(Number(aiOverrides.fit_adjustment))
+    ? Math.max(-6, Math.min(6, Math.round(Number(aiOverrides.fit_adjustment))))
+    : 0;
+
+  const totalScore = Math.max(
+    10,
+    Math.min(99, Math.round(15 + fitScore + recencyScore + capacityScore + churnPenalty + aiFineTune))
+  );
+
+  const evidenceQuote = pickBestEvidenceQuote(reviews, aiOverrides.evidence_quote_text || '');
+
+  return {
+    segment,
+    score: totalScore,
+    pain_tags: painTags,
+    fit_score: fitScore,
+    recency_score: recencyScore,
+    capacity_score: capacityScore,
+    churn_penalty: churnPenalty,
+    churn_warning: churnWarning,
+    churn_reason: churnReason,
+    owner_never_replies: ownerNeverReplies,
+    archetype,
+    archetype_label: ARCHETYPE_LABELS[archetype] || 'Oportunidad',
+    star_gap: starGap,
+    evidence_quote: evidenceQuote,
+  };
+}
+
+function buildHeuristicScripts(p, metrics) {
+  const name = p.name || 'el local';
+  const count = Number(p.user_rating_count || 0);
+  const ratingStr = p.rating !== null && p.rating !== undefined ? `${Number(p.rating).toFixed(1)}★` : 'sin puntaje';
+  const gap = metrics.star_gap;
+  const v = p.vertical_key || 'general';
+
+  const moduleByVertical = {
+    gastronomia: 'Pedidos WhatsApp + Comandas (/arm-cocina)',
+    corralon: 'Presupuestos rápidos + Lectura de listas',
+    veterinaria: 'Agenda de turnos + Recordatorios',
+    estetica: 'Agenda de turnos + Recordatorios',
+    bazar: 'Catálogo WhatsApp + Comprobantes',
+    servicios: 'Pre-calificación + Coordinación de visitas',
+  };
+
+  let counterPitch = '';
+  let whatsappPitch = '';
+  let topObjection = '';
+  let objectionReply = '';
+
+  if (metrics.archetype === 'A1_HEMORRAGIA') {
+    counterPitch = `Estuve viendo que en ${name} tienen muy buen movimiento en Google Maps, pero en reseñas recientes un par de clientes comentaron que en hora pico cuesta que les confirmen rápido. El problema no es ese cliente: es el que lee eso antes de escribir y elige otro local. ¿Te muestro en 1 minuto en tu propio WhatsApp cómo ordenarlo sin sumar empleados?`;
+    whatsappPitch = `Hola, ¿cómo están? Vi la ficha de ${name} en Google Maps (${ratingStr} en ${count} reseñas) y noté un par de comentarios recientes sobre demoras o respuesta en horarios pico.\nArmé un prototipo concreto para su rubro que atiende consultas/audios al instante y pide reseñas automáticas a clientes conformes (con ${gap.reviews_needed} opiniones de 5★ ya saltan a ${gap.target_rating}★).\n¿Te paso un video de 40 segundos para que lo veas funcionando?`;
+    topObjection = 'Ya tengo a alguien atendiendo el WhatsApp en el mostrador.';
+    objectionReply = 'Justamente no es para reemplazarla, sino para sacarle de encima las horas pico, las preguntas repetidas de precios/horarios y que a nadie le quede un mensaje colgado después de hora.';
+  } else if (metrics.archetype === 'A2_BRECHA') {
+    counterPitch = `Vi que ${name} tiene buena trayectoria en la zona con ${count} reseñas en Maps, hoy en ${ratingStr}. Hice la cuenta exacta: con solo ${gap.reviews_needed} clientes conformes dejando su opinión automática suben a ${gap.target_rating}★ y pasan arriba de casi toda la competencia del barrio. ¿Te muestro en 1 minuto cómo automatizar eso desde su WhatsApp?`;
+    whatsappPitch = `Hola, ¿cómo están? Vi la ficha de ${name} en Maps (${ratingStr} con ${count} reseñas).\nHice el cálculo y con ${gap.reviews_needed} clientes conformes dejando su opinión suben directo a ${gap.target_rating}★ — la mayoría de los que se van contentos no opinan si no les llega el link al momento.\nArmé una demo rápida para ${name} para que lo prueben desde el celu, ¿te la muestro?`;
+    topObjection = 'La gente de acá ya nos conoce, no miran tanto Google Maps.';
+    objectionReply = 'Los clientes fijos ya te conocen, el tema es el cliente nuevo que busca en el celular "cerca de mí": elige casi siempre entre los 3 primeros arriba de 4.4★.';
+  } else if (metrics.archetype === 'B_BLINDAJE') {
+    if (count === 0) {
+      counterPitch = `Vi que ${name} figura en Google Maps pero todavía sin reseñas. Eso les deja la ficha invisible frente a otros locales de la zona, aunque atiendan mejor. Si después de cada venta sale automático un pedido amable de opinión desde su WhatsApp, en 30 días despegan en las búsquedas del barrio. ¿Te muestro en 1 minuto cómo queda?`;
+      whatsappPitch = `Hola, ¿cómo están? Vi que ${name} está cargado en Google Maps pero todavía con 0 reseñas.\nArmé un prototipo simple para su WhatsApp que responde consultas frecuentes y envía el link directo de reseñas después de cada venta para empezar a aparecer primero en la zona.\n¿Te puedo mandar una prueba rápida para que la veas?`;
+    } else {
+      counterPitch = `Vi que en ${name} tienen ${ratingStr} pero con solo ${count} reseñas. El riesgo de eso es que mañana un cliente de mal humor deja 1★ y les tira el promedio abajo de golpe. Si automatizás el pedido de reseñas después de cada atención, en un mes blindás la ficha y aparecés primero en el barrio. ¿Te muestro cómo en 1 minuto?`;
+      whatsappPitch = `Hola, ¿cómo están? Vi que ${name} tiene muy buen puntaje en Maps (${ratingStr}), pero al tener solo ${count} reseñas cualquier mala opinión les puede desplomar el promedio.\nArmé una demo pensada para su rubro que agiliza el WhatsApp y blinda su ficha sumando reseñas de clientes conformes.\n¿Querés que te muestre cómo funciona en 1 minuto?`;
+    }
+    topObjection = 'Somos chicos todavía, no necesitamos gastar en sistemas.';
+    objectionReply = 'Justamente cuando estás creciendo es cuando más rinde: sale menos que perder 2 ventas al mes y te arma una vidriera de 5★ en Google que te trae clientes sin pagar publicidad.';
+  } else {
+    counterPitch = `Se nota que en ${name} trabajan excelente por las ${count} reseñas y ${ratingStr} que tienen. Lo que suele pasar con tanto movimiento es que el WhatsApp se vuelve un cuello de botella repitiendo precios, horarios o coordinando pedidos a mano. ¿Cuánto tiempo por día se les va en responder siempre lo mismo?`;
+    whatsappPitch = `Hola, ¿cómo están? Vi las ${count} reseñas (${ratingStr}) de ${name} en Google Maps — excelente reputación en la zona.\nCon ese volumen, solemos ayudar a negocios del rubro a liberar horas del mostrador respondiendo consultas, audios y comprobantes desde su propio WhatsApp.\nArmé una demo con el perfil de ${name}, ¿te la comparto para que la chusmees?`;
+    topObjection = 'Nos arreglamos bien como estamos, no queremos complicarnos.';
+    objectionReply = 'No cambia cómo trabajan ustedes ni les saca el control: se conecta al mismo número, responde lo repetitivo en segundos y cualquier caso especial te lo frena y te avisa al instante.';
+  }
+
+  // Ajuste sutil por rubro para objeción si es veterinaria/estética o corralón
+  if (v === 'corralon') {
+    topObjection = 'Acá los clientes mandan listas escritas a mano o piden cosas muy técnicas.';
+    objectionReply = 'Justamente lee fotos de listas manuscritas, calcula totales con tu lista real y si algo requiere asesoramiento técnico frena y te lo pasa a vos con todo resumido.';
+  } else if (v === 'veterinaria' || v === 'estetica') {
+    topObjection = 'Los turnos los prefiero manejar yo para que no se superpongan.';
+    objectionReply = 'El sistema respeta tus horarios exactos, evita dobles turnos y manda recordatorios automáticos para bajar los ausentes, pero vos siempre mantenés el control de la agenda.';
+  }
+
+  let diag = '';
+  if (metrics.churn_warning) {
+    diag = `⚠️ Alerta Churn: ${metrics.churn_reason}`;
+  } else if (metrics.archetype === 'A1_HEMORRAGIA') {
+    diag = `Fit alto (${metrics.fit_score}/40): dolores operativos visibles (${metrics.pain_tags.join(', ') || 'respuesta/demoras'}). ${gap.label}`;
+  } else if (metrics.archetype === 'A2_BRECHA') {
+    diag = `Oportunidad de brecha rápida: ${gap.label}`;
+  } else if (metrics.archetype === 'B_BLINDAJE') {
+    diag = `${gap.label}`;
+  } else {
+    diag = `${gap.label}`;
+  }
+
+  return {
+    ai_diagnosis: diag,
+    counter_pitch: counterPitch,
+    whatsapp_pitch: whatsappPitch,
+    top_objection: topObjection,
+    objection_reply: objectionReply,
+    recommended_module: moduleByVertical[v] || 'WhatsApp + Motor de Reseñas',
+  };
+}
+
+function enrichProspect(row) {
+  const unpacked = unpackExpertPitch(row.ai_pitch);
+  const metrics = computeExpertScoring(row, row.pain_tags || [], {
+    archetype: unpacked.archetype,
+    evidence_quote_text: unpacked.evidence_quote_text,
+    churn_warning: unpacked.churn_warning,
+    churn_reason: unpacked.churn_reason,
+  });
+  const fallback = buildHeuristicScripts(row, metrics);
+
+  const counterPitch = unpacked.counter_pitch || fallback.counter_pitch;
+  const whatsappPitch = unpacked.whatsapp_pitch || fallback.whatsapp_pitch;
+  const topObjection = unpacked.top_objection || fallback.top_objection;
+  const objectionReply = unpacked.objection_reply || fallback.objection_reply;
+
+  return {
+    ...row,
+    segment: metrics.segment,
+    score: metrics.score,
+    pain_tags: metrics.pain_tags,
+    ai_diagnosis: row.ai_diagnosis || fallback.ai_diagnosis,
+    ai_pitch: counterPitch,
+    recommended_module: row.recommended_module || fallback.recommended_module,
+    expert: {
+      fit_score: metrics.fit_score,
+      recency_score: metrics.recency_score,
+      capacity_score: metrics.capacity_score,
+      churn_penalty: metrics.churn_penalty,
+      churn_warning: metrics.churn_warning,
+      churn_reason: metrics.churn_reason,
+      owner_never_replies: metrics.owner_never_replies,
+      archetype: metrics.archetype,
+      archetype_label: metrics.archetype_label,
+      star_gap: metrics.star_gap,
+      evidence_quote: metrics.evidence_quote,
+      counter_pitch: counterPitch,
+      whatsapp_pitch: whatsappPitch,
+      top_objection: topObjection,
+      objection_reply: objectionReply,
+      ai_upgraded: unpacked.ai_upgraded,
+    },
+  };
 }
 
 // ===========================================================================
@@ -241,6 +748,7 @@ async function fetchSerperReviewsForPlace(apiKey, place) {
       text: String(r.snippet || r.text || '').trim().slice(0, 240),
       when: String(r.date || r.relativeDate || '').trim(),
       author: String(r.user?.name || r.author || '').trim(),
+      owner_replied: Boolean(r.response || r.ownerResponse || r.reply),
     })).filter((r) => r.text || r.rating > 0);
   } catch {
     return [];
@@ -269,8 +777,6 @@ async function searchWithSerperForVertical(apiKey, zoneQuery, verticalKey, maxRe
     }
   }
 
-  // Enriquecer con reseñas reales (máx 5 locales por rubro para mantener velocidad y ahorrar créditos)
-  // Prioriza locales con reseñas y puntaje desequilibrado o pocos reviews
   const candidatesForReviews = collected
     .filter((p) => p.user_rating_count > 0)
     .sort((a, b) => {
@@ -298,13 +804,8 @@ function translatePlacesError(status, rawBody) {
   } catch {
     message = String(rawBody || '').slice(0, 220);
   }
-
-  const lower = message.toLowerCase();
-  if (lower.includes('has not been used') || lower.includes('is disabled') || lower.includes('places-backend')) {
-    return `Google Cloud rechazó la consulta (${status}): habilitá "Places API (New)" en Biblioteca de APIs. Detalle: ${message}`;
-  }
-  if (lower.includes('billing') || status === 403) {
-    return `Google Places API (${status}): ${message || 'Permiso denegado'}. Sugerencia: cargá SERPER_API_KEY (gratis en serper.dev sin tarjeta) en Cloudflare para evitar Google Cloud Billing.`;
+  if (status === 403 || /billing/i.test(message)) {
+    return `Google Places API (${status}): ${message || 'Permiso denegado'}. Sugerencia: usá SERPER_API_KEY (gratis en serper.dev sin tarjeta).`;
   }
   return `Google Places API (${status}): ${message || 'Error desconocido'}`;
 }
@@ -355,6 +856,7 @@ async function runSingleGooglePlacesQuery(apiKey, textQuery, verticalKey, maxRes
           text: String(r.text?.text || r.originalText?.text || '').trim().slice(0, 240),
           when: String(r.relativePublishTimeDescription || '').trim(),
           author: String(r.authorAttribution?.displayName || '').trim(),
+          owner_replied: false,
         })).filter((r) => r.text || r.rating > 0)
       : [];
 
@@ -395,7 +897,7 @@ async function searchWithGoogleForVertical(apiKey, zoneQuery, verticalKey, maxRe
       }
     } catch (err) {
       errors.push(err.name === 'AbortError' ? 'Timeout consultando Google Places (>6.5s).' : (err.message || String(err)));
-      if (/Google Cloud|Google Places API \(403\)|SERPER_API_KEY/i.test(errors[errors.length - 1])) break;
+      if (/Google Places API \(403\)|SERPER_API_KEY/i.test(errors[errors.length - 1])) break;
     }
   }
 
@@ -403,104 +905,41 @@ async function searchWithGoogleForVertical(apiKey, zoneQuery, verticalKey, maxRe
 }
 
 // ===========================================================================
-// ANÁLISIS HEURÍSTICO + GEMINI
+// GEMINI EXPERTO (Diagnóstico consultivo + Guión Mostrador + WA + Objeción #1)
 // ===========================================================================
-function detectPainTagsFromReviews(reviews = []) {
-  const found = new Set();
-  for (const r of reviews) {
-    const isNegativeOrMixed = Number(r.rating || 0) <= 3;
-    const txt = String(r.text || '');
-    if (!txt) continue;
-    for (const [tag, regex] of Object.entries(PAIN_KEYWORDS)) {
-      if ((isNegativeOrMixed || tag === 'demoras' || tag === 'visitas') && regex.test(txt)) {
-        found.add(tag);
-      }
-    }
-  }
-  return Array.from(found);
-}
-
-function computeHeuristicBaseline(p) {
-  const count = Number(p.user_rating_count || 0);
-  const rating = p.rating !== null ? Number(p.rating) : 0;
-  const lowReviews = (p.sample_reviews || []).filter((r) => r.rating > 0 && r.rating <= 3);
-  const painTags = detectPainTagsFromReviews(p.sample_reviews || []);
-
-  let segment = 'C';
-  let score = 48;
-
-  if (count <= 5) {
-    segment = 'B';
-    score = (p.has_hours || p.has_phone) ? 65 : 54;
-    if (rating > 0 && rating <= 3.7) score = 76;
-  } else if ((count >= 15 && rating > 0 && rating <= 4.35) || lowReviews.length >= 2 || painTags.length >= 2) {
-    segment = 'A';
-    score = 78 + Math.min(18, lowReviews.length * 5 + painTags.length * 3);
-  } else if (lowReviews.length === 1 || painTags.length === 1) {
-    segment = 'A';
-    score = 73;
-  } else {
-    segment = 'C';
-    score = count >= 40 ? 58 : 50;
-  }
-
-  const moduleByVertical = {
-    gastronomia: 'WhatsApp + Comandas (/arm-cocina)',
-    corralon: 'Presupuestos + Visión listas',
-    veterinaria: 'Agenda turnos + Recordatorios',
-    estetica: 'Agenda turnos + Recordatorios',
-    bazar: 'Catálogo WhatsApp + Comprobantes',
-    servicios: 'Pre-calificación + Visitas',
-  };
-
-  let diag = '';
-  if (segment === 'B') {
-    diag = count === 0
-      ? 'Sin reseñas todavía pero activo en Maps: perfil virgen para arrancar con WhatsApp y motor de reseñas.'
-      : (rating > 0 && rating <= 3.7
-          ? `Solo ${count} reseñas y promedio ${rating.toFixed(1)}★: con pocas reseñas positivas automáticas revierte su imagen rápido.`
-          : `Negocio nuevo o con pocas reseñas (${count}, ${rating ? rating.toFixed(1) + '★' : 'sin puntaje'}): atiende bien pero desaprovecha el pedido automático de reseñas.`);
-  } else if (segment === 'A') {
-    const dolores = painTags.length ? `Dolores detectados en reseñas: ${painTags.join(', ')}.` : `Desequilibrio de puntaje (${rating ? rating.toFixed(1) + '★' : 's/d'} en ${count} reseñas).`;
-    diag = `${dolores} Alta oportunidad de cierre por urgencia operativa.`;
-  } else {
-    diag = `Reputación sólida (${rating ? rating.toFixed(1) + '★' : 's/d'} en ${count} reseñas): conviene entrar por ahorro de tiempo y automatización operativa.`;
-  }
-
-  return {
-    segment,
-    score: Math.max(10, Math.min(99, Math.round(score))),
-    pain_tags: painTags,
-    ai_diagnosis: diag,
-    ai_pitch: segment === 'B'
-      ? `Vi que ${p.name} tiene pocas reseñas en Google Maps; armé un prototipo de WhatsApp que atiende consultas y pide reseñas automáticas para subir rápido.`
-      : `Vi la ficha de ${p.name} en Google Maps y armé una demo adaptada a su rubro para responder consultas/audios y ordenar pedidos sin perder clientes.`,
-    recommended_module: moduleByVertical[p.vertical_key] || 'Inbox WhatsApp + Reseñas Google',
-  };
-}
-
 async function analyzeBatchWithGemini(env, places) {
   if (!env.GEMINI_API_KEY || places.length === 0) return {};
 
-  const compactInput = places.slice(0, 8).map((p) => ({
-    place_id: p.place_id,
-    name: p.name,
-    vertical: p.vertical_key,
-    rating: p.rating,
-    reviews_count: p.user_rating_count,
-    has_hours: p.has_hours,
-    has_phone: p.has_phone,
-    reviews: (p.sample_reviews || []).slice(0, 4).map((r) => `[${r.rating}★] ${String(r.text || '').slice(0, 170)}`),
-  }));
+  const compactInput = places.slice(0, 6).map((p) => {
+    const gap = calculateStarGap(p.rating, p.user_rating_count);
+    return {
+      place_id: p.place_id,
+      name: p.name,
+      vertical: p.vertical_key,
+      rating: p.rating,
+      reviews_count: p.user_rating_count,
+      star_gap: gap.short_badge,
+      star_gap_detail: gap.label,
+      has_hours: p.has_hours,
+      has_phone: p.has_phone,
+      reviews: (p.sample_reviews || []).slice(0, 4).map((r) => `[${r.rating}★ ${r.when || ''}] ${String(r.text || '').slice(0, 170)}`),
+    };
+  });
 
-  const prompt = `Sos analista comercial B2B para EskalApp ARM (agentes WhatsApp IA, comandas /arm-cocina, lectura de comprobantes/listas y reseñas Google).
-Analizá estos comercios y devolvé SOLO JSON válido:
-{"results":[{"place_id":"...","segment":"A|B|C","score":0,"pain_tags":[],"ai_diagnosis":"...","ai_pitch":"...","recommended_module":"..."}]}
-Reglas:
-- pain_tags solo de: ["atencion","reclamos","calidad","demoras","retencion","visitas"]. [] si no hay evidencia.
-- segment: "A" dolor comprobado (quejas o <=4.3 con >=15 reseñas), "B" 0 a 5 reseñas, "C" estable (4.4-5.0 con volumen).
-- ai_diagnosis: máximo 2 líneas concretas en español rioplatense basadas en las reseñas reales (sin inventar quejas).
-- ai_pitch: 1 frase directa para decirle al dueño en el mostrador.
+  const prompt = `Sos director comercial B2B consultivo de EskalApp ARM (automatización de WhatsApp, comandas /arm-cocina, lectura de listas/comprobantes, agenda y motor de reseñas de Google).
+Analizá estos comercios de Argentina y devolvé SOLO JSON válido:
+{"results":[{"place_id":"...","archetype":"A1_HEMORRAGIA|A2_BRECHA|B_BLINDAJE|C_SATURACION","pain_tags":[],"fit_adjustment":0,"churn_warning":false,"churn_reason":"","evidence_quote_text":"","ai_diagnosis":"...","counter_pitch":"...","whatsapp_pitch":"...","top_objection":"...","objection_reply":"...","recommended_module":"..."}]}
+
+Reglas estrictas:
+1. PROHIBIDO usar las palabras "chatbot", "bot" o "inteligencia artificial" / "IA" dentro de counter_pitch y whatsapp_pitch. Hablá de resultados concretos: responder al instante, confirmar pedidos/turnos, evitar mensajes perdidos y subir reseñas.
+2. Estructura de counter_pitch (guión hablado de 15 seg en el mostrador, tono cercano rioplatense): Elogio real -> Evidencia neutral (sin atacar al dueño) -> Costo invisible -> Micro-prueba de 1 minuto.
+3. whatsapp_pitch: exactamente 3 líneas cortas listas para mandar por WhatsApp usando el nombre del local y su brecha exacta de estrellas si aplica.
+4. top_objection + objection_reply: la objeción más probable del dueño según su rubro y una respuesta corta, empática y consultiva.
+5. pain_tags solo de: ["atencion","reclamos","calidad","demoras","retencion","visitas"]. [] si no hay evidencia en las reseñas.
+6. churn_warning: true SOLO si las reseñas muestran fallas repetidas de mala calidad del producto/estafa que un sistema de atención no arregla.
+7. evidence_quote_text: copiá textual (máx 150 caracteres) la reseña más útil para llevar en mano; "" si no hay reseñas con texto.
+8. fit_adjustment: entero de -6 a +6 según cuán vendible sea hoy.
+
 Comercios:
 ${JSON.stringify(compactInput)}`;
 
@@ -512,7 +951,7 @@ ${JSON.stringify(compactInput)}`;
     const bodyPayload = {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.2,
+        temperature: 0.25,
         responseMimeType: 'application/json',
       },
     };
@@ -530,7 +969,7 @@ ${JSON.stringify(compactInput)}`;
         },
         body: JSON.stringify(bodyPayload),
       },
-      7000
+      9500
     );
 
     if (!res.ok) return {};
@@ -548,11 +987,17 @@ ${JSON.stringify(compactInput)}`;
         ? item.pain_tags.map((t) => String(t).toLowerCase()).filter((t) => VALID_PAIN_TAGS.includes(t))
         : [];
       map[item.place_id] = {
-        segment: ['A', 'B', 'C'].includes(item.segment) ? item.segment : null,
-        score: Number.isFinite(Number(item.score)) ? Math.max(1, Math.min(100, Math.round(Number(item.score)))) : null,
+        archetype: ARCHETYPE_LABELS[item.archetype] ? item.archetype : '',
         pain_tags: [...new Set(tags)],
+        fit_adjustment: Number.isFinite(Number(item.fit_adjustment)) ? Number(item.fit_adjustment) : 0,
+        churn_warning: typeof item.churn_warning === 'boolean' ? item.churn_warning : null,
+        churn_reason: String(item.churn_reason || '').trim(),
+        evidence_quote_text: String(item.evidence_quote_text || '').trim().slice(0, 180),
         ai_diagnosis: String(item.ai_diagnosis || '').trim(),
-        ai_pitch: String(item.ai_pitch || '').trim(),
+        counter_pitch: String(item.counter_pitch || '').trim(),
+        whatsapp_pitch: String(item.whatsapp_pitch || '').trim(),
+        top_objection: String(item.top_objection || '').trim(),
+        objection_reply: String(item.objection_reply || '').trim(),
         recommended_module: String(item.recommended_module || '').trim(),
       };
     }
@@ -562,19 +1007,80 @@ ${JSON.stringify(compactInput)}`;
   }
 }
 
+function buildPersistRow(p, zoneQuery, ai = {}, nowIso = new Date().toISOString()) {
+  const aiUpgraded = Boolean(ai && (ai.counter_pitch || ai.whatsapp_pitch));
+  const mergedInputTags = [...new Set([...(ai.pain_tags || []), ...(p.pain_tags || [])])];
+  const metrics = computeExpertScoring(p, mergedInputTags, {
+    archetype: ai.archetype || '',
+    evidence_quote_text: ai.evidence_quote_text || '',
+    churn_warning: ai.churn_warning,
+    churn_reason: ai.churn_reason || '',
+    fit_adjustment: ai.fit_adjustment || 0,
+  });
+  const fallback = buildHeuristicScripts(p, metrics);
+
+  const packedPitch = packExpertPitch({
+    counter_pitch: ai.counter_pitch || fallback.counter_pitch,
+    whatsapp_pitch: ai.whatsapp_pitch || fallback.whatsapp_pitch,
+    top_objection: ai.top_objection || fallback.top_objection,
+    objection_reply: ai.objection_reply || fallback.objection_reply,
+    archetype: metrics.archetype,
+    evidence_quote_text: ai.evidence_quote_text || metrics.evidence_quote?.text || '',
+    churn_warning: metrics.churn_warning,
+    churn_reason: metrics.churn_reason,
+    ai_upgraded: aiUpgraded,
+  });
+
+  return {
+    place_id: p.place_id,
+    name: p.name,
+    vertical_key: p.vertical_key || 'general',
+    zone_label: zoneQuery || p.zone_label || '',
+    address: p.address || null,
+    phone: p.phone || null,
+    website: p.website || null,
+    google_maps_url: p.google_maps_url || null,
+    google_review_url: p.google_review_url || null,
+    rating: p.rating,
+    user_rating_count: Number(p.user_rating_count || 0),
+    has_hours: Boolean(p.has_hours),
+    has_phone: Boolean(p.has_phone),
+    segment: metrics.segment,
+    score: metrics.score,
+    pain_tags: metrics.pain_tags,
+    ai_diagnosis: ai.ai_diagnosis || fallback.ai_diagnosis,
+    ai_pitch: packedPitch,
+    recommended_module: ai.recommended_module || fallback.recommended_module,
+    sample_reviews: Array.isArray(p.sample_reviews) ? p.sample_reviews : [],
+    scanned_at: p.scanned_at || nowIso,
+    updated_at: nowIso,
+  };
+}
+
 function buildStats(prospects) {
   const pains = { atencion: 0, reclamos: 0, calidad: 0, demoras: 0, retencion: 0, visitas: 0 };
   const segments = { A: 0, B: 0, C: 0 };
   let toVisit = 0;
+  let churnFlagged = 0;
+  let pendingAiUpgrade = 0;
 
   for (const p of prospects || []) {
     if (segments[p.segment] !== undefined) segments[p.segment]++;
     if (p.visit_status === 'to_visit') toVisit++;
+    if (p.expert?.churn_warning) churnFlagged++;
+    if (!p.expert?.ai_upgraded) pendingAiUpgrade++;
     for (const tag of p.pain_tags || []) {
       if (pains[tag] !== undefined) pains[tag]++;
     }
   }
-  return { total: (prospects || []).length, to_visit: toVisit, segments, pains };
+  return {
+    total: (prospects || []).length,
+    to_visit: toVisit,
+    churn_flagged: churnFlagged,
+    pending_ai_upgrade: pendingAiUpgrade,
+    segments,
+    pains,
+  };
 }
 
 export async function onRequestOptions() {
@@ -596,12 +1102,17 @@ export async function onRequestGet({ request, env }) {
     if (['A', 'B', 'C'].includes(segment)) path += `&segment=eq.${segment}`;
     if (VALID_VISIT_STATUSES.includes(status)) path += `&visit_status=eq.${status}`;
 
-    const prospects = (await sbReq(env, 'GET', path)) || [];
+    const rawRows = (await sbReq(env, 'GET', path)) || [];
+    const prospects = rawRows
+      .map(enrichProspect)
+      .sort((a, b) => (b.score || 0) - (a.score || 0));
+
     const stats = buildStats(prospects);
     const active = getActiveProvider(env);
 
     return json({
       ok: true,
+      version: 'v19',
       provider: active.provider,
       hasSearchKey: active.provider !== 'none',
       hasPlacesKey: active.provider !== 'none',
@@ -622,14 +1133,14 @@ export async function onRequestPost({ request, env }) {
     const { action } = body || {};
     if (!action) return json({ ok: false, error: 'Falta action' }, 400);
 
-    // 1. Escanear zona con Serper.dev (o Google Places si está activo) + Gemini
+    // 1. Escanear zona con Serper.dev (o Google Places) + Gemini Experto
     if (action === 'scan_zone') {
       const { provider, apiKey } = getActiveProvider(env);
       if (provider === 'none') {
         return json(
           {
             ok: false,
-            error: 'Falta configurar SERPER_API_KEY en Cloudflare Pages (registrate gratis sin tarjeta en serper.dev, copiá tu API Key y cargala como Secreto en Variables y secretos).',
+            error: 'Falta configurar SERPER_API_KEY en Cloudflare Pages (registrate gratis sin tarjeta en serper.dev).',
           },
           400
         );
@@ -660,17 +1171,14 @@ export async function onRequestPost({ request, env }) {
         for (const e of resObj.errors || []) {
           if (e && !allErrors.includes(e)) allErrors.push(e);
         }
-        if (allErrors.some((e) => /SERPER_API_KEY|créditos|Google Cloud|Google Places API \(403\)/i.test(e))) {
+        if (allErrors.some((e) => /SERPER_API_KEY|créditos|Google Places API \(403\)/i.test(e))) {
           break;
         }
       }
 
       const uniquePlaces = Array.from(uniqueMap.values());
-
       if (uniquePlaces.length === 0) {
-        if (allErrors.length > 0) {
-          return json({ ok: false, error: allErrors[0] }, 400);
-        }
+        if (allErrors.length > 0) return json({ ok: false, error: allErrors[0] }, 400);
         return json({
           ok: true,
           provider,
@@ -682,37 +1190,8 @@ export async function onRequestPost({ request, env }) {
       }
 
       const aiMap = await analyzeBatchWithGemini(env, uniquePlaces);
-
       const nowIso = new Date().toISOString();
-      const rowsToUpsert = uniquePlaces.map((p) => {
-        const base = computeHeuristicBaseline(p);
-        const ai = aiMap[p.place_id] || {};
-        const mergedTags = [...new Set([...(ai.pain_tags || []), ...(base.pain_tags || [])])];
-        return {
-          place_id: p.place_id,
-          name: p.name,
-          vertical_key: p.vertical_key,
-          zone_label: zoneQuery,
-          address: p.address || null,
-          phone: p.phone || null,
-          website: p.website || null,
-          google_maps_url: p.google_maps_url || null,
-          google_review_url: p.google_review_url || null,
-          rating: p.rating,
-          user_rating_count: p.user_rating_count,
-          has_hours: p.has_hours,
-          has_phone: p.has_phone,
-          segment: ai.segment || base.segment,
-          score: ai.score ?? base.score,
-          pain_tags: mergedTags,
-          ai_diagnosis: ai.ai_diagnosis || base.ai_diagnosis,
-          ai_pitch: ai.ai_pitch || base.ai_pitch,
-          recommended_module: ai.recommended_module || base.recommended_module,
-          sample_reviews: p.sample_reviews,
-          scanned_at: nowIso,
-          updated_at: nowIso,
-        };
-      });
+      const rowsToUpsert = uniquePlaces.map((p) => buildPersistRow(p, zoneQuery, aiMap[p.place_id] || {}, nowIso));
 
       const saved = await sbReq(
         env,
@@ -722,19 +1201,98 @@ export async function onRequestPost({ request, env }) {
         { Prefer: 'resolution=merge-duplicates,return=representation' }
       );
 
-      const sorted = (saved || []).sort((a, b) => (b.score || 0) - (a.score || 0));
+      const enriched = (saved || []).map(enrichProspect).sort((a, b) => (b.score || 0) - (a.score || 0));
       return json({
         ok: true,
         provider,
-        scannedCount: sorted.length,
+        scannedCount: enriched.length,
         aiAnalyzed: Object.keys(aiMap).length,
-        prospects: sorted,
-        stats: buildStats(sorted),
+        prospects: enriched,
+        stats: buildStats(enriched),
         warning: allErrors.length > 0 ? allErrors[0] : null,
       });
     }
 
-    // 2. Actualizar estado de visita o notas
+    // 2. Re-analizar 1 prospecto guardado con Gemini Experto (0 créditos de Serper)
+    if (action === 'reanalyze_prospect') {
+      const id = String(body.id || '').trim();
+      if (!id) return json({ ok: false, error: 'Falta id del prospecto.' }, 400);
+
+      const rows = (await sbReq(env, 'GET', `arm_prospects?id=eq.${encodeURIComponent(id)}&limit=1`)) || [];
+      const row = rows[0];
+      if (!row) return json({ ok: false, error: 'Prospecto no encontrado.' }, 404);
+
+      const aiMap = await analyzeBatchWithGemini(env, [row]);
+      const ai = aiMap[row.place_id] || {};
+      const nowIso = new Date().toISOString();
+      const rebuilt = buildPersistRow(row, row.zone_label, ai, nowIso);
+
+      const updated = await sbReq(
+        env,
+        'PATCH',
+        `arm_prospects?id=eq.${encodeURIComponent(id)}`,
+        {
+          segment: rebuilt.segment,
+          score: rebuilt.score,
+          pain_tags: rebuilt.pain_tags,
+          ai_diagnosis: rebuilt.ai_diagnosis,
+          ai_pitch: rebuilt.ai_pitch,
+          recommended_module: rebuilt.recommended_module,
+          updated_at: nowIso,
+        }
+      );
+
+      return json({
+        ok: true,
+        aiAnalyzed: Object.keys(aiMap).length,
+        prospect: updated?.[0] ? enrichProspect(updated[0]) : enrichProspect(row),
+      });
+    }
+
+    // 3. Enriquecer lote de guardados (hasta 6 pendientes de guión IA v19, 0 créditos de Serper)
+    if (action === 'reanalyze_batch') {
+      const rows = (await sbReq(env, 'GET', 'arm_prospects?select=*&visit_status=eq.to_visit&order=score.desc&limit=40')) || [];
+      const targets = rows
+        .filter((r) => !unpackExpertPitch(r.ai_pitch).ai_upgraded)
+        .slice(0, 6);
+
+      if (targets.length === 0) {
+        return json({ ok: true, upgradedCount: 0, note: 'Todos los prospectos por visitar ya tienen guión experto v19.' });
+      }
+
+      const aiMap = await analyzeBatchWithGemini(env, targets);
+      const nowIso = new Date().toISOString();
+      let upgradedCount = 0;
+
+      for (const row of targets) {
+        const ai = aiMap[row.place_id] || {};
+        const rebuilt = buildPersistRow(row, row.zone_label, ai, nowIso);
+        await sbReq(
+          env,
+          'PATCH',
+          `arm_prospects?id=eq.${encodeURIComponent(row.id)}`,
+          {
+            segment: rebuilt.segment,
+            score: rebuilt.score,
+            pain_tags: rebuilt.pain_tags,
+            ai_diagnosis: rebuilt.ai_diagnosis,
+            ai_pitch: rebuilt.ai_pitch,
+            recommended_module: rebuilt.recommended_module,
+            updated_at: nowIso,
+          }
+        );
+        upgradedCount++;
+      }
+
+      return json({
+        ok: true,
+        upgradedCount,
+        aiAnalyzed: Object.keys(aiMap).length,
+        note: `Se actualizaron ${upgradedCount} prospectos con análisis experto (0 créditos de Serper).`,
+      });
+    }
+
+    // 4. Actualizar estado de visita o notas
     if (action === 'update_prospect') {
       const id = String(body.id || '').trim();
       if (!id) return json({ ok: false, error: 'Falta id del prospecto.' }, 400);
@@ -751,10 +1309,10 @@ export async function onRequestPost({ request, env }) {
       }
 
       const updated = await sbReq(env, 'PATCH', `arm_prospects?id=eq.${encodeURIComponent(id)}`, patch);
-      return json({ ok: true, prospect: updated?.[0] || null });
+      return json({ ok: true, prospect: updated?.[0] ? enrichProspect(updated[0]) : null });
     }
 
-    // 3. Eliminar prospecto
+    // 5. Eliminar prospecto
     if (action === 'delete_prospect') {
       const id = String(body.id || '').trim();
       if (!id) return json({ ok: false, error: 'Falta id del prospecto.' }, 400);
