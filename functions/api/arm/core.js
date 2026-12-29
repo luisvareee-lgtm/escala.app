@@ -1,4 +1,4 @@
-// Motor ARM Core v2.7 - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v2.8 (Agenda Real + Fix Vertical) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -17,13 +17,15 @@ const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios']);
 
 function isAppointmentsEnabled(tenant) {
   if (!tenant) return false;
-  const enabled = getEnabledModules(tenant) || {};
-  if (enabled.appointments === true) return true;
-  if (enabled.appointments === false) return false;
+  const vertical = String(tenant.vertical || '').toLowerCase().trim();
+  const explicitCfg = tenant.agent_config?.modules_enabled?.appointments;
+  // Si el dueño lo apagó explícitamente en agent_config, respetar
+  if (explicitCfg === false) return false;
+  if (explicitCfg === true) return true;
+  // Aislamiento estricto por rubro (ignora el default false de getEnabledModules en vertical-profiles.js)
+  if (APPOINTMENT_VERTICALS.has(vertical)) return true;
   const rawMods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
-  if (rawMods.appointments === true) return true;
-  if (rawMods.appointments === false) return false;
-  return APPOINTMENT_VERTICALS.has(String(tenant.vertical || '').toLowerCase().trim());
+  return rawMods.appointments === true;
 }
 
 
@@ -228,8 +230,8 @@ function buildWhatsAppSlotsInteractive(tenantName, serviceLabel, slots) {
 
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
-  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.5-flash-lite';
-  return [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
+  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-2.5-flash';
+  return [...new Set([primaryModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
 }
 
 function formatMoney(amount, currency = 'ARS') {
@@ -1879,7 +1881,7 @@ export async function runArmOrchestrator(env, input) {
             body: JSON.stringify({
               model: candidateModel,
               temperature: 0.35,
-              reasoning_effort: reasoningEffort,
+              ...(/gemini-2\.5|gemini-4/.test(candidateModel) ? { reasoning_effort: reasoningEffort } : {}),
               messages,
               tools,
               tool_choice: 'auto',
@@ -1896,7 +1898,7 @@ export async function runArmOrchestrator(env, input) {
           }
 
           lastError = `Gemini error (${res.status}) en ${candidateModel}: ${await res.text()}`;
-          if (![404, 429, 503].includes(res.status)) {
+          if (![400, 404, 429, 503].includes(res.status)) {
             throw new Error(lastError);
           }
         } catch (err) {

@@ -71,10 +71,12 @@ async function sbReq(env, method, path, body = null, extraHeaders = {}) {
 
 function isAppointmentsEnabledForTenant(tenant) {
   if (!tenant) return false;
+  const vertical = String(tenant.vertical || '').toLowerCase().trim();
+  if (tenant.agent_config?.modules_enabled?.appointments === false) return false;
+  if (tenant.agent_config?.modules_enabled?.appointments === true) return true;
+  if (ALLOWED_VERTICALS.has(vertical)) return true;
   const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
-  if (mods.appointments === true) return true;
-  if (mods.appointments === false) return false;
-  return ALLOWED_VERTICALS.has(String(tenant.vertical || '').toLowerCase().trim());
+  return mods.appointments === true;
 }
 
 async function resolveAuthAndTenant(request, env) {
