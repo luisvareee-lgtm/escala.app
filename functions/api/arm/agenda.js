@@ -127,6 +127,22 @@ async function resolveAuthAndTenant(request, env) {
   return { ok: true, isAdmin, tenant };
 }
 
+
+const HOLD_TTL_MINUTES = 10;
+
+async function expireStalePendingHolds(env, tenantId) {
+  try {
+    const cutoffIso = new Date(Date.now() - HOLD_TTL_MINUTES * 60000).toISOString();
+    await sbReq(
+      env,
+      'PATCH',
+      `arm_appointments?tenant_id=eq.${encodeURIComponent(tenantId)}&status=eq.pending&source=eq.whatsapp&created_at=lt.${encodeURIComponent(cutoffIso)}`,
+      { status: 'cancelled', updated_at: new Date().toISOString() },
+      { Prefer: 'return=minimal' }
+    );
+  } catch {}
+}
+
 function hasOverlap(existingList, newStartMs, newEndMs, ignoreId = '') {
   for (const ap of existingList || []) {
     if (ignoreId && ap.id === ignoreId) continue;
@@ -205,6 +221,7 @@ export async function onRequestGet({ request, env }) {
     if (toIso) path += `&starts_at=lte.${encodeURIComponent(toIso)}`;
     if (VALID_STATUSES.includes(status)) path += `&status=eq.${status}`;
 
+    await expireStalePendingHolds(env, auth.tenant.id);
     const appointments = (await sbReq(env, 'GET', path)) || [];
     const stats = { total: appointments.length, pending: 0, confirmed: 0, completed: 0, cancelled: 0, no_show: 0 };
     for (const ap of appointments) {

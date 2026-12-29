@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.2 (Interactive Agenda) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.3 (Confirmed Holds + Anti-Accidental Tap) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -357,6 +357,20 @@ function extractIncomingPayload(msg) {
       const label = desc ? `${title} (${desc})` : title;
       return {
         text: `Elijo el horario ${label} [slot_iso:${slotIso}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('confirm_ap|')) {
+      const apId = replyId.slice(11).trim();
+      return {
+        text: `Confirmo mi turno [confirm_ap:${apId}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('change_ap|')) {
+      const apId = replyId.slice(10).trim();
+      return {
+        text: `Prefiero elegir otro horario [change_ap:${apId}]`,
         mediaMeta: null,
       };
     }

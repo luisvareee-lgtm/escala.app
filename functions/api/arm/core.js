@@ -1,4 +1,4 @@
-// Motor ARM Core v2.9 (Agenda Auto-Picker + Zero Silence) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.0 (Agenda State Machine + 10m Hold + Anti-Accidental Tap) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -235,6 +235,70 @@ function buildWhatsAppSlotsInteractive(tenantName, serviceLabel, slots) {
       sections,
     },
   };
+}
+
+
+const HOLD_TTL_MINUTES = 10;
+const INACTIVITY_CLOSE_MINUTES = 30;
+
+function formatArDateTimeLabel(isoStr) {
+  const ms = new Date(isoStr).getTime();
+  if (!Number.isFinite(ms)) return isoStr;
+  const p = toArgentinaDateParts(ms);
+  return `${DAY_SHORT_ES[p.dow]} ${pad2(p.day)}/${pad2(p.month)} a las ${pad2(p.hour)}:${pad2(p.minute)} hs`;
+}
+
+function buildConfirmButtonsInteractive(appointmentId, whenLabel, serviceLabel) {
+  const srv = String(serviceLabel || 'tu turno').trim();
+  return {
+    type: 'button',
+    body: {
+      text: `Te reservé temporalmente ${srv} para el ${whenLabel} (válido por ${HOLD_TTL_MINUTES} min). Tocá *Confirmar turno* para dejarlo fijo en agenda:`,
+    },
+    action: {
+      buttons: [
+        { type: 'reply', reply: { id: `confirm_ap|${appointmentId}`, title: 'Confirmar turno' } },
+        { type: 'reply', reply: { id: `change_ap|${appointmentId}`, title: 'Cambiar horario' } },
+      ],
+    },
+  };
+}
+
+async function expireStalePendingAppointments(env, tenantId) {
+  try {
+    const cutoffIso = new Date(Date.now() - HOLD_TTL_MINUTES * 60000).toISOString();
+    await supabaseRest(env, 'arm_appointments', {
+      method: 'PATCH',
+      params: {
+        tenant_id: `eq.${tenantId}`,
+        status: 'eq.pending',
+        source: 'eq.whatsapp',
+        created_at: `lt.${cutoffIso}`,
+      },
+      body: { status: 'cancelled', updated_at: new Date().toISOString() },
+    });
+  } catch {}
+}
+
+async function findCustomerFutureAppointments(env, tenantId, customerPhone) {
+  if (!customerPhone) return [];
+  try {
+    const nowIso = new Date().toISOString();
+    const rows = await supabaseRest(env, 'arm_appointments', {
+      params: {
+        select: 'id,customer_name,service_title,starts_at,duration_min,status,created_at',
+        tenant_id: `eq.${tenantId}`,
+        customer_phone: `eq.${customerPhone}`,
+        starts_at: `gte.${nowIso}`,
+        status: 'in.(pending,confirmed)',
+        order: 'starts_at.asc',
+        limit: '5',
+      },
+    });
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
 }
 
 function buildCandidateModels(env) {
@@ -548,6 +612,22 @@ function buildToolDefinitions(tenant) {
         },
       },
     });
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'cancel_appointment',
+        description:
+          'Cancela el turno confirmado o pendiente del cliente cuando lo solicita explícitamente ("no puedo ir", "cancelá mi turno"). Libera inmediatamente el horario en /arm-agenda.',
+        parameters: {
+          type: 'object',
+          properties: {
+            reason: { type: 'string', description: 'Motivo breve de la cancelación.' },
+          },
+          required: [],
+        },
+      },
+    });
+
   }
 
   tools.push({
@@ -776,7 +856,7 @@ No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respond�
 
   for (const model of candidateQueue) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
     const genConfig = { temperature: 0.1 };
@@ -1024,6 +1104,20 @@ async function executeArmTool(env, toolName, args, ctx) {
       ? args.preferred_period
       : 'any';
 
+    await expireStalePendingAppointments(env, ctx.tenantId);
+
+    // Habilitar selección de horario en esta sesión (desbloquea el picker si pidió reprogramar)
+    ctx.collectedSlots = {
+      ...ctx.collectedSlots,
+      booking_state: 'awaiting_slot',
+      booking_unlocked_at: new Date().toISOString(),
+    };
+    await supabaseRest(env, 'arm_conversations', {
+      method: 'PATCH',
+      params: { id: `eq.${ctx.conversationId}` },
+      body: { collected_slots: ctx.collectedSlots, updated_at: new Date().toISOString() },
+    }).catch(() => {});
+
     const nowIso = new Date().toISOString();
     let booked = [];
     try {
@@ -1110,6 +1204,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       }
     }
 
+    await expireStalePendingAppointments(env, ctx.tenantId);
     const endMs = startMs + durationMin * 60000;
     const winFrom = new Date(startMs - 6 * 3600000).toISOString();
     const winTo = new Date(endMs + 6 * 3600000).toISOString();
@@ -1174,6 +1269,19 @@ async function executeArmTool(env, toolName, args, ctx) {
       ctx.lastAppointmentId = saved?.id || null;
       ctx.interactivePayload = null;
 
+      // Cerrar/bloquear el flujo de agenda para evitar toques accidentales en selectores viejos
+      ctx.collectedSlots = {
+        ...ctx.collectedSlots,
+        booking_state: 'confirmed',
+        active_appointment_id: saved?.id || '',
+        booking_locked_at: nowIso,
+      };
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${ctx.conversationId}` },
+        body: { collected_slots: ctx.collectedSlots, updated_at: nowIso },
+      }).catch(() => {});
+
       await supabaseRest(env, 'arm_contacts', {
         method: 'PATCH',
         params: { id: `eq.${ctx.contactId}` },
@@ -1193,6 +1301,36 @@ async function executeArmTool(env, toolName, args, ctx) {
         error: `No se pudo guardar en arm_appointments (${err.message}). Si faltan correr los SQL 006/007 en Supabase, avisá al equipo con escalate_to_human.`,
       });
     }
+  }
+
+  if (toolName === 'cancel_appointment') {
+    if (!ctx.appointmentsEnabled) {
+      return JSON.stringify({ ok: false, note: 'El módulo de agenda no corresponde a este rubro.' });
+    }
+    const futureAps = await findCustomerFutureAppointments(env, ctx.tenantId, ctx.externalUserId);
+    if (!futureAps.length) {
+      return JSON.stringify({ ok: false, message: 'No encontré ningún turno activo a tu nombre para cancelar.' });
+    }
+    const nowIso = new Date().toISOString();
+    for (const ap of futureAps) {
+      await supabaseRest(env, 'arm_appointments', {
+        method: 'PATCH',
+        params: { id: `eq.${ap.id}` },
+        body: { status: 'cancelled', updated_at: nowIso },
+      }).catch(() => {});
+    }
+    ctx.collectedSlots = { ...ctx.collectedSlots, booking_state: 'cancelled', active_appointment_id: '' };
+    await supabaseRest(env, 'arm_conversations', {
+      method: 'PATCH',
+      params: { id: `eq.${ctx.conversationId}` },
+      body: { collected_slots: ctx.collectedSlots, updated_at: nowIso },
+    }).catch(() => {});
+    ctx.interactivePayload = null;
+    return JSON.stringify({
+      ok: true,
+      cancelled_count: futureAps.length,
+      instruction: 'Turno cancelado y horario liberado en agenda. Avisale al cliente amablemente que ya quedó cancelado y que cuando quiera puede escribir para sacar otro.',
+    });
   }
 
   if (toolName === 'create_order') {
@@ -1474,7 +1612,7 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
 
   const vetSection = isVet ? `\n${VET_INTAKE_SYSTEM_PROMPT}\n` : '';
   const agendaRule = hasAppointments
-    ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y NUNCA llames a "escalate_to_human" para agendar o confirmar turnos normales (solo para urgencias médicas/reclamos rojos).'
+    ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y Si el cliente pide cancelar su turno confirmado, usá "cancel_appointment". Si pide cambiarlo, llamá a "get_available_slots" para mostrarle los horarios reales. NUNCA llames a "escalate_to_human" para agendar, reprogramar o cancelar turnos normales.'
     : (hasKitchenKds
         ? '4. Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". NUNCA ejecutes "create_order" ni "escalate_to_human" en el mismo turno en que todavía preguntás si confirma.'
         : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.');
@@ -1805,6 +1943,225 @@ export async function runArmOrchestrator(env, input) {
     }
   }
 
+  // 5c. Cierre automático por inactividad (>30 min) y gestión determinística de botones de Agenda (v27)
+  const appointmentsEnabledNow = isAppointmentsEnabled(tenant);
+  const currentSlots = conversation.collected_slots && typeof conversation.collected_slots === 'object'
+    ? conversation.collected_slots
+    : {};
+
+  // Si pasaron >30 min de inactividad, cerramos el estado de reserva temporal anterior
+  const prevActivityIso = conversation.last_ai_msg_at || conversation.updated_at;
+  if (prevActivityIso && currentSlots.booking_state && currentSlots.booking_state !== 'confirmed') {
+    const idleMin = (Date.now() - new Date(prevActivityIso).getTime()) / 60000;
+    if (Number.isFinite(idleMin) && idleMin >= INACTIVITY_CLOSE_MINUTES) {
+      const cleaned = { ...currentSlots, booking_state: 'idle', booking_unlocked_at: '' };
+      conversation.collected_slots = cleaned;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: cleaned, updated_at: new Date().toISOString() },
+      }).catch(() => {});
+    }
+  }
+
+  if (appointmentsEnabledNow && effectiveMessage) {
+    await expireStalePendingAppointments(env, tenant.id);
+
+    const saveAiAndReturn = async (replyText, interactivePayload = null) => {
+      const nowIso = new Date().toISOString();
+      await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          sender_type: 'ai',
+          content: replyText,
+          media_type: 'text',
+        },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { last_ai_msg_at: nowIso, updated_at: nowIso },
+      }).catch(() => {});
+      return {
+        skipped: false,
+        conversationId: conversation.id,
+        status: 'ai_active',
+        bubbles: [replyText],
+        mediaUrls: [],
+        interactivePayload,
+        collectedSlots: conversation.collected_slots || {},
+        voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
+        debug: { fastPath: true },
+      };
+    };
+
+    // A) Botón "Confirmar turno" ([confirm_ap:<id>])
+    const confirmMatch = effectiveMessage.match(/\[confirm_ap:([0-9a-f-]+)\]/i);
+    if (confirmMatch) {
+      const apId = confirmMatch[1];
+      const rows = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: '*', id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      })) || [];
+      const ap = rows[0];
+      if (!ap || ap.status === 'cancelled') {
+        return saveAiAndReturn(
+          'Esa reserva temporal venció porque pasaron más de 10 minutos sin confirmar y el horario se liberó. Escribime si querés que te pase los horarios disponibles de nuevo.'
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      // Si tenía otro turno confirmado previo (reprogramación), cancelarlo al confirmar el nuevo
+      const prevConfirmed = (await findCustomerFutureAppointments(env, tenant.id, input.externalUserId))
+        .filter((x) => x.id !== ap.id && x.status === 'confirmed');
+      for (const oldAp of prevConfirmed) {
+        await supabaseRest(env, 'arm_appointments', {
+          method: 'PATCH',
+          params: { id: `eq.${oldAp.id}` },
+          body: { status: 'cancelled', updated_at: nowIso },
+        }).catch(() => {});
+      }
+
+      await supabaseRest(env, 'arm_appointments', {
+        method: 'PATCH',
+        params: { id: `eq.${ap.id}` },
+        body: { status: 'confirmed', updated_at: nowIso },
+      });
+
+      const lockedSlots = {
+        ...currentSlots,
+        booking_state: 'confirmed',
+        active_appointment_id: ap.id,
+        booking_locked_at: nowIso,
+        booking_unlocked_at: '',
+      };
+      conversation.collected_slots = lockedSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: lockedSlots, updated_at: nowIso },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_contacts', {
+        method: 'PATCH',
+        params: { id: `eq.${contact.id}` },
+        body: { funnel_stage: 'vendido', last_interaction_at: nowIso },
+      }).catch(() => {});
+
+      const whenLabel = formatArDateTimeLabel(ap.starts_at);
+      return saveAiAndReturn(
+        `¡Turno confirmado! Te esperamos el *${whenLabel}* para ${ap.service_title}. Si más adelante necesitás cambiarlo o cancelarlo, escribime por acá. ¡Gracias!`
+      );
+    }
+
+    // B) Botón "Cambiar horario" ([change_ap:<id>])
+    const changeMatch = effectiveMessage.match(/\[change_ap:([0-9a-f-]+)\]/i);
+    if (changeMatch) {
+      const apId = changeMatch[1];
+      const nowIso = new Date().toISOString();
+      await supabaseRest(env, 'arm_appointments', {
+        method: 'PATCH',
+        params: { id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, status: 'eq.pending' },
+        body: { status: 'cancelled', updated_at: nowIso },
+      }).catch(() => {});
+
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },
+      })) || [];
+      const slots = computeAvailableSlots(tenant, booked, { daysAhead: 4, durationMin: 60, maxSlots: 10 });
+      const picker = buildWhatsAppSlotsInteractive(tenant.name || 'el local', currentSlots.servicio || currentSlots.pedido_actual || '', slots);
+      return saveAiAndReturn('Sin problema, liberé esa reserva temporal. Elegí otro horario disponible:', picker);
+    }
+
+    // C) Toque en la lista interactiva ([slot_iso:...])
+    const slotMatch = effectiveMessage.match(/\[slot_iso:([^\]]+)\]/i);
+    if (slotMatch) {
+      const slotIso = slotMatch[1].trim();
+      const futureAps = await findCustomerFutureAppointments(env, tenant.id, input.externalUserId);
+      const activeConfirmed = futureAps.find((a) => a.status === 'confirmed');
+      const isRescheduleUnlocked = currentSlots.booking_state === 'awaiting_slot' && Boolean(currentSlots.booking_unlocked_at);
+
+      // CANDADO ANTI-TOQUE ACCIDENTAL: si ya tiene turno confirmado y NO pidió cambiarlo, bloquear!
+      if (activeConfirmed && !isRescheduleUnlocked) {
+        const whenLabel = formatArDateTimeLabel(activeConfirmed.starts_at);
+        return saveAiAndReturn(
+          `Ya tenés tu turno confirmado para el *${whenLabel}* (${activeConfirmed.service_title}), así que no hice ningún cambio.\nSi querés reprogramarlo o cancelarlo, escribime *"quiero cambiar mi turno"* o *"cancelar turno"*.`
+        );
+      }
+
+      // Crear reserva temporal (pending por 10 min) y pedir confirmación explícita con 2 botones
+      const startMs = new Date(slotIso).getTime();
+      if (!Number.isFinite(startMs)) {
+        return saveAiAndReturn('No pude leer ese horario. Escribime qué día te queda bien y te paso las opciones.');
+      }
+
+      const durationMin = 60;
+      const endMs = startMs + durationMin * 60000;
+      const winFrom = new Date(startMs - 6 * 3600000).toISOString();
+      const nearby = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${winFrom}` },
+      })) || [];
+
+      const conflict = nearby.find((ap) => {
+        if (ap.status === 'cancelled' || ap.status === 'no_show') return false;
+        const s = new Date(ap.starts_at).getTime();
+        const e = s + (Number(ap.duration_min || 30) * 60000);
+        return startMs < e && endMs > s;
+      });
+
+      if (conflict) {
+        return saveAiAndReturn('Justo se ocupó ese horario recién. Escribime y te paso los horarios libres actualizados.');
+      }
+
+      const nowIso = new Date().toISOString();
+      // Cancelar cualquier pre-reserva pending vieja del mismo cliente
+      for (const pAp of futureAps.filter((a) => a.status === 'pending')) {
+        await supabaseRest(env, 'arm_appointments', {
+          method: 'PATCH',
+          params: { id: `eq.${pAp.id}` },
+          body: { status: 'cancelled', updated_at: nowIso },
+        }).catch(() => {});
+      }
+
+      const serviceTitle = String(currentSlots.servicio || currentSlots.pedido_actual || 'Turno').trim().slice(0, 140);
+      const apRow = {
+        tenant_id: tenant.id,
+        customer_name: String(contact.full_name || 'Cliente').trim().slice(0, 120),
+        customer_phone: input.externalUserId || null,
+        service_title: serviceTitle,
+        starts_at: new Date(startMs).toISOString(),
+        duration_min: durationMin,
+        status: 'pending',
+        source: 'whatsapp',
+        notes: String(currentSlots.notas_adicionales || '').trim().slice(0, 400) || null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      const created = await supabaseRest(env, 'arm_appointments', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: apRow,
+      });
+      const saved = Array.isArray(created) ? created[0] : apRow;
+
+      const pendingSlots = { ...currentSlots, booking_state: 'pending_confirmation', pending_appointment_id: saved?.id || '' };
+      conversation.collected_slots = pendingSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: pendingSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      const whenLabel = formatArDateTimeLabel(apRow.starts_at);
+      const confirmButtons = buildConfirmButtonsInteractive(saved.id, whenLabel, serviceTitle);
+      return saveAiAndReturn(
+        `Pre-reservé *${serviceTitle}* para el *${whenLabel}*. Confirmame en el botón de abajo (si no confirmás en ${HOLD_TTL_MINUTES} minutos, el lugar se libera automáticamente).`,
+        confirmButtons
+      );
+    }
+  }
+
   // 6. Historial reciente
   const historyRows = await supabaseRest(env, 'arm_messages', {
     params: {
@@ -1873,10 +2230,6 @@ export async function runArmOrchestrator(env, input) {
       for (const candidateModel of candidateQueue) {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 7000);
-        const reasoningEffort = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'].includes(candidateModel)
-          ? 'low'
-          : 'minimal';
-
         try {
           const res = await fetch(endpoint, {
             method: 'POST',
@@ -1888,7 +2241,6 @@ export async function runArmOrchestrator(env, input) {
             body: JSON.stringify({
               model: candidateModel,
               temperature: 0.35,
-              ...(/gemini-2\.5|gemini-4/.test(candidateModel) ? { reasoning_effort: reasoningEffort } : {}),
               messages,
               tools,
               tool_choice: 'auto',
@@ -1973,14 +2325,16 @@ export async function runArmOrchestrator(env, input) {
     }
   }
 
-  // 7c. Respaldo determinístico v26: si la agenda está activa y el cliente pidió disponibilidad/turnos
-  //     (o el bot mencionó horarios) pero el modelo olvidó llamar get_available_slots, armamos el botón igual.
+  // 7c. Respaldo conservador v27: SOLO adjunta el selector si el CLIENTE pidió explícitamente ver horarios/cambiar
+  //     y NO tiene la reserva cerrada/confirmada (nunca se dispara por "fue accidental" o "gracias").
+  const isConfirmedLocked = toolCtx.collectedSlots?.booking_state === 'confirmed';
+  const userExplicitlyAskedSlots = /disponib|qu[eé]\s+horarios|sacar\s+turno|pedir\s+turno|quiero\s+(un\s+)?turno|cambiar\s+(el\s+|mi\s+)?turno|reprogramar/i.test(effectiveMessage);
   if (
     toolCtx.appointmentsEnabled &&
     !toolCtx.lastAppointmentId &&
     !toolCtx.interactivePayload &&
-    /disponib|horario|turno|cuando|cu[aá]ndo|ma[ñn]ana|tarde|agenda|reprogram|cambiar/i.test(`${effectiveMessage} ${finalReply}`) &&
-    !/ya\s+qued[oó]\s+agendado|turno\s+confirmado/i.test(finalReply)
+    userExplicitlyAskedSlots &&
+    (!isConfirmedLocked || /cambiar|reprogramar/i.test(effectiveMessage))
   ) {
     try {
       const nowIso = new Date().toISOString();
