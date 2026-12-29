@@ -1,4 +1,4 @@
-// Motor ARM Core v3.4 (Fase 4: WhatsApp Flows + Omnicanal IG/FB) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.5 (Fix Flow Priority + Screen Auto + Draft/Published) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -429,15 +429,23 @@ function buildReviewGateInteractive(tenantName) {
 }
 
 
+function inferDefaultFlowScreen(tenant) {
+  const txt = `${tenant?.vertical || ''} ${tenant?.name || ''} ${tenant?.slug || ''}`.toLowerCase();
+  if (/odont|dent|clinic|medic|consultor|salud/.test(txt)) return 'SALUD_INTAKE';
+  if (/tecnic|t[eé]cnic|taller|plomer|electr|aire|reparac|servic/.test(txt)) return 'TECNICO_INTAKE';
+  return 'VET_INTAKE';
+}
+
 function getTenantFlowConfig(tenant) {
   const f = tenant?.agent_config?.whatsapp_flow;
   if (!f || typeof f !== 'object') return null;
   const flowId = String(f.flow_id || '').trim();
   if (!flowId) return null;
+  const screen = String(f.screen || '').trim() || inferDefaultFlowScreen(tenant);
   return {
     flow_id: flowId,
     flow_cta: String(f.flow_cta || 'Completar datos').trim().slice(0, 20),
-    screen: String(f.screen || '').trim(),
+    screen,
     mode: f.mode === 'draft' ? 'draft' : 'published',
     header: String(f.header || 'Formulario rápido').trim().slice(0, 60),
     body: String(f.body || 'Completá estos datos en 15 segundos sin salir de WhatsApp y enseguida te muestro los horarios reales:').trim().slice(0, 1000),
@@ -446,14 +454,16 @@ function getTenantFlowConfig(tenant) {
 
 function buildWhatsAppFlowInteractive(flowCfg, conversationId) {
   if (!flowCfg?.flow_id) return null;
+  // Meta Cloud API exige flow_action_payload.screen cuando flow_action es "navigate" (Flows Sin extremo)
+  const screenId = String(flowCfg.screen || 'VET_INTAKE').trim();
   const params = {
     flow_message_version: '3',
     flow_token: `arm_${String(conversationId || Date.now()).slice(0, 48)}`,
     flow_id: flowCfg.flow_id,
     flow_cta: flowCfg.flow_cta || 'Completar datos',
     flow_action: 'navigate',
+    flow_action_payload: { screen: screenId },
     ...(flowCfg.mode === 'draft' ? { mode: 'draft' } : {}),
-    ...(flowCfg.screen ? { flow_action_payload: { screen: flowCfg.screen } } : {}),
   };
   return {
     type: 'flow',
@@ -1326,6 +1336,19 @@ async function executeArmTool(env, toolName, args, ctx) {
       return JSON.stringify({ ok: false, note: 'El módulo de agenda no corresponde a este rubro.' });
     }
 
+    // Prioridad v32: si hay WhatsApp Flow configurado y el cliente aún no completó el formulario (y no está reprogramando), enviar el Flow primero
+    const flowCfg = ctx.channel === 'whatsapp' ? getTenantFlowConfig(ctx.tenant) : null;
+    const isRescheduling = ctx.collectedSlots?.booking_state === 'confirmed' || Boolean(ctx.collectedSlots?.active_appointment_id);
+    if (flowCfg && !ctx.collectedSlots?.flow_completed_at && !isRescheduling) {
+      ctx.interactivePayload = buildWhatsAppFlowInteractive(flowCfg, ctx.conversationId);
+      return JSON.stringify({
+        ok: true,
+        flow_queued_first: true,
+        instruction:
+          'Este negocio usa Formulario Nativo (WhatsApp Flow) antes de elegir horario. Se enviará automáticamente el botón del formulario debajo de tu respuesta. Invitá al cliente en 1 línea breve a tocar el botón para completar sus datos y ver los horarios reales (NO hagas preguntas de raza/peso/datos por texto ni inventes horarios).',
+      });
+    }
+
     const serviceTitle = String(args.service_title || ctx.collectedSlots?.pedido_actual || '').trim();
     const durationMin = Math.min(180, Math.max(20, Math.round(Number(args.duration_min) || 60)));
     const daysAhead = Math.min(7, Math.max(1, Math.round(Number(args.days_ahead) || 4)));
@@ -1915,7 +1938,7 @@ async function executeArmTool(env, toolName, args, ctx) {
   return JSON.stringify({ error: `Herramienta desconocida: ${toolName}` });
 }
 
-function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligible = false } = {}) {
+function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligible = false, channel = 'whatsapp' } = {}) {
   const config = tenant.agent_config || {};
   const requiredSlots = Array.isArray(config?.qualification?.required_slots)
     ? config.qualification.required_slots
@@ -1930,7 +1953,12 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
   const hasAppointments = isAppointmentsEnabled(tenant);
   const verticalSection = buildVerticalPromptSection(tenant);
   const serviceIntakeText = buildServiceIntakePrompt(tenant, collectedSlots);
-  const vetSection = serviceIntakeText ? `\n${serviceIntakeText}\n` : '';
+  const flowCfgPrompt = channel === 'whatsapp' ? getTenantFlowConfig(tenant) : null;
+  const needsIntakeFlow = Boolean(flowCfgPrompt && !collectedSlots?.flow_completed_at && collectedSlots?.booking_state !== 'confirmed');
+  const flowPriorityRule = needsIntakeFlow
+    ? `\nFORMULARIO NATIVO WHATSAPP FLOW ACTIVO (PRIORIDAD MÁXIMA):\n- Apenas el cliente pida un turno, baño, consulta o visita y todavía no haya completado el formulario (flow_completed_at vacío), ejecutá OBLIGATORIAMENTE la herramienta "send_intake_flow" en ESTE turno.\n- NO le pidas raza, peso, bozal, DNI ni dirección por mensajes separados ni llames a "get_available_slots" antes del formulario: el botón "${flowCfgPrompt.flow_cta}" junta todo en 15 segundos y enseguida dispara los horarios reales.\n`
+    : '';
+  const vetSection = `${flowPriorityRule}${serviceIntakeText ? `\n${serviceIntakeText}\n` : ''}`;
   const agendaRule = hasAppointments
     ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y Si el cliente pide cancelar su turno confirmado, usá "cancel_appointment". Si pide cambiarlo, llamá a "get_available_slots" para mostrarle los horarios reales. NUNCA llames a "escalate_to_human" para agendar, reprogramar o cancelar turnos normales.'
     : (hasKitchenKds
@@ -2747,13 +2775,14 @@ export async function runArmOrchestrator(env, input) {
     tenant,
     contact.memory_summary || '',
     conversation.collected_slots || {},
-    { voiceEligible }
+    { voiceEligible, channel }
   );
 
   const messages = [{ role: 'system', content: systemPrompt }, ...historyMessages];
 
   const toolCtx = {
     tenant,
+    channel,
     tenantId: tenant.id,
     tenantVertical: tenant.vertical || 'general',
     kitchenKdsEnabled: getEnabledModules(tenant).kitchen_kds,
@@ -2889,12 +2918,28 @@ export async function runArmOrchestrator(env, input) {
   // 7c. Respaldo conservador v27: SOLO adjunta el selector si el CLIENTE pidió explícitamente ver horarios/cambiar
   //     y NO tiene la reserva cerrada/confirmada (nunca se dispara por "fue accidental" o "gracias").
   const isConfirmedLocked = toolCtx.collectedSlots?.booking_state === 'confirmed';
-  const userExplicitlyAskedSlots = /disponib|qu[eé]\s+horarios|sacar\s+turno|pedir\s+turno|quiero\s+(un\s+)?turno|cambiar\s+(el\s+|mi\s+)?turno|reprogramar/i.test(effectiveMessage);
+  const flowCfgFallback = channel === 'whatsapp' ? getTenantFlowConfig(tenant) : null;
+  const userAskedBookingIntent = /disponib|qu[eé]\s+horarios|sacar\s+turno|pedir\s+turno|quiero\s+(un\s+)?turno|quer[ií]a\s+(un\s+)?turno|turno\s+para|agendar|reservar|cambiar\s+(el\s+|mi\s+)?turno|reprogramar/i.test(effectiveMessage);
+
+  // Si tiene Flow configurado y todavía no lo completó, disparar el Flow en vez de la lista de horarios
   if (
+    toolCtx.appointmentsEnabled &&
+    flowCfgFallback &&
+    !toolCtx.collectedSlots?.flow_completed_at &&
+    !isConfirmedLocked &&
+    !toolCtx.lastAppointmentId &&
+    !toolCtx.interactivePayload &&
+    userAskedBookingIntent
+  ) {
+    toolCtx.interactivePayload = buildWhatsAppFlowInteractive(flowCfgFallback, conversation.id);
+    if (!/bot[oó]n|formulario|complet/i.test(finalReply)) {
+      finalReply = `¡Hola! Para agilizar tu turno, tocá el botón *${flowCfgFallback.flow_cta}* acá abajo y enseguida te muestro los horarios reales disponibles.`;
+    }
+  } else if (
     toolCtx.appointmentsEnabled &&
     !toolCtx.lastAppointmentId &&
     !toolCtx.interactivePayload &&
-    userExplicitlyAskedSlots &&
+    userAskedBookingIntent &&
     (!isConfirmedLocked || /cambiar|reprogramar/i.test(effectiveMessage))
   ) {
     try {

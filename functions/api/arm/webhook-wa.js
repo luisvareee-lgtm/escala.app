@@ -281,11 +281,11 @@ async function sendWaMessage(phoneNumberId, accessToken, toNumber, messagePayloa
     }
 
     if (!(result.status === 400 && result.text.includes('131030'))) {
-      return { ok: false, resolvedTo: toNumber };
+      return { ok: false, resolvedTo: toNumber, status: result.status, errorText: result.text };
     }
   }
 
-  return { ok: false, resolvedTo: toNumber };
+  return { ok: false, resolvedTo: toNumber, errorText: 'all_candidates_failed' };
 }
 
 async function notifyOwnerIfNewHandoff(env, { tenant, phoneNumberId, accessToken, externalUserId, appOrigin, startedAtIso }) {
@@ -670,7 +670,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       if (sentInteractive.ok && sentInteractive.resolvedTo) {
         targetTo = sentInteractive.resolvedTo;
       } else if (!sentInteractive.ok) {
-        console.error('No se pudo enviar mensaje interactivo:', result.interactivePayload?.type);
+        console.error('No se pudo enviar mensaje interactivo:', result.interactivePayload?.type, sentInteractive.status, sentInteractive.errorText || '');
       }
     }
 

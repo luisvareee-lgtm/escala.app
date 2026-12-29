@@ -1484,7 +1484,7 @@ export async function onRequestGet({ request, env }) {
 
     return json({
       ok: true,
-      version: 'v31',
+      version: 'v32',
       provider: active.provider,
       hasSearchKey: active.provider !== 'none',
       hasPlacesKey: active.provider !== 'none',
@@ -1746,6 +1746,8 @@ export async function onRequestPost({ request, env }) {
         calendar_webhook_url: String(rawCust.calendar_webhook_url || '').trim().slice(0, 300),
         whatsapp_flow_id: String(rawCust.whatsapp_flow_id || '').trim().slice(0, 80),
         whatsapp_flow_cta: String(rawCust.whatsapp_flow_cta || '').trim().slice(0, 20),
+        whatsapp_flow_mode: rawCust.whatsapp_flow_mode === 'draft' ? 'draft' : 'published',
+        whatsapp_flow_screen: String(rawCust.whatsapp_flow_screen || '').trim().slice(0, 60),
         ig_account_id: String(rawCust.ig_account_id || '').trim().slice(0, 80),
         fb_page_id: String(rawCust.fb_page_id || '').trim().slice(0, 80),
         voice_mode: ['mirror', 'always', 'off'].includes(rawCust.voice_mode) ? rawCust.voice_mode : 'mirror',
@@ -1786,6 +1788,8 @@ export async function onRequestPost({ request, env }) {
                   ...(prevCfg.whatsapp_flow || {}),
                   flow_id: customization.whatsapp_flow_id,
                   flow_cta: customization.whatsapp_flow_cta || 'Completar datos',
+                  mode: customization.whatsapp_flow_mode || 'draft',
+                  screen: customization.whatsapp_flow_screen || prevCfg.whatsapp_flow?.screen || 'VET_INTAKE',
                 }
               : (prevCfg.whatsapp_flow || null),
             social_channels: {

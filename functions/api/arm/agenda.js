@@ -245,6 +245,7 @@ export async function onRequestGet({ request, env }) {
         modules: auth.tenant.modules || {},
         resources,
         calendar_feed_url: calendarFeedUrl,
+        whatsapp_flow: auth.tenant.agent_config?.whatsapp_flow || null,
       },
       appointments,
       stats,
@@ -360,6 +361,43 @@ export async function onRequestPost({ request, env }) {
         `arm_appointments?id=eq.${encodeURIComponent(id)}&tenant_id=eq.${encodeURIComponent(auth.tenant.id)}`
       );
       return json({ ok: true });
+    }
+
+    // 4. Guardar configuración de WhatsApp Flow directo en el tenant activo (sin SQL ni adivinar slug)
+    if (action === 'save_flow_config') {
+      const flowId = String(body.flow_id || '').trim();
+      const mode = body.mode === 'draft' ? 'draft' : 'published';
+      const screen = String(body.screen || '').trim().slice(0, 60);
+      const flowCta = String(body.flow_cta || 'Completar datos').trim().slice(0, 20);
+
+      const prevCfg = auth.tenant.agent_config && typeof auth.tenant.agent_config === 'object'
+        ? auth.tenant.agent_config
+        : {};
+      const nextCfg = {
+        ...prevCfg,
+        whatsapp_flow: flowId
+          ? {
+              ...(prevCfg.whatsapp_flow || {}),
+              flow_id: flowId,
+              mode,
+              screen: screen || prevCfg.whatsapp_flow?.screen || 'VET_INTAKE',
+              flow_cta: flowCta || 'Completar datos',
+            }
+          : null,
+      };
+
+      await sbReq(
+        env,
+        'PATCH',
+        `arm_tenants?id=eq.${encodeURIComponent(auth.tenant.id)}`,
+        { agent_config: nextCfg, updated_at: new Date().toISOString() }
+      );
+
+      return json({
+        ok: true,
+        tenant_slug: auth.tenant.slug,
+        whatsapp_flow: nextCfg.whatsapp_flow,
+      });
     }
 
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);
