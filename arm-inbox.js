@@ -1276,6 +1276,53 @@
         applyTheme(state.theme === 'dark' ? 'light' : 'dark', true);
       });
 
+      on('btnGoAgenda', 'click', openAgendaModal);
+      on('btnAgendaMenu', 'click', openAgendaModal);
+      on('btnCloseAgendaModal', 'click', closeAgendaModal);
+      on('btnAgRefresh', 'click', loadEmbeddedAgenda);
+      on('agRangeSel', 'change', loadEmbeddedAgenda);
+      on('agStatusSel', 'change', loadEmbeddedAgenda);
+      on('btnAgToggleNew', 'click', () => {
+        const f = $('agCreateForm');
+        if (f) f.classList.toggle('hidden');
+      });
+      on('btnAgCancelNew', 'click', () => toggleHidden('agCreateForm', true));
+      on('agendaModalBackdrop', 'click', (e) => {
+        if (e.target === $('agendaModalBackdrop')) closeAgendaModal();
+      });
+      on('agCreateForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnAgSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          const res = await apiAgenda('/api/arm/agenda', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'create_appointment',
+              customer_name: $('agCustomer').value.trim(),
+              customer_phone: $('agPhone').value.trim(),
+              service_title: $('agService').value.trim(),
+              starts_at: new Date($('agStart').value).toISOString(),
+              duration_min: Number($('agDuration').value || 60),
+              notes: $('agNotes').value.trim(),
+              pet_name: $('agPetName') ? $('agPetName').value.trim() : '',
+              pet_weight_kg: $('agPetWeight') ? $('agPetWeight').value.trim() : '',
+              needs_muzzle: $('agMuzzle') && $('agMuzzle').value !== '' ? $('agMuzzle').value === 'true' : null,
+              is_first_visit: $('agFirstVisit') && $('agFirstVisit').value !== '' ? $('agFirstVisit').value === 'true' : null,
+            }),
+          });
+          ['agCustomer','agPhone','agService','agNotes','agPetName','agPetWeight'].forEach((id) => { if ($(id)) $(id).value = ''; });
+          toggleHidden('agCreateForm', true);
+          showToast(res.weight_warning ? `Turno guardado. Ojo: ${res.weight_warning}` : 'Turno agendado.', 'success');
+          loadEmbeddedAgenda();
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar turno'; }
+        }
+      });
+
       const status = $('jsStatus');
       if (status) {
         status.textContent = 'Listo para ingresar';
