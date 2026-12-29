@@ -146,6 +146,7 @@ function unpackExpertPitch(rawPitch) {
       churn_warning: null,
       churn_reason: '',
       ai_upgraded: false,
+      council: null,
     };
   }
   try {
@@ -161,6 +162,7 @@ function unpackExpertPitch(rawPitch) {
       churn_warning: typeof parsed.churn_warning === 'boolean' ? parsed.churn_warning : null,
       churn_reason: String(parsed.churn_reason || '').trim(),
       ai_upgraded: Boolean(parsed.ai_upgraded),
+      council: parsed.council && typeof parsed.council === 'object' ? parsed.council : null,
     };
   } catch {
     return {
@@ -174,6 +176,7 @@ function unpackExpertPitch(rawPitch) {
       churn_warning: null,
       churn_reason: '',
       ai_upgraded: false,
+      council: null,
     };
   }
 }
@@ -189,6 +192,7 @@ function packExpertPitch(payload) {
     churn_warning: typeof payload.churn_warning === 'boolean' ? payload.churn_warning : null,
     churn_reason: String(payload.churn_reason || '').trim(),
     ai_upgraded: Boolean(payload.ai_upgraded),
+    council: payload.council && typeof payload.council === 'object' ? payload.council : null,
   });
 }
 
@@ -606,6 +610,7 @@ function enrichProspect(row) {
       top_objection: topObjection,
       objection_reply: objectionReply,
       ai_upgraded: unpacked.ai_upgraded,
+      council: unpacked.council || null,
     },
   };
 }
@@ -1019,6 +1024,7 @@ function buildPersistRow(p, zoneQuery, ai = {}, nowIso = new Date().toISOString(
   });
   const fallback = buildHeuristicScripts(p, metrics);
 
+  const existingUnpacked = unpackExpertPitch(p.ai_pitch);
   const packedPitch = packExpertPitch({
     counter_pitch: ai.counter_pitch || fallback.counter_pitch,
     whatsapp_pitch: ai.whatsapp_pitch || fallback.whatsapp_pitch,
@@ -1029,6 +1035,7 @@ function buildPersistRow(p, zoneQuery, ai = {}, nowIso = new Date().toISOString(
     churn_warning: metrics.churn_warning,
     churn_reason: metrics.churn_reason,
     ai_upgraded: aiUpgraded,
+    council: ai.council || existingUnpacked.council || null,
   });
 
   return {
@@ -1055,6 +1062,359 @@ function buildPersistRow(p, zoneQuery, ai = {}, nowIso = new Date().toISOString(
     scanned_at: p.scanned_at || nowIso,
     updated_at: nowIso,
   };
+}
+
+
+// ===========================================================================
+// V20: INGESTA PÚBLICA (OSINT LIVIANO) + CONSEJO DE 6 ESPECIALISTAS
+// ===========================================================================
+const SKILL_CATALOG = {
+  kitchen_kds: 'Comandas /arm-cocina',
+  vision_lists: 'Lectura de listas y comprobantes',
+  appointments: 'Agenda de turnos y recordatorios',
+  reputation_recovery: 'Recuperador + Motor de reseñas',
+  sales_closer: 'Cierre comercial y seguimiento',
+  faq_onboarding: 'Guía clientes nuevos (FAQ)',
+  owner_copilot: 'Copiloto del dueño',
+};
+
+function stripHtmlToText(html) {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function gatherPublicContext(env, row) {
+  const serperKey = String(env.SERPER_API_KEY || '').trim();
+  const zoneShort = String(row.zone_label || '').split(',')[0].trim();
+  const sources = [];
+  let websiteSnippet = '';
+
+  // 1. Búsqueda pública dirigida en Serper (web + redes sociales indexadas) — 1 crédito
+  if (serperKey) {
+    const q = `"${row.name}" ${zoneShort} instagram OR facebook OR precios OR turnos OR menu OR whatsapp`.trim();
+    try {
+      const res = await fetchWithTimeout(
+        'https://google.serper.dev/search',
+        {
+          method: 'POST',
+          headers: {
+            'X-API-KEY': serperKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ q, gl: 'ar', hl: 'es', num: 6 }),
+        },
+        5500
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const organic = Array.isArray(data.organic) ? data.organic : [];
+        for (const item of organic.slice(0, 5)) {
+          const title = String(item.title || '').trim();
+          const url = String(item.link || '').trim();
+          const snippet = String(item.snippet || '').trim().slice(0, 240);
+          if (title || snippet) {
+            sources.push({ title: title.slice(0, 90), url, snippet });
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 2. Lectura liviana del sitio web propio si existe (evitando muros de login de IG/FB)
+  const webUrl = String(row.website || '').trim();
+  if (webUrl && /^https?:\/\//i.test(webUrl) && !/instagram\.com|facebook\.com|wa\.me/i.test(webUrl)) {
+    try {
+      const res = await fetchWithTimeout(
+        webUrl,
+        {
+          method: 'GET',
+          headers: { 'User-Agent': 'EskalAppBot/1.0 (+https://eskalapp.com)' },
+        },
+        3500
+      );
+      if (res.ok) {
+        const ct = String(res.headers.get('content-type') || '');
+        if (ct.includes('text/html') || ct.includes('text/plain')) {
+          const rawHtml = await res.text();
+          websiteSnippet = stripHtmlToText(rawHtml).slice(0, 1400);
+          if (websiteSnippet.length > 60 && !sources.some((s) => s.url === webUrl)) {
+            sources.unshift({
+              title: 'Sitio web oficial',
+              url: webUrl,
+              snippet: websiteSnippet.slice(0, 220),
+            });
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return { sources: sources.slice(0, 5), websiteSnippet };
+}
+
+function buildHeuristicCouncil(row, enriched, publicCtx) {
+  const v = row.vertical_key || 'general';
+  const ex = enriched.expert || {};
+  const gap = ex.star_gap || {};
+  const pains = row.pain_tags || [];
+  const hasSocial = publicCtx.sources.some((s) => /instagram|facebook/i.test(s.url || s.title || ''));
+
+  let winningModel = 'Agente Comercial + Motor de Reseñas';
+  let coreSkill = 'sales_closer';
+  if (v === 'gastronomia') {
+    winningModel = 'Agente Tomador de Pedidos + Cocina (/arm-cocina)';
+    coreSkill = 'kitchen_kds';
+  } else if (v === 'corralon') {
+    winningModel = 'Agente Presupuestador + Lectura de Listas';
+    coreSkill = 'vision_lists';
+  } else if (v === 'veterinaria' || v === 'estetica') {
+    winningModel = 'Agente Recepcionista + Agenda de Turnos';
+    coreSkill = 'appointments';
+  }
+
+  const skills = [...new Set([
+    coreSkill,
+    'reputation_recovery',
+    'faq_onboarding',
+    pains.includes('reclamos') || pains.includes('atencion') ? 'owner_copilot' : 'sales_closer',
+  ])];
+
+  const votes = [
+    {
+      role: 'psicologia',
+      label: 'Psicología del Cliente',
+      weight: 4,
+      skill_voted: 'reputation_recovery',
+      insight: pains.includes('atencion')
+        ? 'Priorizar tono cálido y confirmación inmediata para bajar fricción en horas pico.'
+        : 'Mantener respuestas humanas, cortas y empáticas sin sonar robótico.',
+    },
+    {
+      role: 'recuperador',
+      label: 'Recuperador de Clientes',
+      weight: enriched.segment === 'A' ? 5 : 4,
+      skill_voted: 'reputation_recovery',
+      insight: gap.short_badge
+        ? `Activar pedido automático de reseñas a clientes conformes (${gap.short_badge}) y escalar reclamos al dueño.`
+        : 'Detectar enojo temprano y frenar fugas antes de que lleguen a Google Maps.',
+    },
+    {
+      role: 'comercial',
+      label: 'Experto Comercial',
+      weight: 5,
+      skill_voted: coreSkill,
+      insight: `Enfocar el agente en ${SKILL_CATALOG[coreSkill] || coreSkill} para convertir consultas en ventas sin demoras.`,
+    },
+    {
+      role: 'researcher',
+      label: 'Researcher Clientes Nuevos',
+      weight: 4,
+      skill_voted: 'faq_onboarding',
+      insight: 'Pre-cargar horarios, ubicación, medios de pago y preguntas frecuentes de primera visita.',
+    },
+    {
+      role: 'marketing',
+      label: 'Marketing Digital y Redes',
+      weight: 3,
+      skill_voted: 'sales_closer',
+      insight: hasSocial
+        ? 'Se detectó presencia pública en redes: alinear promos y consultas que llegan desde Instagram/Facebook.'
+        : 'Baja huella digital en redes: usar WhatsApp + Google Maps como vidriera principal de captación.',
+    },
+    {
+      role: 'ux_conversacional',
+      label: 'Diseño / UX Conversacional',
+      weight: 4,
+      skill_voted: coreSkill,
+      insight: 'Usar menús cortos de 3 opciones, audios espejo y confirmaciones claras de pedido o turno.',
+    },
+  ];
+
+  const knowledgeItems = [
+    {
+      title: `Información y ubicación de ${row.name}`,
+      price: null,
+      description: `Rubro: ${v}. Dirección: ${row.address || row.zone_label || 'Consultar'}. Teléfono público: ${row.phone || 'Consultar'}.`,
+      item_type: 'faq',
+    },
+    {
+      title: 'Regla de atención y tiempos de respuesta',
+      price: null,
+      description: 'Responder al instante con tono cercano, confirmar siempre demoras estimadas y nunca dejar una consulta sin cierre.',
+      item_type: 'policy',
+    },
+    {
+      title: 'Protocolo ante reclamos o faltantes',
+      price: null,
+      description: 'Pedir disculpas sin discutir, solicitar foto o detalle del pedido y escalar de inmediato al dueño para resolución rápida.',
+      item_type: 'policy',
+    },
+    {
+      title: 'Motor de reseñas en Google Maps',
+      price: null,
+      description: `Cuando un cliente confirma que quedó conforme, agradecer y compartir el link de reseñas (${gap.short_badge || 'subir reputación'}).`,
+      item_type: 'policy',
+    },
+  ];
+
+  if (publicCtx.sources.length > 0) {
+    knowledgeItems.push({
+      title: 'Contexto público detectado en Web / Redes',
+      price: null,
+      description: publicCtx.sources.slice(0, 2).map((s) => `${s.title}: ${s.snippet}`).join(' | ').slice(0, 320),
+      item_type: 'faq',
+    });
+  }
+
+  return {
+    winning_model: winningModel,
+    consensus_level: 'Alto',
+    consensus_summary: `El consejo prioriza ${winningModel} con recuperación de reseñas y guía para clientes nuevos.`,
+    recommended_skills: skills,
+    recommended_voice_mode: 'mirror',
+    tone_guidelines: 'Tono rioplatense cercano, respuestas breves en máximo 3 líneas, confirmación explícita de pedidos/turnos.',
+    votes,
+    public_sources: publicCtx.sources,
+    knowledge_items: knowledgeItems,
+    generated_at: new Date().toISOString(),
+    ai_powered: false,
+  };
+}
+
+async function runCouncilWithGemini(env, row, enriched, publicCtx) {
+  if (!env.GEMINI_API_KEY) return null;
+
+  const dossier = {
+    name: row.name,
+    vertical: row.vertical_key,
+    address: row.address,
+    phone: row.phone,
+    website: row.website,
+    rating: row.rating,
+    reviews_count: row.user_rating_count,
+    star_gap: enriched.expert?.star_gap?.label || '',
+    pain_tags: row.pain_tags || [],
+    reviews: (row.sample_reviews || []).slice(0, 5).map((r) => `[${r.rating}★ ${r.when || ''}] ${String(r.text || '').slice(0, 170)}`),
+    public_web_and_social: publicCtx.sources.map((s) => `${s.title} (${s.url}): ${s.snippet}`),
+    website_excerpt: publicCtx.websiteSnippet.slice(0, 900),
+  };
+
+  const prompt = `Sos el Orquestador del Consejo de 6 Especialistas de EskalApp ARM.
+Evaluá este dossier público real de un comercio en Argentina, hacé votar a los 6 especialistas y devolvé SOLO JSON válido con esta estructura exacta:
+{
+  "winning_model": "Nombre concreto del modelo de agente ganador",
+  "consensus_level": "Alto|Medio|Mixto",
+  "consensus_summary": "Resumen ejecutivo de 1-2 líneas del veredicto del consejo",
+  "recommended_skills": ["kitchen_kds|vision_lists|appointments|reputation_recovery|sales_closer|faq_onboarding|owner_copilot"],
+  "recommended_voice_mode": "mirror|text|always",
+  "tone_guidelines": "Reglas concretas de tono y comportamiento en WhatsApp (máx 2 líneas)",
+  "votes": [
+    {"role":"psicologia","label":"Psicología del Cliente","weight":1,"skill_voted":"...","insight":"1 línea concreta"},
+    {"role":"recuperador","label":"Recuperador de Clientes","weight":1,"skill_voted":"...","insight":"1 línea concreta"},
+    {"role":"comercial","label":"Experto Comercial","weight":1,"skill_voted":"...","insight":"1 línea concreta"},
+    {"role":"researcher","label":"Researcher Clientes Nuevos","weight":1,"skill_voted":"...","insight":"1 línea concreta"},
+    {"role":"marketing","label":"Marketing Digital y Redes","weight":1,"skill_voted":"...","insight":"1 línea concreta"},
+    {"role":"ux_conversacional","label":"Diseño / UX Conversacional","weight":1,"skill_voted":"...","insight":"1 línea concreta"}
+  ],
+  "knowledge_items": [
+    {"title":"...", "price": null, "description":"...", "item_type":"product|faq|policy"}
+  ]
+}
+
+Reglas estrictas:
+1. weight es un entero del 1 al 5 según urgencia de esa área para este local puntual.
+2. skill_voted y recommended_skills SOLO pueden usar claves de esta lista: kitchen_kds, vision_lists, appointments, reputation_recovery, sales_closer, faq_onboarding, owner_copilot.
+3. knowledge_items: generá entre 4 y 6 ítems reales y listos para cargar en la memoria del agente (servicios/productos detectados en web/redes/reseñas, horarios/ubicación, FAQ para clientes nuevos y regla anti-queja específica basada en sus reseñas reales). No inventes precios que no figuren en el dossier (dejá price: null si no aparece).
+4. Todo en español rioplatense claro, concreto y accionable.
+
+Dossier:
+${JSON.stringify(dossier)}`;
+
+  const primary = (env.ARM_LLM_MODEL && !env.ARM_LLM_MODEL.includes('/'))
+    ? env.ARM_LLM_MODEL.trim()
+    : 'gemini-3.5-flash-lite';
+
+  try {
+    const bodyPayload = {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.25,
+        responseMimeType: 'application/json',
+      },
+    };
+    if (/2\.5/.test(primary)) {
+      bodyPayload.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+
+    const res = await fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(primary)}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'x-goog-api-key': env.GEMINI_API_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(bodyPayload),
+      },
+      11000
+    );
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const rawText = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+    if (!rawText) return null;
+
+    const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+    const parsed = JSON.parse(cleanJson);
+    if (!parsed || !parsed.winning_model) return null;
+
+    const validSkills = Object.keys(SKILL_CATALOG);
+    const recSkills = Array.isArray(parsed.recommended_skills)
+      ? [...new Set(parsed.recommended_skills.filter((s) => validSkills.includes(s)))]
+      : [];
+
+    const votes = Array.isArray(parsed.votes)
+      ? parsed.votes.slice(0, 6).map((v) => ({
+          role: String(v.role || '').trim(),
+          label: String(v.label || v.role || 'Especialista').trim(),
+          weight: Math.max(1, Math.min(5, Math.round(Number(v.weight) || 3))),
+          skill_voted: validSkills.includes(v.skill_voted) ? v.skill_voted : (recSkills[0] || 'sales_closer'),
+          insight: String(v.insight || '').trim().slice(0, 200),
+        }))
+      : [];
+
+    const knowledgeItems = Array.isArray(parsed.knowledge_items)
+      ? parsed.knowledge_items.slice(0, 7).map((it) => ({
+          title: String(it.title || '').trim().slice(0, 120),
+          price: Number.isFinite(Number(it.price)) && Number(it.price) > 0 ? Number(it.price) : null,
+          description: String(it.description || '').trim().slice(0, 320),
+          item_type: ['product', 'faq', 'policy'].includes(it.item_type) ? it.item_type : 'faq',
+        })).filter((it) => it.title)
+      : [];
+
+    return {
+      winning_model: String(parsed.winning_model || '').trim().slice(0, 120),
+      consensus_level: ['Alto', 'Medio', 'Mixto'].includes(parsed.consensus_level) ? parsed.consensus_level : 'Alto',
+      consensus_summary: String(parsed.consensus_summary || '').trim().slice(0, 280),
+      recommended_skills: recSkills.length ? recSkills : ['reputation_recovery', 'faq_onboarding'],
+      recommended_voice_mode: ['mirror', 'text', 'always'].includes(parsed.recommended_voice_mode) ? parsed.recommended_voice_mode : 'mirror',
+      tone_guidelines: String(parsed.tone_guidelines || '').trim().slice(0, 240),
+      votes,
+      public_sources: publicCtx.sources,
+      knowledge_items: knowledgeItems,
+      generated_at: new Date().toISOString(),
+      ai_powered: true,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function buildStats(prospects) {
@@ -1112,7 +1472,7 @@ export async function onRequestGet({ request, env }) {
 
     return json({
       ok: true,
-      version: 'v19',
+      version: 'v20',
       provider: active.provider,
       hasSearchKey: active.provider !== 'none',
       hasPlacesKey: active.provider !== 'none',
@@ -1289,6 +1649,54 @@ export async function onRequestPost({ request, env }) {
         upgradedCount,
         aiAnalyzed: Object.keys(aiMap).length,
         note: `Se actualizaron ${upgradedCount} prospectos con análisis experto (0 créditos de Serper).`,
+      });
+    }
+
+
+    // 3b. Ejecutar Consejo de 6 Especialistas + Ingesta Pública (bajo demanda por tarjeta)
+    if (action === 'run_council') {
+      const id = String(body.id || '').trim();
+      if (!id) return json({ ok: false, error: 'Falta id del prospecto.' }, 400);
+
+      const rows = (await sbReq(env, 'GET', `arm_prospects?id=eq.${encodeURIComponent(id)}&limit=1`)) || [];
+      const row = rows[0];
+      if (!row) return json({ ok: false, error: 'Prospecto no encontrado.' }, 404);
+
+      const enriched = enrichProspect(row);
+      const publicCtx = await gatherPublicContext(env, row);
+      const aiCouncil = await runCouncilWithGemini(env, row, enriched, publicCtx);
+      const council = aiCouncil || buildHeuristicCouncil(row, enriched, publicCtx);
+
+      const unpacked = unpackExpertPitch(row.ai_pitch);
+      const packed = packExpertPitch({
+        counter_pitch: unpacked.counter_pitch || enriched.expert?.counter_pitch || '',
+        whatsapp_pitch: unpacked.whatsapp_pitch || enriched.expert?.whatsapp_pitch || '',
+        top_objection: unpacked.top_objection || enriched.expert?.top_objection || '',
+        objection_reply: unpacked.objection_reply || enriched.expert?.objection_reply || '',
+        archetype: unpacked.archetype || enriched.expert?.archetype || '',
+        evidence_quote_text: unpacked.evidence_quote_text || enriched.expert?.evidence_quote?.text || '',
+        churn_warning: unpacked.churn_warning,
+        churn_reason: unpacked.churn_reason || '',
+        ai_upgraded: unpacked.ai_upgraded,
+        council,
+      });
+
+      const nowIso = new Date().toISOString();
+      const updated = await sbReq(
+        env,
+        'PATCH',
+        `arm_prospects?id=eq.${encodeURIComponent(id)}`,
+        {
+          ai_pitch: packed,
+          recommended_module: council.winning_model || row.recommended_module,
+          updated_at: nowIso,
+        }
+      );
+
+      return json({
+        ok: true,
+        council,
+        prospect: updated?.[0] ? enrichProspect(updated[0]) : enrichProspect({ ...row, ai_pitch: packed }),
       });
     }
 
