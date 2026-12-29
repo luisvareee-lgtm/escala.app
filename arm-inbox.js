@@ -50,6 +50,7 @@
     theme: document.documentElement.getAttribute('data-theme') || storageGet('arm_theme', 'dark'),
     accessRole: 'tenant',
     filter: 'handoff',
+    channelFilter: 'all',
     search: '',
     conversations: [],
     selectedId: null,
@@ -741,6 +742,13 @@
   }
 
   // --- Conversaciones y mensajes ---
+  function getChannelMeta(ch) {
+    const norm = String(ch || 'whatsapp').toLowerCase();
+    if (norm === 'instagram') return { code: 'IG', cls: 'ch-ig', name: 'Instagram DM' };
+    if (norm === 'messenger' || norm === 'facebook') return { code: 'FB', cls: 'ch-fb', name: 'Messenger' };
+    return { code: 'WA', cls: 'ch-wa', name: 'WhatsApp' };
+  }
+
   function isHumanNeeded(c) {
     return c.status !== 'ai_active' || Boolean(c.open_handoff);
   }
@@ -767,9 +775,18 @@
     setText('cntAi', String(aiConvs.length));
     setText('cntAll', String(state.conversations.length));
 
+    const hasSocial = state.conversations.some((c) => {
+      const ch = String(c.contact?.channel || 'whatsapp').toLowerCase();
+      return ch === 'instagram' || ch === 'messenger' || ch === 'facebook';
+    });
+    toggleHidden('channelFilterBar', !hasSocial);
+
     let list = state.conversations;
     if (state.filter === 'handoff') list = handoffConvs;
     if (state.filter === 'ai') list = aiConvs;
+    if (state.channelFilter !== 'all') {
+      list = list.filter((c) => String(c.contact?.channel || 'whatsapp').toLowerCase() === state.channelFilter);
+    }
     list = list.filter((c) => matchesSearch(c, state.search));
 
     const box = $('convList');
@@ -810,7 +827,7 @@
           </div>
           <div class="item-body">
             <div class="item-top">
-              <div class="item-name">${esc(name)}</div>
+              <div class="item-name" style="display:flex;align-items:center;gap:5px;"><span class="ch-pill ${getChannelMeta(contact.channel).cls}">${getChannelMeta(contact.channel).code}</span><span style="overflow:hidden;text-overflow:ellipsis;">${esc(name)}</span></div>
               <span class="item-time">${esc(fmtRelativeTime(c.updated_at))}</span>
             </div>
             <div class="item-sub">
@@ -926,6 +943,14 @@
     toggleHidden('activeChat', false);
 
     const hasRealName = contact?.full_name && !/^(cliente|usuario)$/i.test(contact.full_name);
+    const chMeta = getChannelMeta(contact?.channel);
+    const chPill = $('chatChannelPill');
+    if (chPill) {
+      chPill.className = `ch-pill ${chMeta.cls}`;
+      chPill.textContent = chMeta.code;
+    }
+    const replyInp = $('replyInput');
+    if (replyInp) replyInp.placeholder = `Escribir respuesta por ${chMeta.name}...`;
     setText('chatTitle', hasRealName ? contact.full_name : (contact?.external_id || conversation.id));
     toggleHidden('chatTestPill', !isSimulatedNumber(contact?.external_id));
 
@@ -1761,6 +1786,15 @@
         } finally {
           if (sendBtn) sendBtn.disabled = false;
         }
+      });
+
+      document.querySelectorAll('.ch-tab[data-ch]').forEach((b) => {
+        b.addEventListener('click', () => {
+          document.querySelectorAll('.ch-tab[data-ch]').forEach((x) => x.classList.remove('active'));
+          b.classList.add('active');
+          state.channelFilter = b.dataset.ch;
+          renderList();
+        });
       });
 
       document.querySelectorAll('.tab[data-filter]').forEach((t) => {

@@ -668,7 +668,7 @@
         <div class="brand-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </div>
-        <span class="brand-title">Prospector Experto · v30</span>
+        <span class="brand-title">Prospector Experto · v31</span>
         <span id="providerBadge" class="badge badge-blue hidden"></span>
       </div>
 
@@ -834,6 +834,26 @@
           <input id="custCalWebhook" type="url" placeholder="https://... (dejar vacío para usar suscripción .ics 1-clic)" />
         </div>
 
+        <div class="cust-field">
+          <label for="custFlowId">WhatsApp Flow ID (opcional)</label>
+          <input id="custFlowId" type="text" placeholder="Ej: 123456789012345" />
+        </div>
+
+        <div class="cust-field">
+          <label for="custFlowCta">Texto botón Flow (máx 20 car.)</label>
+          <input id="custFlowCta" type="text" maxlength="20" placeholder="Completar datos" />
+        </div>
+
+        <div class="cust-field">
+          <label for="custIgId">Instagram Account ID (opcional)</label>
+          <input id="custIgId" type="text" placeholder="ID de IG profesional" />
+        </div>
+
+        <div class="cust-field">
+          <label for="custFbId">Facebook Page ID (opcional)</label>
+          <input id="custFbId" type="text" placeholder="ID de Página de Facebook" />
+        </div>
+
         <div class="cust-field full">
           <label for="custInstructions">Reglas clave relevadas con el dueño</label>
           <textarea id="custInstructions" rows="3" placeholder="Ej: No trabajamos domingos, no damos turnos menores de 30 min, siempre pedir DNI y obra social..."></textarea>
@@ -849,7 +869,7 @@
   </div>
 
   <script
-    src="/arm-prospector.js?v=7"
+    src="/arm-prospector.js?v=8"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
   ></script>

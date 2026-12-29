@@ -258,6 +258,34 @@
     .badge-emerald { background: var(--emerald-soft); color: var(--emerald-ink); border-color: rgba(16, 185, 129, 0.28); }
     .badge-amber { background: var(--amber-soft); color: var(--amber-ink); border-color: rgba(245, 158, 11, 0.3); }
     .badge-rose { background: var(--rose-soft); color: var(--rose-ink); border-color: rgba(244, 63, 94, 0.32); }
+    
+    .ch-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 1px 5px;
+      border-radius: 5px;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .ch-wa { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+    .ch-ig { background: rgba(236, 72, 153, 0.16); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.32); }
+    .ch-fb { background: rgba(59, 130, 246, 0.16); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.32); }
+    .channel-bar { display: flex; gap: 5px; }
+    .ch-tab {
+      flex: 1;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 6px;
+      border-radius: 7px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .ch-tab.active { background: var(--surface-elevated); border-color: var(--border-strong); color: var(--text); }
+
     .badge-blue { background: var(--blue-soft); color: var(--blue-ink); border-color: rgba(59, 130, 246, 0.3); }
 
     .controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -984,6 +1012,12 @@
             <button type="button" class="tab" data-filter="ai">Bot (<span id="cntAi">0</span>)</button>
             <button type="button" class="tab" data-filter="all">Todos (<span id="cntAll">0</span>)</button>
           </div>
+          <div class="channel-bar hidden" id="channelFilterBar">
+            <button type="button" class="ch-tab active" data-ch="all">Todos</button>
+            <button type="button" class="ch-tab" data-ch="whatsapp">WA</button>
+            <button type="button" class="ch-tab" data-ch="instagram">IG</button>
+            <button type="button" class="ch-tab" data-ch="messenger">FB</button>
+          </div>
         </div>
         <div class="list" id="convList">
           <div class="skeleton"></div>
@@ -1008,6 +1042,7 @@
               </button>
               <div class="chat-meta" id="chatHeaderMeta" title="Tocá para copiar número">
                 <div class="chat-title-row">
+                  <span id="chatChannelPill" class="ch-pill ch-wa hidden">WA</span>
                   <span id="chatTitle" class="chat-title-text">-</span>
                   <span id="chatTestPill" class="badge hidden">TEST</span>
                 </div>
@@ -1322,7 +1357,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=30"
+    src="/arm-inbox.js?v=31"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

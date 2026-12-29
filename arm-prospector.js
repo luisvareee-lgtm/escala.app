@@ -563,6 +563,10 @@
     if ($('custDepositUrl')) $('custDepositUrl').value = c.deposit_payment_url || '';
     if ($('custReviewUrl')) $('custReviewUrl').value = c.google_review_url || prospect.google_review_url || '';
     if ($('custCalWebhook')) $('custCalWebhook').value = c.calendar_webhook_url || '';
+    if ($('custFlowId')) $('custFlowId').value = c.whatsapp_flow_id || '';
+    if ($('custFlowCta')) $('custFlowCta').value = c.whatsapp_flow_cta || '';
+    if ($('custIgId')) $('custIgId').value = c.ig_account_id || '';
+    if ($('custFbId')) $('custFbId').value = c.fb_page_id || '';
     if ($('custInstructions')) $('custInstructions').value = c.custom_instructions || '';
 
     toggleHidden('customModalBackdrop', false);
@@ -594,6 +598,10 @@
           deposit_payment_url: $('custDepositUrl')?.value?.trim() || '',
           google_review_url: $('custReviewUrl')?.value?.trim() || '',
           calendar_webhook_url: $('custCalWebhook')?.value?.trim() || '',
+          whatsapp_flow_id: $('custFlowId')?.value?.trim() || '',
+          whatsapp_flow_cta: $('custFlowCta')?.value?.trim() || '',
+          ig_account_id: $('custIgId')?.value?.trim() || '',
+          fb_page_id: $('custFbId')?.value?.trim() || '',
           custom_instructions: $('custInstructions')?.value?.trim() || '',
         },
       });
