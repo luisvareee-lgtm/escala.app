@@ -196,3 +196,29 @@ export function analyzeConfirmationGuardrail(bubbles, lastHandoff = null) {
 
   return { bubbles: nextBubbles, shouldRevertPrematureHandoff };
 }
+export function getEnabledModules(tenant = {}) {
+  const cfg = tenant.agent_config && typeof tenant.agent_config === 'object'
+    ? tenant.agent_config
+    : {};
+  const raw = cfg.modules_enabled && typeof cfg.modules_enabled === 'object'
+    ? cfg.modules_enabled
+    : {};
+  const verticalKey = resolveVerticalKey(tenant.vertical);
+
+  // Comandas / Cocina: solo activo en gastronomía por defecto (o si se activa explícitamente en el tenant)
+  const kitchenKds = typeof raw.kitchen_kds === 'boolean'
+    ? raw.kitchen_kds
+    : verticalKey === 'gastronomia';
+
+  return {
+    catalog_search: raw.catalog_search !== false,
+    audio_transcription: raw.audio_transcription !== false,
+    vision_lists_and_receipts: raw.vision_lists_and_receipts !== false,
+    voice_replies: raw.voice_replies || 'off',
+    kitchen_kds: kitchenKds,
+    // Reservados para próximos módulos específicos de rubro (aislados por flag):
+    appointments: typeof raw.appointments === 'boolean' ? raw.appointments : false,
+    quotes_dispatch: typeof raw.quotes_dispatch === 'boolean' ? raw.quotes_dispatch : false,
+    service_tickets: typeof raw.service_tickets === 'boolean' ? raw.service_tickets : false,
+  };
+}

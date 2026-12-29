@@ -1,3 +1,4 @@
+import { getEnabledModules } from './vertical-profiles.js';
 // Acciones del Panel + Admin Demo Switcher (list_tenants, activate_demo_tenant, reset_demo_chats, create_quick_demo)
 const GRAPH_API_VERSION = 'v22.0';
 
@@ -504,6 +505,7 @@ export async function onRequestPost({ request, env }) {
             audio_transcription: true,
             vision_lists_and_receipts: true,
             voice_replies: voiceMode,
+            kitchen_kds: presetKey === 'gastronomia',
           },
           qualification: {
             ask_before_price: false,
@@ -599,6 +601,8 @@ export async function onRequestPost({ request, env }) {
             id: newTenant.id,
             slug: newTenant.slug,
             name: newTenant.name,
+            vertical: preset.vertical,
+            modules: getEnabledModules({ vertical: preset.vertical, agent_config: agentConfig }),
             wa_phone_number_id: activatedPhone,
             review_config: {
               google_review_url: googleReviewUrl,

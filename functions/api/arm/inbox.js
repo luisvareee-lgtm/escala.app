@@ -1,3 +1,5 @@
+import { getEnabledModules, resolveVerticalKey } from './vertical-profiles.js';
+
 // API del Panel de Handoff e Inbox (Auth por panel_key del tenant o ARM_PANEL_KEY admin)
 
 const CORS_HEADERS = {
@@ -94,6 +96,8 @@ export async function onRequestGet({ request, env }) {
       slug: rawTenant.slug,
       name: rawTenant.name || rawTenant.slug,
       vertical: rawTenant.vertical || null,
+      vertical_key: resolveVerticalKey(rawTenant.vertical),
+      modules: getEnabledModules(rawTenant),
       wa_phone_number_id: rawTenant.wa_phone_number_id || null,
       owner_whatsapp: rawTenant.owner_whatsapp || null,
       is_active: rawTenant.is_active,

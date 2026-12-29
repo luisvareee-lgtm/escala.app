@@ -2,6 +2,7 @@
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
+  getEnabledModules,
   analyzeConfirmationGuardrail,
 } from './vertical-profiles.js';
 
@@ -192,7 +193,8 @@ function buildToolDefinitions(tenant) {
     });
   }
 
-  if (modules.catalog_search !== false) {
+  const enabledModules = getEnabledModules(tenant);
+  if (enabledModules.catalog_search && enabledModules.kitchen_kds) {
     tools.push({
       type: 'function',
       function: {
@@ -705,6 +707,12 @@ async function executeArmTool(env, toolName, args, ctx) {
   }
 
   if (toolName === 'create_order') {
+    if (!ctx.kitchenKdsEnabled) {
+      return JSON.stringify({
+        ok: false,
+        note: 'El módulo de comandas de cocina no está activo para este negocio. Continuá con escalate_to_human.',
+      });
+    }
     const paymentMethodRaw = String(args.payment_method || ctx.collectedSlots?.medio_pago || 'efectivo').toLowerCase();
     const paymentMethod = /transf|cbu|alias/.test(paymentMethodRaw)
       ? 'transferencia'
@@ -718,14 +726,19 @@ async function executeArmTool(env, toolName, args, ctx) {
       ? 'pickup'
       : (/mesa|salon/.test(fulfillmentRaw) ? 'table' : (/serv|turno|visita/.test(fulfillmentRaw) ? 'service' : 'delivery'));
 
+    const fallbackItemLabel = String(args.items_summary || ctx.collectedSlots?.pedido_actual || 'Pedido').trim();
     const rawItems = Array.isArray(args.items) && args.items.length > 0
-      ? args.items.map((it) => ({
-          name: String(it?.name || 'Ítem').trim(),
+      ? args.items.map((it) => {
+          const rawName = String(it?.name || '').trim();
+          const cleanName = !rawName || /^(ítem|item|producto)$/i.test(rawName) ? fallbackItemLabel : rawName;
+          return {
+          name: cleanName,
           qty: Number(it?.qty || it?.quantity || 1) || 1,
           unit_price: Number(it?.unit_price) || 0,
           line_total: Number(it?.line_total) || (Number(it?.qty || 1) * (Number(it?.unit_price) || 0)),
           notes: String(it?.notes || '').trim(),
-        }))
+          };
+        })
       : (ctx.lastCalculation?.breakdown || []).map((b) => ({
           name: b.name,
           qty: b.quantity,
@@ -851,7 +864,7 @@ async function executeArmTool(env, toolName, args, ctx) {
 
     // Sincronización automática con /arm-cocina:
     // 1) Si llegó comprobante de pago, marcar orden pendiente como proof_sent
-    if (/comprobante|pago|sena|seña/i.test(reason)) {
+    if (ctx.kitchenKdsEnabled && /comprobante|pago|sena|seña/i.test(reason)) {
       try {
         const pendingOrders = await supabaseRest(env, 'arm_orders', {
           params: {
@@ -873,7 +886,7 @@ async function executeArmTool(env, toolName, args, ctx) {
     }
 
     // 2) Si es pedido confirmado y el modelo olvidó llamar create_order, crear comanda de respaldo automática
-    if (/pedido_confirmado|pedido_mayorista/i.test(reason) && !ctx.lastOrderId) {
+    if (ctx.kitchenKdsEnabled && /pedido_confirmado|pedido_mayorista/i.test(reason) && !ctx.lastOrderId) {
       try {
         const recentOrders = await supabaseRest(env, 'arm_orders', {
           params: {
@@ -955,7 +968,9 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
     (s) => !collectedSlots || !collectedSlots[s.key] || String(collectedSlots[s.key]).trim() === ''
   );
   const localNow = getLocalDateTimeString(config?.business_hours?.timezone);
-  const hasCatalog = config?.modules_enabled?.catalog_search !== false;
+  const enabledModules = getEnabledModules(tenant);
+  const hasCatalog = enabledModules.catalog_search;
+  const hasKitchenKds = enabledModules.kitchen_kds;
   const verticalSection = buildVerticalPromptSection(tenant);
 
   const voiceSection = voiceEligible
@@ -992,7 +1007,7 @@ ${voiceSection}
 USO OBLIGATORIO DE HERRAMIENTAS (NO SIMULAR ACCIONES EN TEXTO):
 1. SIEMPRE que el cliente aporte o corrija datos (incluyendo audios transcritos o fotos/listas analizadas), ejecutá primero "update_slots" en este mismo turno.
 ${hasCatalog ? '2. SIEMPRE que necesites precios, aranceles, disponibilidad, descuentos o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.\n3. SIEMPRE que tengas que multiplicar cantidades o sumar 2 o más productos, ejecutá "calculate_totals" y usá EXACTAMENTE los subtotales y el total devueltos por la herramienta. NUNCA sumes de memoria.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
-4. Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". NUNCA ejecutes "create_order" ni "escalate_to_human" en el mismo turno en que todavía preguntás si confirma.
+${hasKitchenKds ? '4. Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". NUNCA ejecutes "create_order" ni "escalate_to_human" en el mismo turno en que todavía preguntás si confirma.' : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.'}
 5. Si un mensaje empieza con "🎤 [Audio transcrito]:" o "🖼️ [Archivo analizado]:", tratalo como contenido natural del cliente sin repetir esos prefijos técnicos.
 
 HORARIOS DEL NEGOCIO:
@@ -1325,6 +1340,7 @@ export async function runArmOrchestrator(env, input) {
   const toolCtx = {
     tenantId: tenant.id,
     tenantVertical: tenant.vertical || 'general',
+    kitchenKdsEnabled: getEnabledModules(tenant).kitchen_kds,
     contactId: contact.id,
     contactName: contact.full_name || '',
     externalUserId: input.externalUserId || contact.external_id || '',

@@ -1,3 +1,4 @@
+import { getEnabledModules } from './vertical-profiles.js';
 // API del Módulo de Comandas & Pedidos (/arm-cocina)
 // Auth por ARM_PANEL_KEY (admin) o panel_key del negocio, igual que inbox.js y action.js
 const GRAPH_API_VERSION = 'v22.0';
@@ -254,6 +255,19 @@ export async function onRequestGet({ request, env }) {
     const auth = checkTenantAuth(request, env, rawTenant);
     if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
 
+    const modules = getEnabledModules(rawTenant);
+    if (!modules.kitchen_kds) {
+      return json(
+        {
+          ok: false,
+          code: 'module_disabled',
+          tenant_name: rawTenant.name || rawTenant.slug,
+          error: 'El módulo de Comandas/Cocina no está habilitado para este rubro.',
+        },
+        403
+      );
+    }
+
     const cfg = rawTenant.agent_config && typeof rawTenant.agent_config === 'object'
       ? rawTenant.agent_config
       : {};
@@ -346,6 +360,18 @@ export async function onRequestPost({ request, env }) {
 
     const auth = checkTenantAuth(request, env, tenant);
     if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
+
+    const modules = getEnabledModules(tenant);
+    if (!modules.kitchen_kds) {
+      return json(
+        {
+          ok: false,
+          code: 'module_disabled',
+          error: 'El módulo de Comandas/Cocina no está habilitado para este negocio.',
+        },
+        403
+      );
+    }
 
     const nowIso = new Date().toISOString();
 
