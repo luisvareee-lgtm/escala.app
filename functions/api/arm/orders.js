@@ -1,4 +1,5 @@
 import { getEnabledModules } from './vertical-profiles.js';
+import { sendAutoReviewGate, getAutoReviewPolicy } from './review-gate.js';
 // API del Módulo de Comandas & Pedidos (/arm-cocina)
 // Auth por ARM_PANEL_KEY (admin) o panel_key del negocio, igual que inbox.js y action.js
 const GRAPH_API_VERSION = 'v22.0';
@@ -541,16 +542,49 @@ export async function onRequestPost({ request, env }) {
           continue;
         }
 
-        // Etapa 2: 20 min después del check-in -> pedir reseña con filtro inteligente (Excelente / Se puede mejorar)
+        // Etapa 2: 20 min después del check-in -> pedir reseña con filtro inteligente + cooldown 60d
         if (ord.notified_status === 'checkin_sent' && reviewUrl && minsSinceUpdate >= 20 && reviewsSent < 4) {
-          const sent = await sendWaInteractive(phoneNumberId, accessToken, ord.customer_phone, buildReviewGateInteractive(tenant));
-          if (sent.ok) {
-            await sbReq(env, 'PATCH', `arm_orders?id=eq.${ord.id}&tenant_id=eq.${tenant.id}`, {
-              notified_status: 'review_sent',
-              updated_at: nowIso,
-            }).catch(() => {});
-            reviewsSent++;
-          }
+          const revRes = await sendAutoReviewGate(env, tenant, {
+            customerPhone: ord.customer_phone,
+            conversationId: ord.conversation_id || null,
+            contextType: 'restaurant_table',
+          }).catch(() => ({ sent: false }));
+          await sbReq(env, 'PATCH', `arm_orders?id=eq.${ord.id}&tenant_id=eq.${tenant.id}`, {
+            notified_status: revRes.sent ? 'review_sent' : 'review_skipped',
+            updated_at: nowIso,
+          }).catch(() => {});
+          if (revRes.sent) reviewsSent++;
+        }
+      }
+
+      // Etapa 3: Delivery / Retiro entregados hace >= delivery_delay_min (default 30 min) -> filtro de reseña automático con cooldown
+      const autoPol = getAutoReviewPolicy(tenant);
+      if (autoPol.enabled && reviewUrl && reviewsSent < 4) {
+        const recentDelivered = (await sbReq(
+          env,
+          'GET',
+          `arm_orders?select=*&tenant_id=eq.${tenant.id}&fulfillment_type=in.(delivery,pickup)&order_status=eq.delivered&created_at=gte.${encodeURIComponent(since3h)}&order=updated_at.asc&limit=25`
+        ).catch(() => [])) || [];
+
+        for (const ord of recentDelivered) {
+          if (reviewsSent >= 4) break;
+          if (!ord.customer_phone) continue;
+          if (ord.notified_status === 'review_sent' || ord.notified_status === 'review_skipped') continue;
+          const delivMs = new Date(ord.updated_at || ord.created_at).getTime();
+          if (!Number.isFinite(delivMs)) continue;
+          const minsAfterDeliv = (nowMs - delivMs) / 60000;
+          if (minsAfterDeliv < autoPol.delivery_delay_min) continue;
+
+          const revRes = await sendAutoReviewGate(env, tenant, {
+            customerPhone: ord.customer_phone,
+            conversationId: ord.conversation_id || null,
+            contextType: 'restaurant_delivery',
+          }).catch(() => ({ sent: false }));
+          await sbReq(env, 'PATCH', `arm_orders?id=eq.${ord.id}&tenant_id=eq.${tenant.id}`, {
+            notified_status: revRes.sent ? 'review_sent' : 'review_skipped',
+            updated_at: nowIso,
+          }).catch(() => {});
+          if (revRes.sent) reviewsSent++;
         }
       }
 

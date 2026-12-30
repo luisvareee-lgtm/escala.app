@@ -6,6 +6,7 @@
 
 import { inferPetSize, checkWeightSanity, parseVetIntakeFromText } from './vet_intake.js';
 import { computeCalendarFeedToken, pushCalendarWebhook } from './calendar-feed.js';
+import { sendAutoReviewGate } from './review-gate.js';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -348,7 +349,24 @@ export async function onRequestPost({ request, env }) {
         `arm_appointments?id=eq.${encodeURIComponent(id)}&tenant_id=eq.${encodeURIComponent(auth.tenant.id)}`,
         patch
       );
-      return json({ ok: true, appointment: updated?.[0] || null });
+      const savedAp = updated?.[0] || null;
+
+      let reviewResult = { sent: false, reason: null };
+      if (body.status === 'completed' && savedAp?.customer_phone) {
+        reviewResult = await sendAutoReviewGate(env, auth.tenant, {
+          customerPhone: savedAp.customer_phone,
+          conversationId: savedAp.conversation_id || null,
+          serviceTitle: savedAp.service_title || '',
+          contextType: 'appointment',
+        }).catch(() => ({ sent: false, reason: 'error' }));
+      }
+
+      return json({
+        ok: true,
+        appointment: savedAp,
+        review_sent: Boolean(reviewResult.sent),
+        review_reason: reviewResult.reason || null,
+      });
     }
 
     // 3. Eliminar turno

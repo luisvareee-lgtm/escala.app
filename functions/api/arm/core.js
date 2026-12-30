@@ -1,4 +1,4 @@
-// Motor ARM Core v3.16 (Fila Virtual Inyectada en Tiempo Real + Cero Falsas Promesas) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.17 (Reseñas Automáticas + Contención Privada de Malas Experiencias) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -3143,7 +3143,8 @@ export async function runArmOrchestrator(env, input) {
     }
   }
 
-  if ((appointmentsEnabledNow || isVirtualQueueEnabled(tenant) || kitchenKdsNow) && effectiveMessage) {
+  const hasReviewReplyTag = /\[(?:rev_good|rev_bad)\]/i.test(effectiveMessage || '') || Boolean(currentSlots.awaiting_bad_review_detail);
+  if ((appointmentsEnabledNow || isVirtualQueueEnabled(tenant) || kitchenKdsNow || hasReviewReplyTag) && effectiveMessage) {
     await expireStalePendingAppointments(env, tenant.id);
 
     const saveAiAndReturn = async (replyText, interactivePayload = null, { skipBubble = false, locationPayload = null, secondaryInteractivePayload = null } = {}) => {
@@ -3587,9 +3588,16 @@ export async function runArmOrchestrator(env, input) {
       return saveAiAndReturn('¡Muchas gracias por tu valoración! Nos alegra que hayas tenido una excelente experiencia.');
     }
 
-    // 00B) Filtro Inteligente de Reseñas: "Se puede mejorar" -> NO mandar link de Google + alertar al dueño
+    // 00B) Filtro Inteligente de Reseñas: "Se puede mejorar" -> NO mandar link de Google + pedir detalle + alertar al dueño
     if (/\[rev_bad\]/i.test(effectiveMessage)) {
       const nowIso = new Date().toISOString();
+      const markedSlots = { ...currentSlots, awaiting_bad_review_detail: nowIso };
+      conversation.collected_slots = markedSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: markedSlots, updated_at: nowIso },
+      }).catch(() => {});
       await supabaseRest(env, 'arm_handoff_events', {
         method: 'POST',
         body: {
@@ -3597,12 +3605,71 @@ export async function runArmOrchestrator(env, input) {
           conversation_id: conversation.id,
           priority: 'amarillo',
           reason: 'feedback_mejora_cliente',
-          summary_3_lines: `El cliente marcó "Se puede mejorar" en la encuesta post-atención. Se retuvo el link de Google Reviews para atender su comentario primero.`,
+          summary_3_lines: `El cliente marcó "Se puede mejorar" en la encuesta post-atención. Se retuvo el link de Google Reviews y se le pidió detalle privado.`,
         },
       }).catch(() => {});
       return saveAiAndReturn(
-        `Gracias por avisarnos con sinceridad. Queremos que tu experiencia en ${tenant.name} sea excelente: ¿nos contás brevemente qué pasó así lo revisamos con el equipo y lo resolvemos?`
+        `Gracias por avisarnos con sinceridad. Queremos que tu experiencia en ${tenant.name} sea excelente: ¿nos contás brevemente qué pasó así lo ve el encargado y lo resolvemos?`
       );
+    }
+
+    // 00B-2) Captura del descargo privado después de tocar "Se puede mejorar" -> pausa para recuperación humana + alerta al dueño
+    if (currentSlots.awaiting_bad_review_detail && !/\[(?:q_|slot_|confirm_|rem_|tbl_|rev_)/i.test(effectiveMessage)) {
+      const startedMs = new Date(currentSlots.awaiting_bad_review_detail).getTime();
+      const isFresh = Number.isFinite(startedMs) && (Date.now() - startedMs) < 2 * 60 * 60 * 1000;
+      const nowIso = new Date().toISOString();
+      const clearedSlots = { ...currentSlots, awaiting_bad_review_detail: '' };
+      conversation.collected_slots = clearedSlots;
+
+      if (isFresh) {
+        await supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'rojo',
+            reason: 'reclamo_privado_post_atencion',
+            summary_3_lines: `Descargo privado (link de Google retenido): "${effectiveMessage.slice(0, 260)}"`,
+          },
+        }).catch(() => {});
+
+        const replyRecovery = `Gracias por contarnos. Ya le pasé tu mensaje directo al encargado de ${tenant.name} para que te responda personalmente y podamos compensarlo.`;
+        await supabaseRest(env, 'arm_messages', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            sender_type: 'ai',
+            content: replyRecovery,
+            media_type: 'text',
+          },
+        }).catch(() => {});
+        await supabaseRest(env, 'arm_conversations', {
+          method: 'PATCH',
+          params: { id: `eq.${conversation.id}` },
+          body: { status: 'human_paused', collected_slots: clearedSlots, last_ai_msg_at: nowIso, updated_at: nowIso },
+        }).catch(() => {});
+        return {
+          skipped: false,
+          conversationId: conversation.id,
+          status: 'human_paused',
+          bubbles: [replyRecovery],
+          mediaUrls: [],
+          interactivePayload: null,
+          secondaryInteractivePayload: null,
+          locationPayload: null,
+          documentPayload: null,
+          collectedSlots: clearedSlots,
+          voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
+          debug: { fastPath: 'private_bad_review_captured' },
+        };
+      } else {
+        await supabaseRest(env, 'arm_conversations', {
+          method: 'PATCH',
+          params: { id: `eq.${conversation.id}` },
+          body: { collected_slots: clearedSlots, updated_at: nowIso },
+        }).catch(() => {});
+      }
     }
 
     // 00C) Selección previa de Profesional / Cancha / Gabinete ([res_pick:<nombre>])

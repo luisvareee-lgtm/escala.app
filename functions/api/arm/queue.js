@@ -4,6 +4,8 @@
 //   2) 'restaurant_waitlist': Bares, bodegones, parrillas y restaurantes (lista de espera de mesas)
 // Incluye página pública instantánea (/arm-fila) para que el cliente vea la espera antes de anotarse y pantalla TV opcional (/arm-fila-tv).
 
+import { sendAutoReviewGate } from './review-gate.js';
+
 const GRAPH_API_VERSION = 'v22.0';
 const AR_OFFSET_MS = -3 * 60 * 60 * 1000;
 const NON_QUEUE_RE = /corral|ferret|bazar|hogar|mayorist/i;
@@ -638,25 +640,16 @@ export async function onRequestPost({ request, env }) {
       if (!ticket) return json({ ok: false, error: 'Turno no encontrado.' }, 404);
 
       let reviewSent = false;
-      const revUrl = getReviewUrl(tenant);
-      if (qCfg.auto_review_on_complete && revUrl && ticket.customer_phone && !ticket.review_sent_at) {
-        const reviewBody = isRest
-          ? `¡Gracias por visitar *${tenant.name}*! ¿Cómo la pasaron hoy?`
-          : `¡Gracias por pasar por *${tenant.name}*! ¿Cómo te quedó el servicio de hoy?`;
-        const sent = await sendWaQueueMessage(env, tenant, ticket.customer_phone, {
-          type: 'interactive',
-          interactive: {
-            type: 'button',
-            body: { text: reviewBody },
-            action: {
-              buttons: [
-                { type: 'reply', reply: { id: 'rev_good|1', title: 'Excelente' } },
-                { type: 'reply', reply: { id: 'rev_bad|1', title: 'Se puede mejorar' } },
-              ],
-            },
-          },
-        });
-        reviewSent = sent.ok;
+      let reviewReason = null;
+      if (qCfg.auto_review_on_complete && ticket.customer_phone && !ticket.review_sent_at) {
+        const revRes = await sendAutoReviewGate(env, tenant, {
+          customerPhone: ticket.customer_phone,
+          conversationId: ticket.conversation_id || null,
+          serviceTitle: ticket.service_title || '',
+          contextType: isRest ? 'restaurant_table' : 'barber',
+        }).catch(() => ({ sent: false, reason: 'error' }));
+        reviewSent = Boolean(revRes.sent);
+        reviewReason = revRes.reason || null;
       }
 
       await sbReq(env, 'PATCH', `arm_queue_tickets?id=eq.${encodeURIComponent(id)}`, {
@@ -666,7 +659,7 @@ export async function onRequestPost({ request, env }) {
         updated_at: nowIso,
       });
 
-      return json({ ok: true, review_sent: reviewSent });
+      return json({ ok: true, review_sent: reviewSent, review_reason: reviewReason });
     }
 
     if (action === 'no_show_ticket' || action === 'cancel_ticket') {
