@@ -1,0 +1,1368 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>EskalApp — Recepción, Agenda y Reseñas en tu WhatsApp</title>
+  <meta name="description" content="Sistema de atención y agenda real dentro de WhatsApp para consultorios, veterinarias, estéticas y servicios técnicos. Autonomía total de precios y catálogo vía CSV/Excel." />
+  <meta property="og:title" content="EskalApp — Recepción y Agenda Real en WhatsApp" />
+  <meta property="og:description" content="Atendé consultas por texto, audio y foto las 24 hs, agendá turnos reales sin salir de WhatsApp y cuidá tus reseñas en Google Maps." />
+  <meta property="og:type" content="website" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #f6f4ef;
+      --paper-alt: #eeebe3;
+      --card: #ffffff;
+      --ink: #16171a;
+      --ink-soft: #43464f;
+      --muted: #6b6f7a;
+      --line: #e2ddd3;
+      --line-strong: #cfc9bc;
+      --accent: #135d43;
+      --accent-hover: #0e4a35;
+      --accent-soft: #e7f2ed;
+      --accent-ink: #0f4c36;
+      --wa-bg: #efeae2;
+      --wa-in: #ffffff;
+      --wa-out: #d9fdd3;
+      --warn-bg: #fbf5e6;
+      --warn-line: #e6d5a9;
+      --warn-ink: #6e5314;
+      --radius: 12px;
+      --max: 1080px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 15.5px;
+      line-height: 1.6;
+      font-variant-numeric: tabular-nums;
+    }
+
+    h1, h2, h3, .serif {
+      font-family: "Instrument Serif", Georgia, "Times New Roman", serif;
+      font-weight: 400;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+    }
+
+    a { color: inherit; }
+
+    .wrap {
+      width: min(var(--max), 100% - 32px);
+      margin-inline: auto;
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(246, 244, 239, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 62px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      text-decoration: none;
+    }
+
+    .brand-mark {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: 25px;
+      line-height: 1;
+      color: var(--ink);
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+      border-left: 1px solid var(--line-strong);
+      padding-left: 10px;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+    }
+
+    .nav a {
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-soft);
+    }
+
+    .nav a:hover { color: var(--ink); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 11px 18px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-secondary {
+      background: var(--card);
+      color: var(--ink);
+      border-color: var(--line-strong);
+    }
+    .btn-secondary:hover { background: var(--paper-alt); }
+
+    .btn-sm {
+      padding: 8px 14px;
+      font-size: 13px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 54px 0 46px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.12fr 0.88fr;
+      gap: 44px;
+      align-items: start;
+    }
+
+    .eyebrow {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent-ink);
+      margin-bottom: 14px;
+    }
+
+    .hero h1 {
+      margin: 0 0 18px;
+      font-size: clamp(36px, 5vw, 56px);
+      line-height: 1.05;
+    }
+
+    .hero-lead {
+      margin: 0 0 24px;
+      font-size: 16.5px;
+      color: var(--ink-soft);
+      max-width: 54ch;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 28px;
+    }
+
+    .hero-facts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      padding-top: 22px;
+      border-top: 1px solid var(--line);
+    }
+
+    .hero-fact strong {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 3px;
+    }
+
+    .hero-fact span {
+      display: block;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    /* Phone Simulator */
+    .sim-box {
+      background: var(--card);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 14px 36px rgba(22, 23, 26, 0.06);
+    }
+
+    .sim-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--line);
+      background: var(--paper-alt);
+    }
+
+    .sim-tab {
+      border: none;
+      background: transparent;
+      padding: 11px 8px;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+
+    .sim-tab.active {
+      background: var(--card);
+      color: var(--ink);
+      border-bottom-color: var(--accent);
+    }
+
+    .wa-header {
+      background: #0f4c36;
+      color: #ffffff;
+      padding: 11px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .wa-header-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+
+    .wa-header-sub {
+      font-size: 11.5px;
+      opacity: 0.82;
+    }
+
+    .wa-pill {
+      font-size: 10.5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      white-space: nowrap;
+    }
+
+    .wa-body {
+      background: var(--wa-bg);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 365px;
+    }
+
+    .wa-msg {
+      max-width: 88%;
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.42;
+      box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+    }
+
+    .wa-msg.client {
+      align-self: flex-end;
+      background: var(--wa-out);
+      border-top-right-radius: 2px;
+    }
+
+    .wa-msg.bot {
+      align-self: flex-start;
+      background: var(--wa-in);
+      border-top-left-radius: 2px;
+    }
+
+    .wa-tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--accent-ink);
+      background: var(--accent-soft);
+      padding: 1px 6px;
+      border-radius: 4px;
+      margin-bottom: 4px;
+    }
+
+    .wa-time {
+      display: block;
+      text-align: right;
+      font-size: 10px;
+      color: #6b7280;
+      margin-top: 3px;
+    }
+
+    .wa-interactive {
+      align-self: flex-start;
+      width: 88%;
+      background: #ffffff;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #dcd7ce;
+      font-size: 12.5px;
+    }
+
+    .wa-interactive-body {
+      padding: 9px 11px;
+      color: var(--ink);
+    }
+
+    .wa-interactive-btn {
+      border-top: 1px solid #ece7df;
+      padding: 8px 10px;
+      text-align: center;
+      font-weight: 600;
+      color: #0b6e4f;
+      background: #fafaf8;
+    }
+
+    .wa-panel-note {
+      background: #f9f8f5;
+      border-top: 1px solid var(--line);
+      padding: 10px 14px;
+      font-size: 12px;
+      color: var(--ink-soft);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .wa-panel-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+
+    /* Sections */
+    section.block {
+      padding: 58px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .section-head {
+      max-width: 660px;
+      margin-bottom: 32px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 10px;
+      font-size: clamp(29px, 3.8vw, 42px);
+      line-height: 1.08;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 15.5px;
+    }
+
+    /* Comparison table */
+    .table-wrap {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 14px;
+    }
+
+    th, td {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    th {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      background: #faf9f6;
+      font-weight: 600;
+    }
+
+    .col-good {
+      color: var(--accent-ink);
+      font-weight: 500;
+    }
+
+    /* Feature Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+
+    .card-num {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent-ink);
+      letter-spacing: 0.06em;
+      margin-bottom: 10px;
+    }
+
+    .card h3 {
+      font-family: "Inter", sans-serif;
+      font-size: 16px;
+      font-weight: 600;
+      margin: 0 0 8px;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-soft);
+    }
+
+    /* Rubros list */
+    .rubro-item {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+
+    .rubro-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .rubro-head strong { font-size: 15.5px; }
+    .rubro-head span { font-size: 12px; color: var(--accent-ink); font-weight: 600; }
+
+    .clean-list {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--ink-soft);
+      font-size: 14px;
+    }
+
+    .clean-list li { margin-bottom: 6px; }
+    .clean-list li:last-child { margin-bottom: 0; }
+
+    /* Responsibility Split */
+    .split-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+
+    .split-card.owner {
+      background: #fbfaf7;
+      border-color: var(--line-strong);
+    }
+
+    .split-tag {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 9px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .split-card.owner .split-tag {
+      background: var(--paper-alt);
+      color: var(--ink);
+    }
+
+    .split-card h3 {
+      font-family: "Inter", sans-serif;
+      font-size: 17px;
+      font-weight: 600;
+      margin: 0 0 12px;
+    }
+
+    .notice-bar {
+      margin-top: 18px;
+      padding: 14px 18px;
+      border-radius: 10px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-line);
+      color: var(--warn-ink);
+      font-size: 13.5px;
+    }
+
+    /* ROI Calculator */
+    .roi-box {
+      background: var(--card);
+      border: 1px solid var(--line-strong);
+      border-radius: 14px;
+      padding: 26px;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 28px;
+      align-items: center;
+    }
+
+    .slider-group { margin-bottom: 18px; }
+    .slider-group:last-child { margin-bottom: 0; }
+
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 14px;
+      font-weight: 500;
+      margin-bottom: 8px;
+    }
+
+    .slider-label strong {
+      font-size: 15px;
+      color: var(--accent-ink);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .roi-result {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .roi-kicker {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .roi-big {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: 42px;
+      line-height: 1.05;
+      color: var(--accent-ink);
+      margin: 6px 0 10px;
+    }
+
+    .roi-note {
+      font-size: 13.5px;
+      color: var(--ink-soft);
+      margin: 0;
+    }
+
+    /* Pricing */
+    .billing-bar {
+      display: inline-flex;
+      background: var(--paper-alt);
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      padding: 4px;
+      gap: 4px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+
+    .bill-btn {
+      border: none;
+      background: transparent;
+      padding: 8px 14px;
+      border-radius: 7px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-soft);
+      cursor: pointer;
+    }
+
+    .bill-btn.active {
+      background: var(--card);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .plan-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .plan-card.featured {
+      border: 2px solid var(--accent);
+      position: relative;
+    }
+
+    .plan-badge {
+      display: inline-block;
+      align-self: flex-start;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 5px;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .plan-name {
+      font-size: 26px;
+      margin: 0;
+      line-height: 1.1;
+    }
+
+    .plan-desc {
+      margin: -8px 0 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .plan-price-block {
+      padding: 14px 0;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .plan-main-price {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      line-height: 1.15;
+    }
+
+    .plan-main-price small {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .plan-sub-price {
+      font-size: 13px;
+      color: var(--accent-ink);
+      font-weight: 500;
+      margin-top: 5px;
+    }
+
+    .plan-features {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-size: 13.5px;
+      color: var(--ink-soft);
+      flex: 1;
+    }
+
+    .plan-features li {
+      padding-left: 18px;
+      position: relative;
+    }
+
+    .plan-features li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 7px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    .terms-grid {
+      margin-top: 22px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .terms-box {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      font-size: 13.5px;
+      color: var(--ink-soft);
+    }
+
+    .terms-box strong {
+      display: block;
+      color: var(--ink);
+      font-size: 14px;
+      margin-bottom: 6px;
+    }
+
+    /* FAQ */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 820px;
+    }
+
+    details.faq {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 15px 18px;
+    }
+
+    details.faq summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14.5px;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    details.faq summary::-webkit-details-marker { display: none; }
+
+    details.faq summary::after {
+      content: "+";
+      font-size: 18px;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    details.faq[open] summary::after { content: "−"; }
+
+    details.faq p {
+      margin: 10px 0 0;
+      font-size: 14px;
+      color: var(--ink-soft);
+    }
+
+    /* Footer CTA */
+    .cta-final {
+      padding: 58px 0 70px;
+    }
+
+    .cta-card {
+      background: #16181c;
+      color: #f4f4f2;
+      border-radius: 16px;
+      padding: 36px 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .cta-card h2 {
+      color: #ffffff;
+      margin: 0 0 8px;
+      font-size: clamp(28px, 3.6vw, 40px);
+      line-height: 1.08;
+    }
+
+    .cta-card p {
+      margin: 0;
+      color: #c5c8cf;
+      max-width: 52ch;
+      font-size: 14.5px;
+    }
+
+    .cta-btns {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-light {
+      background: #ffffff;
+      color: #16181c;
+    }
+    .btn-light:hover { background: #e8e6e0; }
+
+    .btn-outline-light {
+      background: transparent;
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+    .btn-outline-light:hover { background: rgba(255, 255, 255, 0.08); }
+
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 22px 0 34px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* Responsive */
+    @media (max-width: 900px) {
+      .hero-grid, .roi-box { grid-template-columns: 1fr; }
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-2, .terms-grid { grid-template-columns: 1fr; }
+      .nav { display: none; }
+      .brand-sub { display: none; }
+      .hero-facts { grid-template-columns: 1fr; }
+      .cta-card { padding: 26px 22px; }
+    }
+
+    /* Print / Save PDF */
+    @media print {
+      .topbar, .sim-tabs, .billing-bar, .cta-btns, input[type="range"] { display: none !important; }
+      body { background: #ffffff; font-size: 12.5px; }
+      section.block, .hero { padding: 22px 0; break-inside: avoid; }
+      .card, .plan-card, .split-card, .rubro-item { box-shadow: none; break-inside: avoid; }
+      .cta-card { background: #f6f4ef; color: #16171a; border: 1px solid #ccc; }
+      .cta-card h2, .cta-card p { color: #16171a; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a href="#" class="brand">
+        <span class="brand-mark">EskalApp</span>
+        <span class="brand-sub">Atención y agenda por WhatsApp</span>
+      </a>
+      <nav class="nav" aria-label="Secciones">
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#rubros">Rubros</a>
+        <a href="#autonomia">Precios y catálogo</a>
+        <a href="#planes">Planes</a>
+        <a href="#preguntas">Preguntas</a>
+      </nav>
+      <a href="#contacto" class="btn btn-primary btn-sm" id="btnTopWa">Ver demo en vivo</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <span class="eyebrow">Propuesta comercial · Atención automatizada en WhatsApp</span>
+          <h1>Tu WhatsApp atiende, agenda turnos reales y cuida tus reseñas mientras vos trabajás.</h1>
+          <p class="hero-lead">
+            No es un contestador rígido de “marque 1, marque 2”. Es un asistente entrenado con la forma real de trabajar de tu negocio: entiende mensajes escritos, audios y fotos, consulta tus horarios libres y deja el turno guardado en tu agenda sin sacar al cliente de WhatsApp.
+          </p>
+          <div class="hero-actions">
+            <a href="#planes" class="btn btn-primary">Ver planes y valores</a>
+            <a href="#como-funciona" class="btn btn-secondary">Entender cómo trabaja</a>
+          </div>
+          <div class="hero-facts">
+            <div class="hero-fact">
+              <strong>Todo dentro de WhatsApp</strong>
+              <span>El cliente elige día y horario con un botón nativo, sin bajar apps ni abrir links externos.</span>
+            </div>
+            <div class="hero-fact">
+              <strong>Sin superposición de turnos</strong>
+              <span>Lee tu agenda real, reserva temporalmente por 10 min y bloquea el cupo al confirmar.</span>
+            </div>
+            <div class="hero-fact">
+              <strong>Vos manejás tus precios</strong>
+              <span>Subís o cambiás tu lista y fotos en 2 minutos desde Excel o CSV, sin depender de terceros.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- INTERACTIVE REAL CHAT EXAMPLE -->
+        <div class="sim-box" aria-label="Ejemplo real de conversación">
+          <div class="sim-tabs" role="tablist">
+            <button type="button" class="sim-tab active" data-sim="vet" role="tab" aria-selected="true">Veterinaria</button>
+            <button type="button" class="sim-tab" data-sim="salud" role="tab" aria-selected="false">Consultorio / Estética</button>
+            <button type="button" class="sim-tab" data-sim="tec" role="tab" aria-selected="false">Técnico a domicilio</button>
+          </div>
+          <div class="wa-header">
+            <div>
+              <div class="wa-header-title" id="simTitle">Veterinaria y Peluquería</div>
+              <div class="wa-header-sub" id="simSub">En línea · Respuesta automática en segundos</div>
+            </div>
+            <span class="wa-pill" id="simModePill">En local</span>
+          </div>
+          <div class="wa-body" id="simMessages"></div>
+          <div class="wa-panel-note">
+            <span class="wa-panel-dot"></span>
+            <span id="simPanelNote">Resultado en tu panel: el turno quedó confirmado en tu agenda con ficha completa de la mascota y sincronizado en Google Calendar.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BEFORE VS AFTER -->
+    <section class="block" id="como-funciona">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">El cambio en la operación diaria</span>
+          <h2>Qué pasa hoy cuando no podés agarrar el teléfono vs. cómo trabaja el sistema</h2>
+          <p>La mayoría de los clientes que escriben y no reciben respuesta en 10 minutos le mandan mensaje al siguiente local que aparece en Google Maps.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:24%;">Situación real</th>
+                <th style="width:36%;">Cómo suele pasar hoy</th>
+                <th style="width:40%;">Cómo lo resuelve EskalApp</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Consultas con manos ocupadas o a las 22 hs</strong></td>
+                <td>El mensaje queda sin leer horas. Cuando respondés a la noche, el cliente ya sacó turno en otro lado.</td>
+                <td class="col-good">Responde en segundos las 24 hs con tus precios y horarios reales, incluso si el cliente manda un audio largo.</td>
+              </tr>
+              <tr>
+                <td><strong>Ida y vuelta eterno para coordinar un horario</strong></td>
+                <td>“¿Tenés mañana?” — “¿A la tarde?” — “A las 16 no puedo”. Cinco mensajes por cada turno y riesgo de anotar dos veces el mismo lugar.</td>
+                <td class="col-good">Muestra un botón <em>Elegir horario</em> con tus cupos libres reales. El cliente toca, pre-reserva 10 min y confirma en un toque.</td>
+              </tr>
+              <tr>
+                <td><strong>Ausentismo (gente que saca turno y no avisa)</strong></td>
+                <td>Te queda una hora vacía perdida porque nadie tuvo tiempo de escribir recordatorios uno por uno.</td>
+                <td class="col-good">Envía recordatorios automáticos 24 hs y 2 hs antes con botones <em>Confirmo asistencia</em> o <em>Reprogramar</em> para liberar el lugar a tiempo.</td>
+              </tr>
+              <tr>
+                <td><strong>Reseñas en Google Maps</strong></td>
+                <td>El cliente conforme se va sin comentar; el único que entra a Google es el que tuvo una mala experiencia.</td>
+                <td class="col-good">Consulta primero cómo fue la atención: a quien califica bien le envía el botón directo a Google; cualquier reclamo te llega en privado para resolverlo antes.</td>
+              </tr>
+              <tr>
+                <td><strong>Cuando querés intervenir vos</strong></td>
+                <td>Miedo a que un sistema automático conteste mal en un reclamo o caso especial.</td>
+                <td class="col-good">Tocás <em>Pausar</em> desde tu celular y seguís la charla vos. Ante urgencias o comprobantes, el asistente se frena solo y te avisa.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6 CONCRETE CAPABILITIES -->
+    <section class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Capacidades concretas</span>
+          <h2>Seis herramientas prácticas que ya vienen integradas</h2>
+          <p>Todo pensado para que el cliente resuelva sin salir del chat y vos controles el negocio desde una sola pantalla en tu celular o computadora.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-num">01 · MULTIMODAL</div>
+            <h3>Entiende texto, audios y fotos</h3>
+            <p>Transcribe notas de voz en español argentino y analiza imágenes: etiquetas de equipos técnicos, fallas visibles, carnets de obra social u órdenes médicas y comprobantes de transferencia (siempre en modo pre-validación para tu control).</p>
+          </article>
+
+          <article class="card">
+            <div class="card-num">02 · AGENDA NATIVA</div>
+            <h3>Horarios reales con protección</h3>
+            <p>El cliente elige profesional, cancha o gabinete (si tenés varios) y luego el horario libre. La pre-reserva dura 10 minutos: si no confirma, el lugar se libera solo; si confirma, bloquea toques accidentales posteriores.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-num">03 · SIN SALIR DEL PANEL</div>
+            <h3>Bandeja única + Google Calendar</h3>
+            <p>Desde tu panel ves todas las conversaciones, los datos capturados y tu agenda de turnos por día o semana. Además tenés un enlace privado (.ics) para ver todos los turnos confirmados directo en el Google Calendar de tu celular.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-num">04 · RESCATE DE CONSULTAS</div>
+            <h3>Recordatorios y seguimiento</h3>
+            <p>Además de recordar turnos confirmados 24 hs y 2 hs antes, detecta a quienes preguntaron precio o disponibilidad y no terminaron de agendar, enviando un seguimiento amable dentro de las primeras 24 horas.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-num">05 · UBICACIÓN Y SEÑAS</div>
+            <h3>GPS nativo y botón de seña</h3>
+            <p>Si trabajás a domicilio, el asistente envía el botón nativo de WhatsApp para recibir el pin GPS exacto sin errores de calle. Si pedís seña, muestra un botón oficial hacia tu link de cobro (ej. Mercado Pago).</p>
+          </article>
+
+          <article class="card">
+            <div class="card-num">06 · REPUTACIÓN LOCAL</div>
+            <h3>Filtro inteligente de reseñas</h3>
+            <p>Convierte la buena atención en visibilidad real en Google Maps. Pregunta en 2 botones cómo resultó el servicio: las buenas experiencias van directo a tu perfil de Google y los reclamos se derivan a tu bandeja privada.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- RUBROS -->
+    <section class="block" id="rubros">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Adaptado a tu operatoria real</span>
+          <h2>No todos los negocios atienden igual: cada rubro tiene sus propias reglas</h2>
+          <p>Configuramos la modalidad exacta de tu trabajo —en local, a domicilio o híbrido— y tu política de visita, consulta o seña.</p>
+        </div>
+
+        <div class="grid-2">
+          <div class="rubro-item">
+            <div class="rubro-head">
+              <strong>Odontología, Consultorios y Estéticas</strong>
+              <span>Multi-profesional</span>
+            </div>
+            <ul class="clean-list">
+              <li>Pide motivo de consulta, obra social o particular y DNI (o lee la foto del carnet).</li>
+              <li>Permite elegir profesional o gabinete antes de mostrar horarios libres.</li>
+              <li>Regla médica estricta: nunca diagnostica ni indica medicación; deriva urgencias al instante.</li>
+              <li>Recordatorios 24 hs / 2 hs antes y botón de seña opcional para tratamientos largos.</li>
+            </ul>
+          </div>
+
+          <div class="rubro-item">
+            <div class="rubro-head">
+              <strong>Veterinarias y Peluquerías Caninas</strong>
+              <span>Ficha de mascota</span>
+            </div>
+            <ul class="clean-list">
+              <li>Releva nombre de la mascota, raza, peso aproximado, si usa bozal y si es primera visita.</li>
+              <li>Detecta pesos atípicos por raza para reconfirmar antes de fijar tiempo o tarifa.</li>
+              <li>Guarda toda la ficha dentro del turno en tu agenda para que el peluquero llegue avisado.</li>
+              <li>Opcional en modalidad a domicilio si realizás consultas o vacunas en casa.</li>
+            </ul>
+          </div>
+
+          <div class="rubro-item">
+            <div class="rubro-head">
+              <strong>Servicios Técnicos y Oficios a Domicilio</strong>
+              <span>Foto + GPS nativo</span>
+            </div>
+            <ul class="clean-list">
+              <li>Hace 2 o 3 preguntas concretas de antecedentes (ruidos, si corta el motor, códigos de error) para que llegues con los repuestos adecuados.</li>
+              <li>Lee fotos de etiquetas técnicas (marca, modelo, frigorías) y aclara siempre que el valor por foto es orientativo.</li>
+              <li>Respeta tu política real: visita fija sin descuento, visita descontable, sin cargo o con seña.</li>
+              <li>Pide ubicación GPS nativa y confirma como <em>visita a domicilio</em>, nunca como turno en local.</li>
+            </ul>
+          </div>
+
+          <div class="rubro-item">
+            <div class="rubro-head">
+              <strong>Canchas, Peloteros, Eventos y Gastronomía</strong>
+              <span>Espacios y comandas</span>
+            </div>
+            <ul class="clean-list">
+              <li>Alquiler de canchas o salones: selector por cancha/franja, botón de seña y pre-validación de comprobante.</li>
+              <li>Eventos, catering o shows: fecha, localidad/GPS, cantidad de invitados y evaluación de fotos del salón.</li>
+              <li>Rotiserías y pizzerías: toma pedidos complejos con calculadora exacta y los envía al tablero de cocina.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUTONOMIA & RESPONSABILIDADES -->
+    <section class="block" id="autonomia">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Reglas claras desde el primer día</span>
+          <h2>Autonomía total sobre tus precios, fotos y catálogo</h2>
+          <p>En Argentina los precios cambian seguido. Por eso diseñamos el panel para que seas 100% independiente: no dependés de escribirnos ni de esperar 48 horas cada vez que actualizás una tarifa.</p>
+        </div>
+
+        <div class="grid-2">
+          <div class="split-card">
+            <span class="split-tag">Lo que hacemos nosotros</span>
+            <h3>Implementación técnica y operación 24/7</h3>
+            <ul class="clean-list">
+              <li>Conexión oficial de tu línea de WhatsApp Cloud API y puesta en marcha de tu panel privado.</li>
+              <li>Configuración inicial del asistente según tu rubro, modalidad (local / domicilio), tono y reglas de derivación.</li>
+              <li>Servidores, base de datos, consumo estándar de IA, monitoreo de estabilidad y mantenimiento preventivo.</li>
+              <li>Soporte técnico por WhatsApp en horario comercial y actualizaciones continuas del motor (incluyendo activación de formularios nativos WhatsApp Flows cuando tu línea cumpla los requisitos de Meta).</li>
+            </ul>
+          </div>
+
+          <div class="split-card owner">
+            <span class="split-tag">Lo que manejás vos en 2 minutos</span>
+            <h3>Control directo de tus precios, fotos y agenda</h3>
+            <ul class="clean-list">
+              <li><strong>Carga y actualización de precios y servicios:</strong> desde el menú <em>Catálogo</em> de tu panel copiás y pegás tus filas desde Excel / Google Sheets o subís tu archivo <strong>CSV</strong>. En segundos el asistente ya responde con tus precios nuevos.</li>
+              <li><strong>Fotos de productos o trabajos:</strong> vos elegís y cargás las imágenes oficiales que el asistente puede mostrar.</li>
+              <li><strong>Horarios y bloqueos manuales:</strong> podés agregar turnos recibidos por teléfono o en mostrador desde la misma agenda.</li>
+              <li><strong>Atención humana directa:</strong> cuando un caso requiere tu criterio, tomás el chat en un toque desde el panel.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="notice-bar">
+          <strong>Importante sobre precios y catálogo:</strong> nuestro equipo no modifica ni administra tus precios diarios ni la carga de fotos de tu catálogo. Te entregamos la plantilla Excel/CSV lista y te mostramos en 5 minutos cómo actualizarla las veces que necesites, cuando quieras y sin cargos adicionales.
+        </div>
+      </div>
+    </section>
+
+    <!-- ROI CALCULATOR -->
+    <section class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Cuenta simple en pesos</span>
+          <h2>¿Cuántos turnos recuperados hacen falta para que se pague solo?</h2>
+          <p>Mové los controles con números reales de tu negocio para estimar el retorno mensual.</p>
+        </div>
+
+        <div class="roi-box">
+          <div>
+            <div class="slider-group">
+              <div class="slider-label">
+                <label for="rngTicket">Valor promedio de tu servicio / turno / visita</label>
+                <strong id="lblTicket">$35.000</strong>
+              </div>
+              <input id="rngTicket" type="range" min="10000" max="150000" step="5000" value="35000" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-label">
+                <label for="rngMissed">Consultas o turnos que perdés por semana (demora, fuera de hora o faltas)</label>
+                <strong id="lblMissed">3 por semana</strong>
+              </div>
+              <input id="rngMissed" type="range" min="1" max="15" step="1" value="3" />
+            </div>
+          </div>
+
+          <div class="roi-result">
+            <div class="roi-kicker">Facturación mensual que hoy se escapa</div>
+            <div class="roi-big" id="lblMonthly">$420.000</div>
+            <p class="roi-note" id="lblPayback">
+              Con recuperar apenas <strong>3 turnos al mes</strong> ya cubrís por completo el Plan Esencial (y con 4 turnos cubrís el Plan Profesional).
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRICING -->
+    <section class="block" id="planes">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Inversión y modalidades de pago</span>
+          <h2>Planes transparentes según el tamaño de tu operación</h2>
+          <p>Elegí cómo preferís abonar: mantenimiento mensual, pack semestral con ahorro o licencia anual con instalación bonificada y precio congelado por 12 meses.</p>
+        </div>
+
+        <div class="billing-bar" role="tablist" aria-label="Modalidad de pago">
+          <button type="button" class="bill-btn active" data-billing="monthly">Mensual (Instalación + Abono)</button>
+          <button type="button" class="bill-btn" data-billing="semiannual">Semestral (15% OFF abono + 50% OFF instalación)</button>
+          <button type="button" class="bill-btn" data-billing="annual">Anual (Instalación bonificada + 2 meses sin cargo)</button>
+        </div>
+
+        <div class="grid-3">
+          <!-- PLAN ESENCIAL -->
+          <article class="plan-card">
+            <h3 class="plan-name">Plan Esencial</h3>
+            <p class="plan-desc">Ideal para técnicos independientes, peluquerías caninas chicas o profesionales unipersonales.</p>
+            <div class="plan-price-block">
+              <div class="plan-main-price" id="priceEsencial">$85.000 <small>/ mes</small></div>
+              <div class="plan-sub-price" id="subEsencial">+ $180.000 instalación única</div>
+            </div>
+            <ul class="plan-features">
+              <li>1 línea oficial de WhatsApp y 1 agenda / profesional.</li>
+              <li>Atención 24/7 por texto y lectura de fotos (catálogo, equipos, comprobantes).</li>
+              <li>Selector nativo de horarios, pre-reserva de 10 min y candado anti-toque accidental.</li>
+              <li>Panel Inbox + Agenda embebida + enlace espejo para Google Calendar.</li>
+              <li>Lector CSV / Excel propio para actualizar tus precios y fotos cuando quieras.</li>
+              <li>Filtro inteligente de reseñas en Google Maps.</li>
+            </ul>
+            <a href="#contacto" class="btn btn-secondary plan-cta" data-plan="Plan Esencial">Consultar Plan Esencial</a>
+          </article>
+
+          <!-- PLAN PROFESIONAL -->
+          <article class="plan-card featured">
+            <span class="plan-badge">Más elegido</span>
+            <h3 class="plan-name">Plan Profesional</h3>
+            <p class="plan-desc">Para veterinarias, estéticas, consultorios odontológicos, canchas y servicios técnicos con equipo.</p>
+            <div class="plan-price-block">
+              <div class="plan-main-price" id="pricePro">$125.000 <small>/ mes</small></div>
+              <div class="plan-sub-price" id="subPro">+ $280.000 instalación única</div>
+            </div>
+            <ul class="plan-features">
+              <li>Todo lo incluido en el Plan Esencial.</li>
+              <li><strong>Multi-recurso:</strong> selector previo de profesionales, consultorios, gabinetes o canchas.</li>
+              <li><strong>Notas de voz naturales (modo Espejo):</strong> responde con audio si el cliente manda audio.</li>
+              <li><strong>Recordatorios automáticos</strong> 24 hs y 2 hs antes + seguimiento a consultas sin agendar.</li>
+              <li>Botón nativo para cobro de seña (Mercado Pago) y solicitud de ubicación GPS.</li>
+              <li>Activación de formularios nativos WhatsApp Flows sin cargo al habilitarse en tu línea.</li>
+            </ul>
+            <a href="#contacto" class="btn btn-primary plan-cta" data-plan="Plan Profesional">Elegir Plan Profesional</a>
+          </article>
+
+          <!-- PLAN CLINICA / OMNICANAL -->
+          <article class="plan-card">
+            <h3 class="plan-name">Clínica / Omnicanal</h3>
+            <p class="plan-desc">Para clínicas, centros médicos o comercios de alto flujo que también reciben consultas por redes.</p>
+            <div class="plan-price-block">
+              <div class="plan-main-price" id="priceOmni">$195.000 <small>/ mes</small></div>
+              <div class="plan-sub-price" id="subOmni">+ $450.000 instalación única</div>
+            </div>
+            <ul class="plan-features">
+              <li>Todo lo incluido en el Plan Profesional.</li>
+              <li><strong>Omnicanalidad real:</strong> WhatsApp + Instagram DM + Facebook Messenger compartiendo el mismo asistente y la misma agenda.</li>
+              <li>Hasta 8 profesionales, consultorios o espacios con agendas separadas.</li>
+              <li>Campañas periódicas de reactivación de pacientes o clientes antiguos.</li>
+              <li>Soporte técnico prioritario y acompañamiento en el alta de plantillas de Meta.</li>
+            </ul>
+            <a href="#contacto" class="btn btn-secondary plan-cta" data-plan="Plan Clínica / Omnicanal">Consultar Omnicanal</a>
+          </article>
+        </div>
+
+        <div class="terms-grid">
+          <div class="terms-box">
+            <strong>Formas de pago y cuotas</strong>
+            Los valores publicados corresponden a pago por <strong>transferencia bancaria</strong>. En la instalación o en los packs semestral y anual podés dividir el pago en <strong>2 cuotas sin recargo por transferencia</strong> (50% al iniciar la configuración y 50% a los 10 días con el sistema ya operando en tu WhatsApp). También podés abonar con tarjeta en <strong>3 o 6 cuotas vía Mercado Pago</strong> sumando el costo financiero vigente de la plataforma.
+          </div>
+          <div class="terms-box">
+            <strong>Mantenimiento y alcances del servicio</strong>
+            El abono se factura mes adelantado (del 1 al 5) e incluye servidores 24/7, hasta 1.000 conversaciones mensuales con IA, monitoreo, soporte técnico en horario comercial y mejoras del motor. Quedan a cargo del negocio la línea/chip de WhatsApp, los cargos directos de Meta si envía campañas masivas fuera del cupo gratuito, y la actualización propia de precios/fotos mediante el lector CSV del panel. Los abonos mensuales se actualizan trimestralmente según índice de precios.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="block" id="preguntas">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Dudas habituales</span>
+          <h2>Preguntas concretas antes de decidir</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq" open>
+            <summary>¿Tengo que avisarles cada vez que subo un precio o agrego un servicio?</summary>
+            <p>No. Desde tu propio panel tenés el cargador de catálogo compatible con Excel, Google Sheets y archivos CSV. Copiás tus columnas actualizadas, las pegás, revisás la vista previa y confirmás: en menos de 10 segundos el asistente ya informa los nuevos precios sin que tengas que pedirnos nada ni pagar extras.</p>
+          </details>
+
+          <details class="faq">
+            <summary>¿Qué pasa si un cliente se enoja, tiene una urgencia o quiere hablar conmigo?</summary>
+            <p>El asistente detecta reclamos, urgencias médicas/técnicas o comprobantes de pago, pausa su respuesta automática y te envía una alerta con el resumen del caso en 3 líneas. Además, en cualquier momento podés abrir el chat desde tu celular, tocar <em>Pausar</em> y responder vos personalmente.</p>
+          </details>
+
+          <details class="faq">
+            <summary>¿Necesito cambiar mi número personal de WhatsApp?</summary>
+            <p>Para operar con la API oficial de WhatsApp (necesaria para listas interactivas de horarios, recordatorios y estabilidad 24/7 sin bloqueos) se utiliza una línea dedicada para el negocio —puede ser tu número comercial actual desvinculado de la app o un chip nuevo exclusivo para recepción—. Nosotros te guiamos paso a paso en la conexión.</p>
+          </details>
+
+          <details class="faq">
+            <summary>¿Por qué existe un abono mensual y no solo un pago único para siempre?</summary>
+            <p>Porque un sistema real en WhatsApp corre 24/7 sobre servidores, base de datos, modelos de lectura de audios/imágenes y la API oficial de Meta (que exige mantenimiento ante cambios de versión y monitoreo diario). Si preferís resolver todo de una sola vez, el <strong>Plan Anual</strong> te bonifica la instalación completa y 2 meses de abono, dejando el mantenimiento cubierto todo el año con precio congelado.</p>
+          </details>
+
+          <details class="faq">
+            <summary>¿Cuánto tarda en quedar funcionando en mi negocio?</summary>
+            <p>Entre 48 y 72 horas hábiles desde que definimos tus reglas operativas (horarios, modalidad local o domicilio, política de visita/seña) y cargás tu lista base de servicios/precios en el Excel/CSV.</p>
+          </details>
+
+          <details class="faq">
+            <summary>¿Puedo probar cómo funciona antes de contratar?</summary>
+            <p>Sí. Te mostramos una demostración en vivo adaptada a tu rubro y a tu forma real de trabajar (incluso podés mandar un audio o una foto de prueba) para que veas exactamente cómo responde el asistente y cómo aparece el turno en la agenda antes de tomar una decisión.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- FINAL CTA -->
+    <section class="cta-final" id="contacto">
+      <div class="wrap">
+        <div class="cta-card">
+          <div>
+            <h2>¿Querés verlo funcionando para tu negocio?</h2>
+            <p>Escribinos por WhatsApp y coordinamos una demostración de 10 minutos con un modelo adaptado a tu rubro, tus horarios y tu modalidad de atención.</p>
+          </div>
+          <div class="cta-btns">
+            <a href="#" class="btn btn-light" id="btnMainWa">Pedir demo por WhatsApp</a>
+            <button type="button" class="btn btn-outline-light" id="btnPrintPdf">Guardar como PDF</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>EskalApp · Sistemas de atención, agenda y reputación por WhatsApp</span>
+      <span>Buenos Aires, Argentina · Propuesta comercial vigente</span>
+    </div>
+  </footer>
+
+  <script src="/propuesta.js?v=1" defer></script>
+</body>
+</html>
