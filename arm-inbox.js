@@ -779,9 +779,18 @@
     const vFull = `${state.tenantVertical || ''} ${state.tenantName || ''} ${state.tenant || ''}`.toLowerCase();
     let rows = [
       'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
-      'CEM-50KG;Cemento Loma Negra 50kg;11500;10200;120;Bolsa 50kg uso general;product;ARS;',
-      'ARE-BOL;Arena fina bolson 1m3;38000;34500;40;Bolson 1 metro cubico;product;ARS;',
-      'POL-FLETE;Politica de fletes;0;0;999;Envio gratis zona sur desde $250000;policy;ARS;',
+      'CEM-50KG;Cemento Loma Negra 50kg (bolsa);11500;10500;200;Bolsa 50kg uso general obra;product;ARS;',
+      'CAL-25KG;Cal hidraulica Milagro 25kg (bolsa);7800;7200;150;Bolsa 25kg para revoque y mezcla;product;ARS;',
+      'ARE-FIN;Arena fina bolson 1m3;38000;35000;50;Bolson de 1 metro cubico con descarga;product;ARS;',
+      'PIE-PAR;Piedra partida 6-20 bolson 1m3;52000;48000;40;Bolson 1m3 para hormigon;product;ARS;',
+      'HIE-06;Hierro aletado 6mm (barra 12m);6900;6400;120;Barra de 12 metros acero construccion;product;ARS;',
+      'HIE-08;Hierro aletado 8mm (barra 12m);11200;10500;120;Barra de 12 metros acero construccion;product;ARS;',
+      'HIE-10;Hierro aletado 10mm (barra 12m);17400;16500;80;Barra de 12 metros acero construccion;product;ARS;',
+      'MAL-15;Malla Sima 15x15 4.2mm (2x5m);41000;38500;45;Paño electrosoldado 2m x 5m;product;ARS;',
+      'LAD-H12;Ladrillo hueco 12x18x33 (unidad);460;420;5000;Ladrillo ceramico hueco del 12;product;ARS;',
+      'HID-10;Hidrofugo Ceresita 10kg (balde);24500;22800;35;Impermeabilizante en pasta 10kg;product;ARS;',
+      'PEG-30;Pegamento Klaukol Impermeable 30kg;14900;13800;90;Bolsa 30kg ceramicos y azulejos;product;ARS;',
+      'POL-FLETE;Politica de fletes y validez;0;0;999;Envio gratis en zona sur desde $350000. Presupuestos validos 24 hs. Retiro en corralon sin cargo;policy;ARS;',
     ];
     if (/estet|u[ñn]as|manicur|peluquer|barber|depil|spa/.test(vFull) && !/canin|mascota|veterin/.test(vFull)) {
       rows = [
