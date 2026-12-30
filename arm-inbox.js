@@ -295,15 +295,28 @@
     return QUEUE_HINT_RE.test(label);
   }
 
+  const TABLE_MENU_HINT_RE = /gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger|hamburg|cafe|cafeter|empanad/i;
+
+  function isTableMenuTenant() {
+    const mods = state.modules || {};
+    const v = String(state.tenantVertical || '').toLowerCase().trim();
+    const label = `${v} ${state.tenantName || ''} ${state.tenant || ''}`;
+    if (mods.kitchen_kds === true) return true;
+    return TABLE_MENU_HINT_RE.test(label);
+  }
+
   function updateModuleButtons() {
     const mods = state.modules || {};
     const showAgenda = isAgendaTenant();
     const showQueue = isQueueTenant();
+    const showTables = isTableMenuTenant();
     toggleHidden('btnGoKitchen', !Boolean(mods.kitchen_kds));
     toggleHidden('btnGoAgenda', !showAgenda);
     toggleHidden('btnAgendaMenu', !showAgenda);
     toggleHidden('btnGoQueue', !showQueue);
     toggleHidden('btnQueueMenu', !showQueue);
+    toggleHidden('btnGoTables', !showTables);
+    toggleHidden('btnTablesMenu', !showTables);
   }
 
   function updateChatReviewButton() {
@@ -808,6 +821,19 @@
         'BANO-CH;Bano y corte perro chico (hasta 10kg);25000;;999;Duracion 60 min. Incluye corte de unas y oidos;service;ARS;',
         'BANO-MED;Bano y corte perro mediano (10 a 25kg);35000;;999;Duracion 60 min. Incluye desenredado basico;service;ARS;',
         'CONS-VET;Consulta veterinaria clinica;22000;;999;Duracion 30 min. Atencion clinica general;service;ARS;',
+      ];
+    } else if (/gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger/.test(vFull)) {
+      rows = [
+        'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
+        'ENT-EMP;Empanadas cortadas a cuchillo (x2);4800;;999;Fritas o al horno. Carne, jamon y queso o verdura;product;ARS;',
+        'ENT-PROV;Provoleta a la parrilla con oregano;11500;;999;Queso provolone fundido con tomates secos y rucula;product;ARS;',
+        'PRI-MILA;Milanesa Napolitana para compartir;24500;;999;Ternera XXL con salsa fileto, muzzarella y papas fritas;product;ARS;',
+        'PRI-PARR;Parrillada completa para 2;42000;;999;Asado, vacio, chorizo, morcilla, pollo y guarnicion;product;ARS;',
+        'PAS-SORR;Sorrentinos de jamon y queso;16800;;999;Caseros con salsa fileto, rosa o estofado;product;ARS;',
+        'BEB-MAL;Vino Malbec Reserva 750ml;19500;;999;Bodega seleccionada de Mendoza;product;ARS;',
+        'BEB-PIN;Pinta cerveza artesanal tirada;5900;;999;IPA, Honey, Golden o Porter bien fria;product;ARS;',
+        'BEB-AGU;Agua mineral o gaseosa 500ml;3200;;999;Con o sin gas;product;ARS;',
+        'POS-FLAN;Flan casero mixto;6200;;999;Con dulce de leche y crema chantilly;product;ARS;',
       ];
     } else if (/tecnic|aire|helader|plomer|electr|reparac|servic/.test(vFull)) {
       rows = [
@@ -1735,6 +1761,274 @@
     }
   }
 
+
+  // =========================================================================
+  // MESAS QR + CAPA ANTIFRAUDE EMBEBIDA EN /arm-inbox (v38)
+  // =========================================================================
+  let tablesRefreshTimer = null;
+
+  async function apiMesa(path, options = {}) {
+    const headers = {
+      'x-arm-key': state.key,
+      ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+      ...(options.headers || {}),
+    };
+    const res = await fetch(path, { ...options, headers });
+    const raw = await res.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function updateSelectedTableQr() {
+    const sel = $('tblQrSelect');
+    const links = state.tableLinks || [];
+    const chosen = links.find((l) => String(l.mesa) === String(sel?.value)) || links[0];
+    if (!chosen) return;
+    const img = $('tblQrImg');
+    if (img) img.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(chosen.url)}`;
+    const openLnk = $('lnkTblOpenSelected');
+    if (openLnk) openLnk.href = chosen.url;
+    state.selectedTableUrl = chosen.url;
+  }
+
+  function openPrintableTableQrs(tenantName, links, guardrails) {
+    if (!links || !links.length) return showToast('Todavía no hay mesas configuradas.', 'info');
+    const win = window.open('', '_blank', 'width=860,height=920');
+    if (!win) return showToast('Permití ventanas emergentes para imprimir los QRs.', 'info');
+    const cards = links.map((l) => {
+      const qr = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(l.url)}`;
+      return `
+        <div class="card">
+          <div class="shop">${esc(tenantName)}</div>
+          <div class="mesa">MESA ${esc(l.mesa)}</div>
+          <img src="${qr}" alt="QR Mesa ${esc(l.mesa)}" />
+          <div class="hint">Escaneá para ver la carta y pedir directo a cocina</div>
+          ${guardrails?.require_pin ? `<div class="pin">Pedí el PIN del día al mozo</div>` : ''}
+        </div>
+      `;
+    }).join('');
+    win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>QRs de Mesas - ${esc(tenantName)}</title>
+      <style>
+        body{font-family:-apple-system,Segoe UI,sans-serif;margin:0;padding:20px;color:#111;}
+        .toolbar{margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;}
+        .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;}
+        .card{border:2px solid #111;border-radius:14px;padding:18px;text-align:center;break-inside:avoid;}
+        .shop{font-size:14px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#444;}
+        .mesa{font-size:28px;font-weight:800;margin:4px 0 10px;}
+        img{width:190px;height:190px;display:block;margin:0 auto 10px;}
+        .hint{font-size:13px;color:#333;}
+        .pin{margin-top:6px;font-size:11.5px;font-weight:700;color:#7c2d12;}
+        @media print{.toolbar{display:none!important;}}
+      </style></head><body>
+      <div class="toolbar">
+        <strong>${esc(tenantName)} — ${links.length} carteles QR de mesas</strong>
+        <button onclick="window.print()" style="padding:8px 16px;font-weight:700;border-radius:8px;border:none;background:#111;color:#fff;cursor:pointer;">Imprimir A4</button>
+      </div>
+      <div class="grid">${cards}</div>
+    </body></html>`);
+    win.document.close();
+  }
+
+  async function loadEmbeddedTables(silent = false) {
+    const body = $('tblListBody');
+    if (!body) return;
+    if (!silent) {
+      body.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Cargando mesas y alertas...</div>';
+    }
+
+    try {
+      const data = await apiMesa('/api/arm/mesa');
+      const g = data.guardrails || {};
+      const st = data.stats || {};
+      state.tableGuardrails = g;
+      state.tableLinks = data.table_links || [];
+
+      const badge = $('tblStatsBadge');
+      if (badge) {
+        if (st.flagged_count > 0) {
+          badge.className = 'badge badge-rose';
+          badge.textContent = `🔐 ${st.flagged_count} alerta${st.flagged_count === 1 ? '' : 's'} · ${st.active_count || 0} act.`;
+        } else {
+          badge.className = 'badge badge-emerald';
+          badge.textContent = `${st.active_count || 0} activos · ${st.today_total || 0} hoy`;
+        }
+      }
+
+      // Poblar selector de QRs y preview Mesa 1
+      const sel = $('tblQrSelect');
+      if (sel && state.tableLinks.length > 0) {
+        const prev = sel.value || '1';
+        sel.innerHTML = state.tableLinks.map((l) => `<option value="${esc(l.mesa)}">Mesa ${esc(l.mesa)}</option>`).join('');
+        sel.value = state.tableLinks.some((l) => String(l.mesa) === String(prev)) ? prev : state.tableLinks[0].mesa;
+        updateSelectedTableQr();
+      }
+      const p1 = $('lnkTblPreview1');
+      if (p1 && state.tableLinks[0]) {
+        p1.href = state.tableLinks[0].url;
+        p1.classList.remove('hidden');
+      }
+
+      // Poblar form seguridad si está cerrado
+      if ($('tblCfgForm') && $('tblCfgForm').classList.contains('hidden')) {
+        if ($('tblCfgEnabled')) $('tblCfgEnabled').checked = g.enabled !== false;
+        if ($('tblCfgCount')) $('tblCfgCount').value = String(g.table_count || 12);
+        if ($('tblCfgMaxAmt')) $('tblCfgMaxAmt').value = String(g.max_order_amount || 120000);
+        if ($('tblCfgMaxItems')) $('tblCfgMaxItems').value = String(g.max_total_items || 8);
+        if ($('tblCfgMaxSame')) $('tblCfgMaxSame').value = String(g.max_same_item_qty || 4);
+        if ($('tblCfgCooldown')) $('tblCfgCooldown').value = String(g.cooldown_minutes ?? 2);
+        if ($('tblCfgPin')) $('tblCfgPin').value = g.daily_pin || '2026';
+        if ($('tblCfgReqPin')) $('tblCfgReqPin').checked = Boolean(g.require_pin);
+        if ($('tblCfgPrepay')) $('tblCfgPrepay').checked = Boolean(g.require_prepayment);
+        if ($('tblCfgAlertWa')) $('tblCfgAlertWa').value = g.alert_whatsapp || '';
+        if ($('tblCfgPayUrl')) $('tblCfgPayUrl').value = g.payment_url || '';
+      }
+
+      const flagged = data.flagged_orders || [];
+      const orders = (data.orders || []).filter((o) => o.order_status !== 'fraud_review' && o.fraud_status !== 'flagged');
+
+      const html = [];
+
+      if (flagged.length > 0) {
+        html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--rose-ink);">🔐 Retenidos por Antifraude (NO entraron a cocina)</div>');
+        for (const o of flagged) {
+          const reasons = Array.isArray(o.fraud_reasons) ? o.fraud_reasons.join(' · ') : 'Superó umbral de seguridad';
+          html.push(`
+            <div style="background:var(--rose-soft);border:1px solid rgba(244,63,94,0.45);border-radius:11px;padding:11px 12px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div style="font-size:14px;font-weight:700;color:var(--rose-ink);">Mesa ${esc(o.table_number || '?')} · Pedido #${esc(o.order_number || '')} · $${esc(Math.round(Number(o.total_amount || 0)).toLocaleString('es-AR'))}</div>
+                <span class="badge badge-rose">RETENIDO</span>
+              </div>
+              <div style="font-size:12.5px;color:var(--text);">${esc(o.items_summary || '')}</div>
+              <div style="font-size:11.5px;color:var(--amber-ink);"><b>Motivo:</b> ${esc(reasons)}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-emerald btn-sm tbl-btn-approve" data-id="${esc(o.id)}">✓ Aprobar y pasar a cocina</button>
+                <button type="button" class="btn-ghost btn-sm tbl-btn-reject" data-id="${esc(o.id)}" style="border:1px solid rgba(244,63,94,0.4);color:var(--rose-ink);">✕ Rechazar (falso)</button>
+              </div>
+            </div>
+          `);
+        }
+      }
+
+      html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:${flagged.length ? '4px' : '0'};">Pedidos de mesas hoy (${orders.length})</div>`);
+
+      if (orders.length === 0) {
+        html.push('<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin pedidos de mesa todavía hoy. Tocá <b>Ver carta Mesa 1</b> arriba para probar un pedido real o uno sospechoso.</div>');
+      } else {
+        const statusLabels = {
+          pending_payment: 'Pend. pago',
+          kitchen: 'En cocina',
+          ready: 'Listo',
+          delivered: 'Entregado',
+          cancelled: 'Cancelado',
+        };
+        for (const o of orders.slice(0, 30)) {
+          const badgeCls = o.order_status === 'kitchen'
+            ? 'badge-amber'
+            : (o.order_status === 'ready' || o.order_status === 'delivered' ? 'badge-emerald' : (o.order_status === 'cancelled' ? 'badge-rose' : 'badge-blue'));
+          html.push(`
+            <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="flex:1;min-width:180px;">
+                <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span>Mesa ${esc(o.table_number || '?')} · #${esc(o.order_number || '')}</span>
+                  <span class="badge ${badgeCls}">${esc(statusLabels[o.order_status] || o.order_status)}</span>
+                  ${o.fraud_status === 'approved' ? '<span class="badge badge-blue">Validado</span>' : ''}
+                </div>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+                  ${esc(o.items_summary || '')} · <b>$${esc(Math.round(Number(o.total_amount || 0)).toLocaleString('es-AR'))}</b>
+                </div>
+              </div>
+              <select class="btn-sm tbl-st-sel" data-id="${esc(o.id)}" style="padding:5px 7px;font-size:11.5px;">
+                <option value="pending_payment" ${o.order_status === 'pending_payment' ? 'selected' : ''}>Pend. pago</option>
+                <option value="kitchen" ${o.order_status === 'kitchen' ? 'selected' : ''}>En cocina</option>
+                <option value="ready" ${o.order_status === 'ready' ? 'selected' : ''}>Listo</option>
+                <option value="delivered" ${o.order_status === 'delivered' ? 'selected' : ''}>Entregado</option>
+                <option value="cancelled" ${o.order_status === 'cancelled' ? 'selected' : ''}>Cancelado</option>
+              </select>
+            </div>
+          `);
+        }
+      }
+
+      body.innerHTML = html.join('');
+
+      body.querySelectorAll('.tbl-btn-approve').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'approve_fraud_order', id: btn.dataset.id, operator_name: state.operator }),
+            });
+            showToast('Pedido aprobado y enviado a cocina.', 'success');
+            loadEmbeddedTables(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+
+      body.querySelectorAll('.tbl-btn-reject').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'reject_fraud_order', id: btn.dataset.id, operator_name: state.operator }),
+            });
+            showToast('Pedido sospechoso rechazado y cancelado.', 'info');
+            loadEmbeddedTables(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+
+      body.querySelectorAll('.tbl-st-sel').forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'update_table_order_status', id: sel.dataset.id, status: sel.value }),
+            });
+            showToast('Estado de mesa actualizado.', 'success');
+            loadEmbeddedTables(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      });
+    } catch (err) {
+      body.innerHTML = `<div style="padding:16px;color:#fda4af;font-size:12.5px;">${esc(err.message)}</div>`;
+    }
+  }
+
+  function openTablesModal() {
+    toggleHidden('moreMenu', true);
+    toggleHidden('tablesModalBackdrop', false);
+    loadEmbeddedTables(false);
+    if (tablesRefreshTimer) clearInterval(tablesRefreshTimer);
+    tablesRefreshTimer = setInterval(() => {
+      if (!document.hidden && $('tablesModalBackdrop') && !$('tablesModalBackdrop').classList.contains('hidden')) {
+        loadEmbeddedTables(true);
+      }
+    }, 9000);
+  }
+
+  function closeTablesModal() {
+    toggleHidden('tablesModalBackdrop', true);
+    if (tablesRefreshTimer) {
+      clearInterval(tablesRefreshTimer);
+      tablesRefreshTimer = null;
+    }
+  }
+
   function init() {
     try {
       applyTheme(state.theme, false);
@@ -1745,6 +2039,71 @@
 
       on('btnGoAgenda', 'click', openAgendaModal);
       on('btnGoQueue', 'click', openQueueModal);
+      on('btnGoTables', 'click', openTablesModal);
+      on('btnTablesMenu', 'click', openTablesModal);
+      on('btnCloseTablesModal', 'click', closeTablesModal);
+      on('tablesModalBackdrop', 'click', (e) => { if (e.target === $('tablesModalBackdrop')) closeTablesModal(); });
+      on('btnTblRefresh', 'click', () => loadEmbeddedTables(false));
+      const toggleTblPanel = (targetId) => {
+        ['tblQrBox', 'tblCfgForm'].forEach((id) => {
+          const el = $(id);
+          if (!el) return;
+          if (id === targetId) el.classList.toggle('hidden');
+          else el.classList.add('hidden');
+        });
+        const sc = $('tblScrollArea');
+        if (sc) sc.scrollTop = 0;
+      };
+      on('btnTblToggleQr', 'click', () => toggleTblPanel('tblQrBox'));
+      on('btnTblToggleCfg', 'click', () => toggleTblPanel('tblCfgForm'));
+      on('btnTblCfgCancel', 'click', () => toggleHidden('tblCfgForm', true));
+      on('tblQrSelect', 'change', updateSelectedTableQr);
+      on('btnTblCopyLink', 'click', async () => {
+        if (!state.selectedTableUrl) return;
+        try {
+          await navigator.clipboard.writeText(state.selectedTableUrl);
+          showToast('Enlace QR de mesa copiado.', 'success');
+        } catch {
+          window.prompt('Copiá este enlace:', state.selectedTableUrl);
+        }
+      });
+      on('btnTblPrintAll', 'click', () => openPrintableTableQrs(state.tenantName || state.tenant, state.tableLinks, state.tableGuardrails));
+      on('btnTblRotPin', 'click', () => {
+        const pin = String(Math.floor(1000 + Math.random() * 9000));
+        if ($('tblCfgPin')) $('tblCfgPin').value = pin;
+      });
+      on('tblCfgForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnTblCfgSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          await apiMesa('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'save_table_config',
+              enabled: Boolean($('tblCfgEnabled')?.checked),
+              table_count: Number($('tblCfgCount')?.value || 12),
+              max_order_amount: Number($('tblCfgMaxAmt')?.value || 120000),
+              max_total_items: Number($('tblCfgMaxItems')?.value || 8),
+              max_same_item_qty: Number($('tblCfgMaxSame')?.value || 4),
+              cooldown_minutes: Number($('tblCfgCooldown')?.value ?? 2),
+              daily_pin: $('tblCfgPin')?.value?.trim() || '2026',
+              require_pin: Boolean($('tblCfgReqPin')?.checked),
+              require_prepayment: Boolean($('tblCfgPrepay')?.checked),
+              alert_whatsapp: $('tblCfgAlertWa')?.value?.trim() || '',
+              payment_url: $('tblCfgPayUrl')?.value?.trim() || '',
+            }),
+          });
+          toggleHidden('tblCfgForm', true);
+          showToast('Reglas antifraude y mesas guardadas.', 'success');
+          loadEmbeddedTables(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar seguridad'; }
+        }
+      });
       on('btnQueueMenu', 'click', openQueueModal);
       on('btnCloseQueueModal', 'click', closeQueueModal);
       on('queueModalBackdrop', 'click', (e) => { if (e.target === $('queueModalBackdrop')) closeQueueModal(); });

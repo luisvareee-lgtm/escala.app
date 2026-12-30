@@ -1,0 +1,439 @@
+(function () {
+  function esc(s) {
+    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(s ?? '').replace(/[&<>"']/g, (ch) => map[ch]);
+  }
+
+  function fmtMoney(n, currency = 'ARS') {
+    const val = Number(n);
+    if (!Number.isFinite(val)) return '$0';
+    const str = Math.round(val).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return currency === 'USD' ? `USD ${str}` : `$${str}`;
+  }
+
+  function getClientFingerprint() {
+    try {
+      let id = localStorage.getItem('arm_mesa_fp');
+      if (!id) {
+        id = 'fp_' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+        localStorage.setItem('arm_mesa_fp', id);
+      }
+      return id;
+    } catch {
+      return 'fp_anon';
+    }
+  }
+
+  function init() {
+    const qs = new URLSearchParams(window.location.search);
+    const slug = (qs.get('slug') || '').trim();
+    const mesa = (qs.get('mesa') || '').trim();
+    const token = (qs.get('token') || '').trim();
+
+    const state = {
+      tenant: null,
+      menu: [],
+      categories: [],
+      activeCat: 'Todas',
+      search: '',
+      cart: new Map(), // id -> qty
+      security: { require_pin: false, require_prepayment: false },
+      paymentUrl: '',
+      reviewUrl: '',
+      activeOrder: null,
+      pollTimer: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const show = (id, on) => { const el = $(id); if (el) el.classList.toggle('hidden', !on); };
+
+    function renderCategories() {
+      const bar = $('catBar');
+      if (!bar) return;
+      const cats = ['Todas', ...state.categories];
+      bar.innerHTML = cats.map((c) => `
+        <button type="button" class="cat-chip ${state.activeCat === c ? 'active' : ''}" data-cat="${esc(c)}">${esc(c)}</button>
+      `).join('');
+      bar.querySelectorAll('.cat-chip').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.activeCat = b.dataset.cat || 'Todas';
+          renderCategories();
+          renderMenu();
+        });
+      });
+    }
+
+    function updateCartBar() {
+      let count = 0;
+      let total = 0;
+      let currency = 'ARS';
+      for (const [id, qty] of state.cart.entries()) {
+        const it = state.menu.find((m) => String(m.id) === String(id));
+        if (!it || qty <= 0) continue;
+        count += qty;
+        total += qty * it.price;
+        currency = it.currency || currency;
+      }
+      const inMenu = !$('menuView').classList.contains('hidden');
+      show('cartBar', inMenu && count > 0);
+      if ($('cartCountLabel')) $('cartCountLabel').textContent = `Ver pedido (${count})`;
+      if ($('cartTotalLabel')) $('cartTotalLabel').textContent = fmtMoney(total, currency);
+    }
+
+    function changeQty(id, delta) {
+      const cur = state.cart.get(id) || 0;
+      const next = Math.max(0, Math.min(30, cur + delta));
+      if (next === 0) state.cart.delete(id);
+      else state.cart.set(id, next);
+      renderMenu();
+      updateCartBar();
+    }
+
+    function renderMenu() {
+      const listEl = $('menuList');
+      if (!listEl) return;
+      const q = state.search.toLowerCase();
+      const filtered = state.menu.filter((m) => {
+        if (state.activeCat !== 'Todas' && m.category !== state.activeCat) return false;
+        if (q && !`${m.title} ${m.description} ${m.category}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div style="text-align:center;color:var(--muted);padding:32px 0;font-size:13.5px;">No hay platos en esta categoría o búsqueda.</div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((m) => {
+        const qty = state.cart.get(String(m.id)) || 0;
+        const ctrl = qty === 0
+          ? `<button type="button" class="step-btn add-only btn-add" data-id="${esc(m.id)}">+ Agregar</button>`
+          : `<div class="stepper">
+               <button type="button" class="step-btn btn-dec" data-id="${esc(m.id)}">−</button>
+               <span class="step-qty">${qty}</span>
+               <button type="button" class="step-btn btn-inc" data-id="${esc(m.id)}">+</button>
+             </div>`;
+        return `
+          <article class="dish-card">
+            ${m.image_url ? `<img class="dish-img" src="${esc(m.image_url)}" alt="${esc(m.title)}" loading="lazy" />` : ''}
+            <div class="dish-info">
+              <div class="dish-name">${esc(m.title)}</div>
+              ${m.description ? `<div class="dish-desc">${esc(m.description)}</div>` : ''}
+              <div class="dish-bottom">
+                <span class="dish-price">${esc(fmtMoney(m.price, m.currency))}</span>
+                ${ctrl}
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('.btn-add, .btn-inc').forEach((b) => {
+        b.addEventListener('click', () => changeQty(b.dataset.id, 1));
+      });
+      listEl.querySelectorAll('.btn-dec').forEach((b) => {
+        b.addEventListener('click', () => changeQty(b.dataset.id, -1));
+      });
+    }
+
+    function openCheckout() {
+      const box = $('checkoutItems');
+      if (!box) return;
+      let total = 0;
+      let currency = 'ARS';
+      const rows = [];
+      for (const [id, qty] of state.cart.entries()) {
+        const it = state.menu.find((m) => String(m.id) === String(id));
+        if (!it || qty <= 0) continue;
+        const line = qty * it.price;
+        total += line;
+        currency = it.currency || currency;
+        rows.push(`
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13.5px;">
+            <span><b>${qty}x</b> ${esc(it.title)}</span>
+            <span>${esc(fmtMoney(line, currency))}</span>
+          </div>
+        `);
+      }
+      box.innerHTML = rows.join('');
+      if ($('checkoutTitle')) $('checkoutTitle').textContent = `Pedido · Mesa ${mesa}`;
+      if ($('checkoutTotal')) $('checkoutTotal').textContent = fmtMoney(total, currency);
+      show('pinFieldWrap', Boolean(state.security.require_pin));
+      show('checkoutErr', false);
+      show('checkoutBackdrop', true);
+    }
+
+    function applyOrderStatusView(order, customMsg = '') {
+      state.activeOrder = order;
+      show('menuView', false);
+      show('cartBar', false);
+      show('orderDoneView', true);
+
+      const st = order.order_status;
+      const titles = {
+        fraud_review: 'En verificación del encargado',
+        pending_payment: 'Pendiente de pago',
+        kitchen: 'En preparación en cocina',
+        ready: '¡Listo! Ya sale a tu mesa',
+        delivered: 'Entregado en tu mesa',
+        cancelled: 'Pedido cancelado',
+      };
+      if ($('ordCodeLabel')) $('ordCodeLabel').textContent = `Mesa ${mesa} · Pedido #${order.order_number || ''}`;
+      if ($('ordStatusTitle')) $('ordStatusTitle').textContent = titles[st] || 'Pedido recibido';
+      if ($('ordSummaryTxt')) $('ordSummaryTxt').textContent = order.items_summary || '';
+      if ($('ordTotalTxt')) $('ordTotalTxt').textContent = `Total: ${fmtMoney(order.total_amount, order.currency)}`;
+
+      const msgEl = $('ordMessageBox');
+      if (msgEl) {
+        if (st === 'fraud_review') {
+          msgEl.className = 'alert-box alert-warn';
+          msgEl.textContent = customMsg || 'Por el volumen o monto, el encargado está validando este pedido en tu mesa antes de pasarlo a cocina.';
+        } else if (st === 'cancelled') {
+          msgEl.className = 'alert-box alert-err';
+          msgEl.textContent = 'Este pedido fue cancelado por el local. Consultá con el mozo si necesitás ayuda.';
+        } else {
+          msgEl.className = 'alert-box alert-ok';
+          msgEl.textContent = customMsg || (st === 'ready' ? '¡Tu pedido está listo y ya sale hacia tu mesa!' : 'Tu pedido está confirmado y en marcha.');
+        }
+      }
+
+      const payBtn = $('btnPayLink');
+      if (payBtn) {
+        if (state.paymentUrl && st !== 'cancelled') {
+          payBtn.href = state.paymentUrl;
+          show('btnPayLink', true);
+        } else {
+          show('btnPayLink', false);
+        }
+      }
+    }
+
+    function startOrderPolling(orderId) {
+      if (state.pollTimer) clearInterval(state.pollTimer);
+      state.pollTimer = setInterval(async () => {
+        if (document.hidden || !orderId) return;
+        try {
+          const res = await fetch(
+            `/api/arm/mesa?public=1&slug=${encodeURIComponent(slug)}&mesa=${encodeURIComponent(mesa)}&token=${encodeURIComponent(token)}&order_id=${encodeURIComponent(orderId)}`,
+            { cache: 'no-store' }
+          );
+          const data = await res.json();
+          if (data.ok && data.order) {
+            applyOrderStatusView(data.order);
+            if (data.order.order_status === 'delivered' || data.order.order_status === 'cancelled') {
+              clearInterval(state.pollTimer);
+            }
+          }
+        } catch {}
+      }, 9000);
+    }
+
+    async function loadMenu() {
+      if (!slug || !mesa || !token) {
+        show('fatalBox', true);
+        $('fatalBox').textContent = 'Enlace incompleto. Escaneá el código QR oficial ubicado en tu mesa.';
+        show('menuView', false);
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/arm/mesa?public=1&slug=${encodeURIComponent(slug)}&mesa=${encodeURIComponent(mesa)}&token=${encodeURIComponent(token)}`,
+          { cache: 'no-store' }
+        );
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+        state.tenant = data.tenant;
+        state.menu = data.menu || [];
+        state.categories = data.categories || [];
+        state.security = data.security || { require_pin: false, require_prepayment: false };
+        state.paymentUrl = data.payment_url || '';
+        state.reviewUrl = data.google_review_url || '';
+
+        document.title = `Carta — ${state.tenant?.name || 'Mesa'}`;
+        if ($('shopTitle')) $('shopTitle').textContent = state.tenant?.name || 'Carta';
+        if ($('mesaSubtitle')) {
+          $('mesaSubtitle').textContent = `Mesa ${mesa} · Pedido directo a cocina`;
+        }
+
+        renderCategories();
+        renderMenu();
+        updateCartBar();
+      } catch (err) {
+        show('fatalBox', true);
+        $('fatalBox').textContent = err.message || 'No se pudo cargar la carta.';
+        show('menuView', false);
+      }
+    }
+
+    // Listeners
+    if ($('inpSearch')) {
+      $('inpSearch').addEventListener('input', (e) => {
+        state.search = e.target.value.trim();
+        renderMenu();
+      });
+    }
+    if ($('btnOpenCheckout')) $('btnOpenCheckout').addEventListener('click', openCheckout);
+    if ($('btnCloseCheckout')) $('btnCloseCheckout').addEventListener('click', () => show('checkoutBackdrop', false));
+    if ($('checkoutBackdrop')) {
+      $('checkoutBackdrop').addEventListener('click', (e) => {
+        if (e.target === $('checkoutBackdrop')) show('checkoutBackdrop', false);
+      });
+    }
+
+    if ($('checkoutForm')) {
+      $('checkoutForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnSubmitOrder');
+        show('checkoutErr', false);
+        if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+
+        const items = [];
+        for (const [id, qty] of state.cart.entries()) {
+          if (qty > 0) items.push({ id, qty });
+        }
+
+        try {
+          const res = await fetch('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'place_order',
+              slug,
+              mesa,
+              token,
+              pin: $('inpTablePin')?.value?.trim() || '',
+              customer_name: $('inpDinerName')?.value?.trim() || `Mesa ${mesa}`,
+              payment_method: $('selPayMethod')?.value || 'efectivo',
+              notes: $('inpOrderNotes')?.value?.trim() || '',
+              client_fingerprint: getClientFingerprint(),
+              items,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+          state.cart.clear();
+          renderMenu();
+          show('checkoutBackdrop', false);
+          applyOrderStatusView(data.order, data.message);
+          if (data.order?.id) startOrderPolling(data.order.id);
+        } catch (err) {
+          show('checkoutErr', true);
+          $('checkoutErr').textContent = err.message;
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Enviar pedido a cocina'; }
+        }
+      });
+    }
+
+    if ($('btnOrderMore')) {
+      $('btnOrderMore').addEventListener('click', () => {
+        show('orderDoneView', false);
+        show('menuView', true);
+        updateCartBar();
+      });
+    }
+
+    // Asistente recomendador IA
+    if ($('btnOpenAi')) $('btnOpenAi').addEventListener('click', () => show('aiBackdrop', true));
+    if ($('btnCloseAi')) $('btnCloseAi').addEventListener('click', () => show('aiBackdrop', false));
+    if ($('aiBackdrop')) {
+      $('aiBackdrop').addEventListener('click', (e) => {
+        if (e.target === $('aiBackdrop')) show('aiBackdrop', false);
+      });
+    }
+
+    async function askAi(question) {
+      const box = $('aiReplyBox');
+      const btn = $('btnAskAi');
+      if (box) box.textContent = 'Consultando la carta...';
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/arm/mesa', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'ask_sommelier', slug, mesa, token, question }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'No pude responder ahora.');
+        if (box) box.textContent = data.reply;
+      } catch (err) {
+        if (box) box.textContent = err.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    document.querySelectorAll('.qp-btn').forEach((b) => {
+      b.addEventListener('click', () => askAi(b.dataset.q || ''));
+    });
+    if ($('aiForm')) {
+      $('aiForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = $('inpAiQuestion');
+        const q = inp?.value?.trim() || '';
+        if (!q) return;
+        inp.value = '';
+        askAi(q);
+      });
+    }
+
+    // Filtro de reseñas Google
+    if ($('btnRevGood')) {
+      $('btnRevGood').addEventListener('click', async () => {
+        show('reviewGateBtns', false);
+        show('revBadForm', false);
+        const box = $('revDoneMsg');
+        show('revDoneMsg', true);
+        if (state.reviewUrl) {
+          box.innerHTML = `¡Qué alegría! Si nos dejás 5 estrellas en Google nos ayudás un montón:<br/><br/><a href="${esc(state.reviewUrl)}" target="_blank" rel="noopener" class="btn-primary">Dejar reseña en Google</a>`;
+        } else {
+          box.textContent = '¡Muchas gracias por tu valoración! Nos alegra que la estén pasando excelente.';
+        }
+      });
+    }
+
+    if ($('btnRevBad')) {
+      $('btnRevBad').addEventListener('click', () => {
+        show('revBadForm', true);
+      });
+    }
+
+    if ($('revBadForm')) {
+      $('revBadForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnSendBadRev');
+        if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+        try {
+          await fetch('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'submit_table_feedback',
+              slug,
+              mesa,
+              token,
+              rating: 'bad',
+              comment: $('txtRevComment')?.value?.trim() || '',
+            }),
+          });
+          show('reviewGateBtns', false);
+          show('revBadForm', false);
+          show('revDoneMsg', true);
+          $('revDoneMsg').textContent = 'Gracias por avisarnos. Ya le notificamos al encargado de salón para acercarse a tu mesa.';
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Avisar al encargado en privado'; }
+        }
+      });
+    }
+
+    loadMenu();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
