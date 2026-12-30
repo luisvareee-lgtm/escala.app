@@ -138,6 +138,73 @@ async function sendWaText(phoneNumberId, accessToken, toNumber, bodyText) {
   return { ok: false, error: lastError || 'No se pudo enviar aviso por WhatsApp' };
 }
 
+async function sendWaInteractive(phoneNumberId, accessToken, toNumber, interactivePayload) {
+  const candidates = buildRecipientCandidates(toNumber);
+  if (candidates.length === 0) {
+    return { ok: false, skipped: true, error: 'Pedido sin teléfono de WhatsApp' };
+  }
+
+  let lastError = '';
+  for (const candidate of candidates) {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: candidate,
+        type: 'interactive',
+        interactive: interactivePayload,
+      }),
+    });
+    const text = await res.text();
+    if (res.ok) {
+      let parsed = {};
+      try { parsed = JSON.parse(text); } catch {}
+      return { ok: true, waMessageId: parsed?.messages?.[0]?.id || null, resolvedTo: candidate };
+    }
+    lastError = `Meta ${res.status}: ${text}`;
+    if (res.status === 400 && text.includes('131030')) continue;
+    return { ok: false, error: lastError };
+  }
+  return { ok: false, error: lastError || 'No se pudo enviar interactivo por WhatsApp' };
+}
+
+function buildTableCheckinInteractive(tenant, order) {
+  const mesaTag = order.table_number ? ` en Mesa ${order.table_number}` : ' en tu mesa';
+  return {
+    type: 'button',
+    body: {
+      text: `¡Hola! ¿Está todo bien${mesaTag} en ${tenant.name || 'nuestro local'}? Si necesitás algo o querés sumar bebidas, postre o algo más de la carta, tocá abajo:`,
+    },
+    action: {
+      buttons: [
+        { type: 'reply', reply: { id: `tbl_ok|${order.id}`, title: 'Todo bien' } },
+        { type: 'reply', reply: { id: `tbl_more|${order.id}`, title: 'Pedir algo más' } },
+        { type: 'reply', reply: { id: `tbl_help|${order.id}`, title: 'Necesito al mozo' } },
+      ],
+    },
+  };
+}
+
+function buildReviewGateInteractive(tenant) {
+  return {
+    type: 'button',
+    body: {
+      text: `¡Gracias por elegir ${tenant.name || 'nuestro local'}! ¿Cómo la pasaste hoy?`,
+    },
+    action: {
+      buttons: [
+        { type: 'reply', reply: { id: 'rev_good|1', title: 'Excelente' } },
+        { type: 'reply', reply: { id: 'rev_bad|1', title: 'Se puede mejorar' } },
+      ],
+    },
+  };
+}
+
 function formatMoney(amount, currency = 'ARS') {
   const n = Number(amount);
   if (!Number.isFinite(n)) return '$0';
@@ -161,20 +228,29 @@ function buildReviewSnippet(template, fullName, reviewUrl) {
 
 function buildStatusNotificationText(tenant, order, nextStatus, { approvedPayment = false, includeReview = false } = {}) {
   const num = `#${order.order_number || ''}`;
-  const isPickup = String(order.fulfillment_type || '').toLowerCase() === 'pickup';
+  const fType = String(order.fulfillment_type || '').toLowerCase();
+  const isPickup = fType === 'pickup';
+  const isTable = fType === 'table';
+  const mesaTxt = order.table_number ? ` para Mesa ${order.table_number}` : '';
   const vertical = String(tenant.vertical || '').toLowerCase();
-  const isFood = /gastro|rotis|food|comid|pizz|empanad|rest|helad|burger/.test(vertical);
+  const isFood = /gastro|rotis|food|comid|pizz|empanad|rest|helad|burger|bodeg|parrill|bar/.test(vertical) || isTable;
   const prepLabel = isFood ? 'en cocina' : 'en preparación';
   const addr = String(order.delivery_address || '').trim();
 
   if (nextStatus === 'kitchen') {
+    const tail = isTable
+      ? 'salga para tu mesa'
+      : (isPickup ? 'esté listo para retirar' : 'salga para allá');
     if (approvedPayment) {
-      return `¡Pago confirmado! Tu pedido ${num} ya entró ${prepLabel}. Te avisamos apenas ${isPickup ? 'esté listo para retirar' : 'salga para allá'}.`;
+      return `¡Pago confirmado! Tu pedido ${num}${mesaTxt} ya entró ${prepLabel}. Te avisamos apenas ${tail}.`;
     }
-    return `¡Listo! Tu pedido ${num} ya está ${prepLabel}. Te avisamos apenas ${isPickup ? 'esté listo para retirar' : 'salga para allá'}.`;
+    return `¡Listo! Tu pedido ${num}${mesaTxt} ya está ${prepLabel}. Te avisamos apenas ${tail}.`;
   }
 
   if (nextStatus === 'ready') {
+    if (isTable) {
+      return `¡Tu pedido ${num} ya está listo y está por llegar a tu mesa! Esperamos que lo disfrutes.`;
+    }
     if (isPickup) {
       return `¡Tu pedido ${num} ya está listo! Podés pasar a retirarlo por ${tenant.name || 'el local'}.`;
     }
@@ -424,6 +500,63 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, order: created?.[0] || null });
     }
 
+    // 1b. Seguimiento automático de mesas: +10 min check-in/carta y +20 min reseña (sin duplicados)
+    if (action === 'run_table_followups') {
+      const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
+      const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
+      if (!phoneNumberId || !accessToken) {
+        return json({ ok: true, checkins_sent: 0, reviews_sent: 0, skipped: 'no_wa_credentials' });
+      }
+
+      const cfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const reviewUrl = String(cfg.review_config?.google_review_url || cfg.reviews?.google_review_url || '').trim();
+      const since3h = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+
+      const recentTables = (await sbReq(
+        env,
+        'GET',
+        `arm_orders?select=*&tenant_id=eq.${tenant.id}&fulfillment_type=eq.table&order_status=in.(ready,delivered)&created_at=gte.${encodeURIComponent(since3h)}&order=updated_at.asc&limit=30`
+      ).catch(() => [])) || [];
+
+      const nowMs = Date.now();
+      let checkinsSent = 0;
+      let reviewsSent = 0;
+
+      for (const ord of recentTables) {
+        if (!ord.customer_phone) continue;
+        const lastMs = new Date(ord.updated_at || ord.created_at).getTime();
+        if (!Number.isFinite(lastMs)) continue;
+        const minsSinceUpdate = (nowMs - lastMs) / 60000;
+
+        // Etapa 1: 10 min después de "Listo / Despachado" -> preguntar si está todo bien + ofrecer carta
+        if ((ord.notified_status === 'ready' || ord.notified_status === 'delivered') && minsSinceUpdate >= 10 && checkinsSent < 4) {
+          const sent = await sendWaInteractive(phoneNumberId, accessToken, ord.customer_phone, buildTableCheckinInteractive(tenant, ord));
+          if (sent.ok) {
+            await sbReq(env, 'PATCH', `arm_orders?id=eq.${ord.id}&tenant_id=eq.${tenant.id}`, {
+              notified_status: 'checkin_sent',
+              updated_at: nowIso,
+            }).catch(() => {});
+            checkinsSent++;
+          }
+          continue;
+        }
+
+        // Etapa 2: 20 min después del check-in -> pedir reseña con filtro inteligente (Excelente / Se puede mejorar)
+        if (ord.notified_status === 'checkin_sent' && reviewUrl && minsSinceUpdate >= 20 && reviewsSent < 4) {
+          const sent = await sendWaInteractive(phoneNumberId, accessToken, ord.customer_phone, buildReviewGateInteractive(tenant));
+          if (sent.ok) {
+            await sbReq(env, 'PATCH', `arm_orders?id=eq.${ord.id}&tenant_id=eq.${tenant.id}`, {
+              notified_status: 'review_sent',
+              updated_at: nowIso,
+            }).catch(() => {});
+            reviewsSent++;
+          }
+        }
+      }
+
+      return json({ ok: true, checkins_sent: checkinsSent, reviews_sent: reviewsSent });
+    }
+
     // Acciones sobre un pedido existente
     if (!orderId) return json({ ok: false, error: 'Falta orderId' }, 400);
 
@@ -461,7 +594,14 @@ export async function onRequestPost({ request, env }) {
         const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
         const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
         if (msgText && phoneNumberId && accessToken) {
-          waResult = await sendWaText(phoneNumberId, accessToken, order.customer_phone, msgText);
+          if (nextStatus === 'delivered' && includeReview) {
+            waResult = await sendWaInteractive(phoneNumberId, accessToken, order.customer_phone, buildReviewGateInteractive(tenant));
+            if (!waResult.ok) {
+              waResult = await sendWaText(phoneNumberId, accessToken, order.customer_phone, msgText);
+            }
+          } else {
+            waResult = await sendWaText(phoneNumberId, accessToken, order.customer_phone, msgText);
+          }
         }
       }
 
@@ -476,6 +616,27 @@ export async function onRequestPost({ request, env }) {
     if (action === 'delete_order') {
       await sbReq(env, 'DELETE', `arm_orders?id=eq.${order.id}&tenant_id=eq.${tenant.id}`);
       return json({ ok: true, deletedId: order.id });
+    }
+
+    if (action === 'table_checkin') {
+      const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
+      const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
+      if (!order.customer_phone || !phoneNumberId || !accessToken) {
+        return json({ ok: true, notified: false, order });
+      }
+      const sent = await sendWaInteractive(phoneNumberId, accessToken, order.customer_phone, buildTableCheckinInteractive(tenant, order));
+      if (sent.ok) {
+        await sbReq(env, 'PATCH', `arm_orders?id=eq.${order.id}&tenant_id=eq.${tenant.id}`, {
+          notified_status: 'checkin_sent',
+          updated_at: nowIso,
+        }).catch(() => {});
+      }
+      return json({
+        ok: true,
+        notified: Boolean(sent.ok),
+        notifyError: sent.ok ? null : sent.error,
+        order: { ...order, notified_status: sent.ok ? 'checkin_sent' : order.notified_status },
+      });
     }
 
     if (action === 'update_payment') {
@@ -526,7 +687,7 @@ export async function onRequestPost({ request, env }) {
         if (msgText && phoneNumberId && accessToken) {
           waResult = await sendWaText(phoneNumberId, accessToken, order.customer_phone, msgText);
           if (waResult.ok) {
-            patch.notified_status = nextStatus;
+            patch.notified_status = (nextStatus === 'delivered' && includeReview) ? 'review_sent' : nextStatus;
 
             if (order.conversation_id) {
               await sbReq(env, 'POST', 'arm_messages', {

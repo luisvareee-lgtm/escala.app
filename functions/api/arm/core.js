@@ -1,4 +1,4 @@
-// Motor ARM Core v3.12 (Candado Comprobante Sin Foto + Tono Argentino Natural) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.13 (Post-Servicio Mesa: Check-in + Carta + Reseña) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -20,6 +20,7 @@ import {
   isCorralonTenant,
 } from './service_profiles.js';
 import { buildQuotePdfBuffer } from './quote-pdf.js';
+import { computeTableToken } from './mesa.js';
 import { pushCalendarWebhook } from './calendar-feed.js';
 import {
   isVirtualQueueEnabled,
@@ -2999,7 +3000,7 @@ export async function runArmOrchestrator(env, input) {
     }
   }
 
-  if ((appointmentsEnabledNow || isVirtualQueueEnabled(tenant)) && effectiveMessage) {
+  if ((appointmentsEnabledNow || isVirtualQueueEnabled(tenant) || kitchenKdsNow) && effectiveMessage) {
     await expireStalePendingAppointments(env, tenant.id);
 
     const saveAiAndReturn = async (replyText, interactivePayload = null, { skipBubble = false, locationPayload = null, secondaryInteractivePayload = null } = {}) => {
@@ -3246,6 +3247,74 @@ export async function runArmOrchestrator(env, input) {
       return saveAiAndReturn(`¡Gracias${firstName}, ya tengo todos tus datos! Ahora tocá el botón para elegir día y horario:`, picker);
     }
 
+    // 00T) Botones post-servicio en mesa: Todo bien / Pedir algo más / Necesito al mozo (v42)
+    const tblOkMatch = effectiveMessage.match(/\[tbl_ok:([0-9a-f-]+)\]/i);
+    if (tblOkMatch) {
+      const oId = tblOkMatch[1];
+      const nowIso = new Date().toISOString();
+      await supabaseRest(env, 'arm_orders', {
+        method: 'PATCH',
+        params: { id: `eq.${oId}`, tenant_id: `eq.${tenant.id}` },
+        body: { notified_status: 'review_sent', updated_at: nowIso },
+      }).catch(() => {});
+
+      const revUrl = getTenantReviewUrl(tenant);
+      if (revUrl) {
+        const cta = buildCtaUrlInteractive({
+          headerText: '¡Qué alegría!',
+          bodyText: `Nos pone contentos que estén disfrutando en ${tenant.name}. Cuando terminen, si nos dejás tu reseña en Google en 10 segundos nos ayudás un montón:`,
+          footerText: 'Reseña oficial en Google',
+          buttonText: 'Dejar reseña',
+          url: revUrl,
+        });
+        return saveAiAndReturn('¡Qué alegría! Te dejo el botón para calificarnos en Google cuando terminen.', cta, { skipBubble: true });
+      }
+      return saveAiAndReturn(`¡Qué alegría que esté todo bien en ${tenant.name}! Cualquier cosa que necesiten, escribinos por acá.`);
+    }
+
+    const tblMoreMatch = effectiveMessage.match(/\[tbl_more:([0-9a-f-]+)\]/i);
+    if (tblMoreMatch) {
+      const oId = tblMoreMatch[1];
+      const rows = (await supabaseRest(env, 'arm_orders', {
+        params: { select: 'table_number', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      }).catch(() => [])) || [];
+      const mesaNum = String(rows[0]?.table_number || currentSlots.pending_table_number || '').trim();
+      if (mesaNum) {
+        const tok = await computeTableToken(tenant, mesaNum, env);
+        const siteBase = String(env.APP_BASE_URL || 'https://eskalapp.com').replace(/\/$/, '');
+        const menuUrl = `${siteBase}/arm-mesa?slug=${encodeURIComponent(tenant.slug)}&mesa=${encodeURIComponent(mesaNum)}&token=${tok}`;
+        const cta = buildCtaUrlInteractive({
+          headerText: `Carta · Mesa ${mesaNum}`,
+          bodyText: `Tocá abajo para abrir la carta de tu mesa y sumar bebidas, postre o lo que quieran pedir:`,
+          footerText: tenant.name || 'Carta digital',
+          buttonText: 'Abrir carta',
+          url: menuUrl,
+        });
+        return saveAiAndReturn(`Te dejo el acceso directo a la carta de Mesa ${mesaNum}.`, cta, { skipBubble: true });
+      }
+      return saveAiAndReturn('¡Claro! Decime qué te gustaría sumar —bebidas, postre o algún plato— y te lo pasamos.');
+    }
+
+    const tblHelpMatch = effectiveMessage.match(/\[tbl_help:([0-9a-f-]+)\]/i);
+    if (tblHelpMatch) {
+      const oId = tblHelpMatch[1];
+      const rows = (await supabaseRest(env, 'arm_orders', {
+        params: { select: 'table_number,order_number', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      }).catch(() => [])) || [];
+      const mesaNum = rows[0]?.table_number || currentSlots.pending_table_number || '?';
+      await supabaseRest(env, 'arm_handoff_events', {
+        method: 'POST',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          priority: 'amarillo',
+          reason: 'atencion_mesa',
+          summary_3_lines: `Mesa ${mesaNum} (Pedido #${rows[0]?.order_number || ''}) tocó "Necesito al mozo" desde el seguimiento post-servicio.`,
+        },
+      }).catch(() => {});
+      return saveAiAndReturn(`Ya le avisé al encargado, en un momento se acercan a Mesa ${mesaNum}.`);
+    }
+
     // 00A) Filtro Inteligente de Reseñas: "Excelente" -> botón CTA URL a Google Maps
     if (/\[rev_good\]/i.test(effectiveMessage)) {
       const revUrl = getTenantReviewUrl(tenant);
@@ -3366,6 +3435,7 @@ export async function runArmOrchestrator(env, input) {
       return saveAiAndReturn('Sin problema, reprogramamos tu turno. Elegí el nuevo día y horario disponible (al confirmarlo se libera el anterior):', picker);
     }
 
+    if (appointmentsEnabledNow) {
     // A) Botón "Confirmar turno" ([confirm_ap:<id>])
     const confirmMatch = effectiveMessage.match(/\[confirm_ap:([0-9a-f-]+)\]/i);
     if (confirmMatch) {
@@ -3581,6 +3651,7 @@ export async function runArmOrchestrator(env, input) {
         confirmButtons,
         { skipBubble: true }
       );
+    }
     }
   }
 

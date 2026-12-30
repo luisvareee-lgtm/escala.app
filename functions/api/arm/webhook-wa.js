@@ -426,6 +426,27 @@ function extractIncomingPayload(msg) {
         mediaMeta: null,
       };
     }
+    if (replyId.startsWith('tbl_ok|')) {
+      const oId = replyId.slice(7).trim();
+      return {
+        text: `Todo bien en la mesa [tbl_ok:${oId}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('tbl_more|')) {
+      const oId = replyId.slice(9).trim();
+      return {
+        text: `Quiero pedir algo más de la carta [tbl_more:${oId}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('tbl_help|')) {
+      const oId = replyId.slice(9).trim();
+      return {
+        text: `Necesito al mozo en la mesa [tbl_help:${oId}]`,
+        mediaMeta: null,
+      };
+    }
     if (replyId.startsWith('q_barber|')) {
       const bName = replyId.slice(9).trim() || title || 'Cualquiera';
       return {
