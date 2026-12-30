@@ -941,6 +941,10 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             <span class="hide-mobile">Agenda</span>
           </button>
+          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoQueue" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(16,185,129,0.35);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--emerald-ink);" title="Abrir Fila Virtual en vivo (Barberías / sin turno previo)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="hide-mobile">Fila</span>
+          </button>
           <a href="/arm-prospector" class="btn-ghost btn-sm hidden" id="btnGoProspector" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Prospector de Google Maps (Solo Admin)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <span class="hide-mobile">Prospector</span>
@@ -959,6 +963,10 @@
               <button type="button" id="btnAgendaMenu" class="hidden">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                 <span>Agenda de turnos</span>
+              </button>
+              <button type="button" id="btnQueueMenu" class="hidden">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span>Fila virtual (en vivo)</span>
               </button>
               <button type="button" id="btnCatalogModal">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
@@ -1376,8 +1384,101 @@
     </div>
   </div>
 
+
+  <!-- Modal Embebido: Fila Virtual en Vivo (100% desde el celular, sin TV obligatoria) -->
+  <div id="queueModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="queueModalTitle">
+    <div class="modal-card" style="width:min(740px,96vw);max-height:92dvh;display:flex;flex-direction:column;gap:11px;overflow:hidden;">
+      <div class="modal-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h3 id="queueModalTitle" style="margin:0;">Fila virtual en vivo</h3>
+          <span id="qStatsBadge" class="badge badge-emerald">0 esperando</span>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseQueueModal" aria-label="Cerrar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- Barra principal del barbero: selector de silla + botón gigante LLAMAR SIGUIENTE -->
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:var(--surface-elevated);border:1px solid var(--border);border-radius:11px;padding:10px;">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <label for="qBarberSel" style="font-size:12px;color:var(--muted);font-weight:600;">Mi silla:</label>
+          <select id="qBarberSel" class="btn-sm" style="min-width:130px;">
+            <option value="Todos">Todas las sillas</option>
+          </select>
+          <button type="button" class="btn-sm" id="btnQRefresh">Actualizar</button>
+        </div>
+        <button type="button" class="btn-emerald" id="btnQCallNext" style="padding:10px 18px;font-size:13.5px;">
+          ▶ Llamar siguiente
+        </button>
+      </div>
+
+      <!-- Acciones secundarias (Walk-in sin WA, QR Puerta, Config, TV opcional) -->
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn-sm" id="btnQToggleWalkin">+ Anotar walk-in</button>
+          <button type="button" class="btn-sm" id="btnQToggleQr">QR puerta</button>
+          <button type="button" class="btn-sm" id="btnQToggleCfg">Configurar fila</button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <a href="#" target="_blank" rel="noopener" id="lnkQTvScreen" class="btn-ghost btn-sm hidden" style="text-decoration:none;font-size:11.5px;border:1px solid var(--border);border-radius:7px;padding:5px 8px;" title="Pantalla TV/Tablet opcional si el local tiene monitor">TV (opcional)</a>
+          <button type="button" class="btn-ghost btn-sm" id="btnQResetToday" style="font-size:11.5px;color:var(--muted);" title="Limpiar fila de hoy">Reiniciar hoy</button>
+        </div>
+      </div>
+
+      <!-- Form rápido: Walk-in (cliente sin WhatsApp) -->
+      <form id="qWalkinForm" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+        <input id="qWalkinName" type="text" placeholder="Nombre del cliente *" required />
+        <input id="qWalkinPhone" type="text" placeholder="WhatsApp (opcional para avisarle)" />
+        <select id="qWalkinBarber">
+          <option value="Cualquiera">El primero libre</option>
+        </select>
+        <input id="qWalkinService" type="text" placeholder="Servicio (ej: Corte y barba)" value="Corte" />
+        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+          <button type="button" class="btn-ghost btn-sm" id="btnQWalkinCancel">Cancelar</button>
+          <button type="submit" class="btn-primary btn-sm" id="btnQWalkinSave">Sumar a la fila</button>
+        </div>
+      </form>
+
+      <!-- Panel QR para imprimir y pegar en la puerta (abre directo WhatsApp) -->
+      <div id="qQrBox" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+        <img id="qQrImg" alt="QR fila virtual" style="width:124px;height:124px;border-radius:8px;background:#fff;padding:6px;border:1px solid var(--border);" />
+        <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:13px;font-weight:700;">Cartel QR para la puerta (100% WhatsApp)</div>
+          <div id="qQrHint" style="font-size:12px;color:var(--muted);line-height:1.4;">El cliente escanea con su cámara, se abre WhatsApp con el mensaje listo y saca número solo sin bajar ninguna app.</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm" id="btnQCopyQrLink">Copiar enlace</button>
+            <button type="button" class="btn-primary btn-sm" id="btnQPrintQr">Imprimir cartel A4</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Form configuración de Fila Virtual -->
+      <form id="qCfgForm" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+        <label class="checkbox-row" style="grid-column:1/-1;font-weight:600;">
+          <input id="qCfgEnabled" type="checkbox" checked />
+          Activar modo Fila Virtual en WhatsApp (sin turno previo)
+        </label>
+        <input id="qCfgBarbers" type="text" placeholder="Barberos / sillas (ej: Rubén, Leo, Iván)" style="grid-column:1/-1;" />
+        <input id="qCfgAvgMin" type="number" min="10" max="120" value="25" placeholder="Minutos promedio por corte (25)" />
+        <input id="qCfgNotifyAhead" type="number" min="1" max="5" value="2" placeholder="Avisar cuando falten (2)" />
+        <input id="qCfgWaNum" type="text" placeholder="WhatsApp del local para QR (ej: 54911...)" style="grid-column:1/-1;" />
+        <label class="checkbox-row" style="grid-column:1/-1;">
+          <input id="qCfgAutoReview" type="checkbox" checked />
+          Al marcar "Terminar", enviar filtro de reseñas Google automáticamente por WhatsApp
+        </label>
+        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+          <button type="button" class="btn-ghost btn-sm" id="btnQCfgCancel">Cerrar</button>
+          <button type="submit" class="btn-primary btn-sm" id="btnQCfgSave">Guardar configuración</button>
+        </div>
+      </form>
+
+      <!-- Cuerpo scrollable: En silla ahora + Esperando en fila -->
+      <div id="qListBody" style="overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px;min-height:140px;"></div>
+    </div>
+  </div>
+
   <script
-    src="/arm-inbox.js?v=33"
+    src="/arm-inbox.js?v=34"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

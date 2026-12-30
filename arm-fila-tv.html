@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EskalApp — Pantalla Fila en Vivo (Opcional)</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #141821;
+      --border: rgba(255,255,255,0.1);
+      --text: #f4f4f5;
+      --muted: #9ca3af;
+      --green: #10b981;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+      padding: 24px 28px;
+      gap: 20px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+    header h1 { margin: 0; font-size: clamp(24px, 3vw, 38px); }
+    .clock { font-size: clamp(22px, 2.6vw, 34px); font-weight: 700; color: var(--green); font-variant-numeric: tabular-nums; }
+    .grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 22px;
+      min-height: 0;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel h2 {
+      margin: 0;
+      font-size: 16px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .chair-card {
+      background: rgba(16,185,129,0.14);
+      border: 2px solid rgba(16,185,129,0.5);
+      border-radius: 16px;
+      padding: 20px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+    .chair-num { font-size: clamp(40px, 5vw, 66px); font-weight: 800; color: #6ee7b7; line-height: 1; }
+    .chair-name { font-size: clamp(22px, 2.8vw, 36px); font-weight: 700; }
+    .chair-barber { font-size: clamp(16px, 1.8vw, 22px); color: #d1fae5; margin-top: 4px; }
+    .wait-row {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: clamp(17px, 2vw, 24px);
+    }
+    .wait-num { font-weight: 800; color: var(--amber); margin-right: 10px; }
+    .qr-foot {
+      margin-top: auto;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .qr-foot img { width: 96px; height: 96px; border-radius: 10px; background: #fff; padding: 5px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="tvTitle">Fila en vivo</h1>
+      <div id="tvSub" style="color:var(--muted);font-size:15px;">Actualización automática</div>
+    </div>
+    <div class="clock" id="tvClock">--:--</div>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Atendiendo ahora</h2>
+      <div id="tvActive" style="display:flex;flex-direction:column;gap:14px;"></div>
+    </section>
+
+    <section class="panel">
+      <h2 id="tvWaitTitle">Próximos en fila</h2>
+      <div id="tvWaiting" style="display:flex;flex-direction:column;gap:10px;"></div>
+      <div class="qr-foot" id="tvQrWrap" style="display:none;">
+        <img id="tvQrImg" alt="QR WhatsApp" />
+        <div>
+          <div style="font-size:17px;font-weight:700;">Sacá número desde tu WhatsApp</div>
+          <div style="font-size:13.5px;color:var(--muted);">Te avisamos cuando falten 2 turnos</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const qs = new URLSearchParams(location.search);
+      const slug = qs.get('slug') || '';
+      const token = qs.get('token') || '';
+
+      function updateClock() {
+        const d = new Date();
+        document.getElementById('tvClock').textContent = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+      }
+      updateClock();
+      setInterval(updateClock, 10000);
+
+      async function poll() {
+        if (!slug || !token) {
+          document.getElementById('tvSub').textContent = 'Faltan parámetros slug y token en la URL.';
+          return;
+        }
+        try {
+          const res = await fetch(`/api/arm/queue?public=1&slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`);
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || 'Error');
+
+          document.getElementById('tvTitle').textContent = data.tenant?.name || 'Fila en vivo';
+          document.getElementById('tvSub').textContent = `${data.stats?.waiting_count || 0} esperando · Espera aprox. ${data.stats?.est_wait_min || 0} min`;
+
+          const list = data.tickets || [];
+          const active = list.filter((t) => t.status === 'called' || t.status === 'in_chair');
+          const waiting = list.filter((t) => t.status === 'waiting').slice(0, 6);
+
+          document.getElementById('tvActive').innerHTML = active.length
+            ? active.map((t) => `
+                <div class="chair-card">
+                  <div>
+                    <div class="chair-name">${t.first_name}</div>
+                    <div class="chair-barber">Silla: ${t.assigned_barber || 'Disponible'}</div>
+                  </div>
+                  <div class="chair-num">#${t.ticket_number}</div>
+                </div>
+              `).join('')
+            : '<div style="color:var(--muted);font-size:20px;padding:24px 0;">Aguardando el próximo llamado...</div>';
+
+          document.getElementById('tvWaitTitle').textContent = `Próximos en fila (${data.stats?.waiting_count || 0})`;
+          document.getElementById('tvWaiting').innerHTML = waiting.length
+            ? waiting.map((t) => `
+                <div class="wait-row">
+                  <div><span class="wait-num">#${t.ticket_number}</span><span>${t.first_name}</span></div>
+                  <span style="font-size:15px;color:var(--muted);">${t.barber_preference || 'Cualquiera'}</span>
+                </div>
+              `).join('')
+            : '<div style="color:var(--muted);font-size:17px;">Sin espera en este momento.</div>';
+
+          if (data.wa_qr_link) {
+            document.getElementById('tvQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(data.wa_qr_link)}`;
+            document.getElementById('tvQrWrap').style.display = 'flex';
+          }
+        } catch (err) {
+          document.getElementById('tvSub').textContent = err.message;
+        }
+      }
+
+      poll();
+      setInterval(poll, 6000);
+    })();
+  </script>
+</body>
+</html>

@@ -555,6 +555,9 @@
         : 'Relevá los datos con el dueño; al crear la Demo se aplicarán automáticamente.'
     );
     if ($('custServiceMode')) $('custServiceMode').value = c.service_mode || defaultMode;
+    const isBarberGuess = /barber/i.test(`${prospect.name || ''} ${prospect.category || ''}`);
+    if ($('custQueueMode')) $('custQueueMode').value = String(c.queue_mode !== undefined ? Boolean(c.queue_mode) : isBarberGuess);
+    if ($('custAvgMin')) $('custAvgMin').value = String(c.avg_service_min || 25);
     if ($('custFeePolicy')) $('custFeePolicy').value = c.visit_fee_policy || 'catalog_defined';
     if ($('custResources')) $('custResources').value = Array.isArray(c.resources) ? c.resources.join(', ') : '';
     if ($('custHours')) $('custHours').value = c.business_hours_summary || '';
@@ -593,6 +596,8 @@
         applyToTenant,
         customization: {
           service_mode: $('custServiceMode')?.value || 'in_shop',
+          queue_mode: $('custQueueMode')?.value === 'true',
+          avg_service_min: Number($('custAvgMin')?.value || 25),
           visit_fee_policy: $('custFeePolicy')?.value || 'catalog_defined',
           resources_text: $('custResources')?.value || '',
           business_hours_summary: $('custHours')?.value?.trim() || '',

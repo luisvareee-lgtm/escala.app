@@ -280,12 +280,26 @@
     return AGENDA_HINT_RE.test(label);
   }
 
+  const QUEUE_HINT_RE = /barber|peluquer[ií]a(?!\s*canina)|estet|manicur|u[ñn]as|depil|sal[oó]n|spa/i;
+
+  function isQueueTenant() {
+    const mods = state.modules || {};
+    const v = String(state.tenantVertical || '').toLowerCase().trim();
+    const label = `${v} ${state.tenantName || ''} ${state.tenant || ''}`;
+    if (mods.kitchen_kds === true || NON_AGENDA_RE.test(v)) return false;
+    if (mods.virtual_queue === true) return true;
+    return QUEUE_HINT_RE.test(label);
+  }
+
   function updateModuleButtons() {
     const mods = state.modules || {};
     const showAgenda = isAgendaTenant();
+    const showQueue = isQueueTenant();
     toggleHidden('btnGoKitchen', !Boolean(mods.kitchen_kds));
     toggleHidden('btnGoAgenda', !showAgenda);
     toggleHidden('btnAgendaMenu', !showAgenda);
+    toggleHidden('btnGoQueue', !showQueue);
+    toggleHidden('btnQueueMenu', !showQueue);
   }
 
   function updateChatReviewButton() {
@@ -1322,6 +1336,307 @@
     toggleHidden('agendaModalBackdrop', true);
   }
 
+
+  // =========================================================================
+  // FILA VIRTUAL EMBEBIDA EN /arm-inbox (v34 — 100% desde el celular, sin TV)
+  // =========================================================================
+  let queueRefreshTimer = null;
+
+  async function apiQueue(path, options = {}) {
+    const headers = {
+      'x-arm-key': state.key,
+      ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+      ...(options.headers || {}),
+    };
+    const res = await fetch(path, { ...options, headers });
+    const raw = await res.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function openPrintableDoorQr(tenantName, qrLink) {
+    if (!qrLink) {
+      showToast('Primero cargá el número de WhatsApp del local en "Configurar fila".', 'info', 4500);
+      return;
+    }
+    const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=12&data=${encodeURIComponent(qrLink)}`;
+    const win = window.open('', '_blank', 'width=680,height=860');
+    if (!win) return showToast('Permití ventanas emergentes para imprimir el cartel.', 'info');
+    win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Cartel QR - ${esc(tenantName)}</title>
+      <style>
+        body{font-family:-apple-system,Segoe UI,sans-serif;text-align:center;padding:44px 28px;color:#111;margin:0;}
+        .box{max-width:520px;margin:0 auto;border:3px solid #111;border-radius:20px;padding:34px 26px;}
+        h1{margin:0 0 8px;font-size:32px;letter-spacing:-0.02em;}
+        p.sub{margin:0 0 22px;font-size:18px;color:#444;}
+        img{width:290px;height:290px;margin:8px auto 18px;display:block;}
+        .steps{text-align:left;background:#f4f4f5;border-radius:12px;padding:16px 20px;font-size:16px;line-height:1.55;}
+        .foot{margin-top:18px;font-size:13px;color:#666;}
+        @media print{button{display:none!important;}}
+      </style></head><body>
+      <div class="box">
+        <h1>${esc(tenantName)}</h1>
+        <p class="sub">Sacá tu número desde WhatsApp y esperá donde quieras</p>
+        <img src="${qrSrc}" alt="QR WhatsApp" />
+        <div class="steps">
+          <strong>1.</strong> Escaneá este QR con tu cámara.<br/>
+          <strong>2.</strong> Tocá <em>Enviar</em> en WhatsApp y elegí tu barbero (o el primero libre).<br/>
+          <strong>3.</strong> Te avisamos por WhatsApp cuando falten 2 turnos y cuando sea tu turno.
+        </div>
+        <div class="foot">Sin bajar aplicaciones · Seguí tu lugar en vivo desde tu celular</div>
+        <button onclick="window.print()" style="margin-top:20px;padding:10px 22px;font-size:15px;font-weight:700;border-radius:10px;border:none;background:#111;color:#fff;cursor:pointer;">Imprimir cartel</button>
+      </div></body></html>`);
+    win.document.close();
+  }
+
+  async function loadEmbeddedQueue(silent = false) {
+    const body = $('qListBody');
+    if (!body) return;
+    if (!silent) {
+      body.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Cargando fila en vivo...</div>';
+    }
+
+    try {
+      const data = await apiQueue('/api/arm/queue');
+      const cfg = data.queue_config || {};
+      const stats = data.stats || {};
+      const tickets = data.tickets || [];
+      state.queueQrLink = data.wa_qr_link || '';
+      state.queueTvUrl = data.tv_url || '';
+
+      setText(
+        'qStatsBadge',
+        `${stats.waiting_count || 0} esp. · ~${stats.est_wait_min || 0} min · ${stats.completed_count || 0} aten.`
+      );
+
+      // Poblar selector de sillas / barberos
+      const barbers = Array.isArray(cfg.barbers) ? cfg.barbers : [];
+      const bSel = $('qBarberSel');
+      const wSel = $('qWalkinBarber');
+      if (bSel) {
+        const prev = bSel.value || 'Todos';
+        bSel.innerHTML = '<option value="Todos">Todas las sillas</option>' +
+          barbers.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
+        bSel.value = barbers.includes(prev) ? prev : 'Todos';
+      }
+      if (wSel) {
+        wSel.innerHTML = '<option value="Cualquiera">El primero libre</option>' +
+          barbers.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
+      }
+
+      // Poblar form de config (si no está abierto editándose)
+      if ($('qCfgForm') && $('qCfgForm').classList.contains('hidden')) {
+        if ($('qCfgEnabled')) $('qCfgEnabled').checked = cfg.enabled !== false;
+        if ($('qCfgBarbers')) $('qCfgBarbers').value = barbers.join(', ');
+        if ($('qCfgAvgMin')) $('qCfgAvgMin').value = String(cfg.avg_service_min || 25);
+        if ($('qCfgNotifyAhead')) $('qCfgNotifyAhead').value = String(cfg.notify_when_ahead || 2);
+        if ($('qCfgWaNum')) $('qCfgWaNum').value = cfg.public_wa_number || '';
+        if ($('qCfgAutoReview')) $('qCfgAutoReview').checked = cfg.auto_review_on_complete !== false;
+      }
+
+      // TV opcional
+      const tvLnk = $('lnkQTvScreen');
+      if (tvLnk) {
+        if (state.queueTvUrl) {
+          tvLnk.href = state.queueTvUrl;
+          tvLnk.classList.remove('hidden');
+        } else {
+          tvLnk.classList.add('hidden');
+        }
+      }
+
+      // QR puerta
+      const qrImg = $('qQrImg');
+      if (qrImg) {
+        if (state.queueQrLink) {
+          qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(state.queueQrLink)}`;
+          qrImg.classList.remove('hidden');
+          setText('qQrHint', `Link listo (${cfg.public_wa_number}). Pegá este QR en la puerta para que se anoten solos por WhatsApp.`);
+        } else {
+          qrImg.classList.add('hidden');
+          setText('qQrHint', 'Cargá tu número de WhatsApp en "Configurar fila" para generar el QR automático de la puerta.');
+        }
+      }
+
+      const selectedBarber = bSel ? bSel.value : 'Todos';
+      const activeChairs = tickets.filter((t) => {
+        if (t.status !== 'called' && t.status !== 'in_chair') return false;
+        if (selectedBarber !== 'Todos' && t.assigned_barber && t.assigned_barber.toLowerCase() !== selectedBarber.toLowerCase()) return false;
+        return true;
+      });
+
+      const waiting = tickets.filter((t) => {
+        if (t.status !== 'waiting') return false;
+        if (selectedBarber !== 'Todos') {
+          const pref = String(t.barber_preference || 'Cualquiera');
+          if (pref !== 'Cualquiera' && pref.toLowerCase() !== selectedBarber.toLowerCase()) return false;
+        }
+        return true;
+      });
+
+      const html = [];
+
+      if (activeChairs.length > 0) {
+        html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--emerald-ink);">En silla / Llamados ahora</div>');
+        for (const t of activeChairs) {
+          html.push(`
+            <div style="background:var(--emerald-soft);border:1px solid rgba(16,185,129,0.4);border-radius:11px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:14.5px;font-weight:700;">#${esc(t.ticket_number)} · ${esc(t.customer_name)}</div>
+                <div style="font-size:12px;color:var(--text-soft);margin-top:2px;">
+                  Silla: <b>${esc(t.assigned_barber || 'Disponible')}</b> · ${esc(t.service_title || 'Corte')}
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-emerald btn-sm q-btn-complete" data-id="${esc(t.id)}">✓ Terminar</button>
+                <button type="button" class="btn-ghost btn-sm q-btn-noshow" data-id="${esc(t.id)}" style="border:1px solid var(--border);">No vino</button>
+              </div>
+            </div>
+          `);
+        }
+      }
+
+      html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:${activeChairs.length ? '4px' : '0'};">Esperando en fila (${waiting.length})</div>`);
+
+      if (waiting.length === 0) {
+        html.push('<div style="padding:20px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin personas esperando ahora. Cuando alguien escriba por WhatsApp o escanee el QR aparecerá acá al instante.</div>');
+      } else {
+        for (let i = 0; i < waiting.length; i++) {
+          const t = waiting[i];
+          const minAgo = Math.max(0, Math.round((Date.now() - new Date(t.created_at).getTime()) / 60000));
+          html.push(`
+            <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="min-width:170px;flex:1;">
+                <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span>#${esc(t.ticket_number)} · ${esc(t.customer_name)}</span>
+                  ${t.on_the_way_at ? '<span class="badge badge-emerald">En camino</span>' : ''}
+                  ${t.notified_near_at && !t.on_the_way_at ? '<span class="badge badge-amber">Avisado</span>' : ''}
+                  ${t.source === 'walkin' ? '<span class="badge">Local</span>' : ''}
+                </div>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+                  Con: <b>${esc(t.barber_preference || 'Cualquiera')}</b> · ${esc(t.service_title || 'Corte')} · hace ${minAgo} min
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn-primary btn-sm q-btn-call" data-id="${esc(t.id)}">Llamar</button>
+                <button type="button" class="btn-ghost btn-sm q-btn-cancel" data-id="${esc(t.id)}" title="Quitar de la fila">✕</button>
+              </div>
+            </div>
+          `);
+        }
+      }
+
+      body.innerHTML = html.join('');
+
+      body.querySelectorAll('.q-btn-complete').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            const res = await apiQueue('/api/arm/queue', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'complete_ticket', id: btn.dataset.id }),
+            });
+            showToast(
+              res.review_sent ? 'Corte finalizado y encuesta de reseña enviada por WhatsApp.' : 'Corte finalizado.',
+              'success'
+            );
+            loadEmbeddedQueue(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+
+      body.querySelectorAll('.q-btn-noshow').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await apiQueue('/api/arm/queue', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'no_show_ticket', id: btn.dataset.id }),
+            });
+            showToast('Marcado como ausente. Se avanzaron los avisos.', 'info');
+            loadEmbeddedQueue(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+
+      body.querySelectorAll('.q-btn-call').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            const res = await apiQueue('/api/arm/queue', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'call_ticket',
+                id: btn.dataset.id,
+                barber_name: $('qBarberSel')?.value || 'Todos',
+              }),
+            });
+            showToast(
+              res.wa_notified
+                ? `Llamado #${res.ticket?.ticket_number} por WhatsApp.`
+                : `Llamado #${res.ticket?.ticket_number}.`,
+              'success'
+            );
+            loadEmbeddedQueue(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+
+      body.querySelectorAll('.q-btn-cancel').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await apiQueue('/api/arm/queue', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'cancel_ticket', id: btn.dataset.id }),
+            });
+            showToast('Turno quitado de la fila.', 'info');
+            loadEmbeddedQueue(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+    } catch (err) {
+      body.innerHTML = `<div style="padding:16px;color:#fda4af;font-size:12.5px;">${esc(err.message)}</div>`;
+    }
+  }
+
+  function openQueueModal() {
+    toggleHidden('moreMenu', true);
+    toggleHidden('queueModalBackdrop', false);
+    loadEmbeddedQueue(false);
+    if (queueRefreshTimer) clearInterval(queueRefreshTimer);
+    queueRefreshTimer = setInterval(() => {
+      if (!document.hidden && $('queueModalBackdrop') && !$('queueModalBackdrop').classList.contains('hidden')) {
+        loadEmbeddedQueue(true);
+      }
+    }, 8000);
+  }
+
+  function closeQueueModal() {
+    toggleHidden('queueModalBackdrop', true);
+    if (queueRefreshTimer) {
+      clearInterval(queueRefreshTimer);
+      queueRefreshTimer = null;
+    }
+  }
+
   function init() {
     try {
       applyTheme(state.theme, false);
@@ -1331,6 +1646,126 @@
       });
 
       on('btnGoAgenda', 'click', openAgendaModal);
+      on('btnGoQueue', 'click', openQueueModal);
+      on('btnQueueMenu', 'click', openQueueModal);
+      on('btnCloseQueueModal', 'click', closeQueueModal);
+      on('queueModalBackdrop', 'click', (e) => { if (e.target === $('queueModalBackdrop')) closeQueueModal(); });
+      on('qBarberSel', 'change', () => loadEmbeddedQueue(true));
+      on('btnQRefresh', 'click', () => loadEmbeddedQueue(false));
+      on('btnQToggleWalkin', 'click', () => { const el = $('qWalkinForm'); if (el) el.classList.toggle('hidden'); });
+      on('btnQWalkinCancel', 'click', () => toggleHidden('qWalkinForm', true));
+      on('btnQToggleQr', 'click', () => { const el = $('qQrBox'); if (el) el.classList.toggle('hidden'); });
+      on('btnQToggleCfg', 'click', () => { const el = $('qCfgForm'); if (el) el.classList.toggle('hidden'); });
+      on('btnQCfgCancel', 'click', () => toggleHidden('qCfgForm', true));
+
+      on('btnQCallNext', 'click', async () => {
+        const btn = $('btnQCallNext');
+        if (btn) { btn.disabled = true; btn.textContent = 'Llamando...'; }
+        try {
+          const res = await apiQueue('/api/arm/queue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'call_next',
+              barber_name: $('qBarberSel')?.value || 'Todos',
+            }),
+          });
+          const nearTxt = res.near_notified_count ? ` (+${res.near_notified_count} avisado que faltan pocos)` : '';
+          showToast(
+            `¡Llamado #${res.ticket?.ticket_number} (${res.ticket?.customer_name})!${nearTxt}`,
+            'success',
+            4500
+          );
+          loadEmbeddedQueue(true);
+        } catch (err) {
+          showToast(err.message, 'error', 4500);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = '▶ Llamar siguiente'; }
+        }
+      });
+
+      on('qWalkinForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnQWalkinSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Anotando...'; }
+        try {
+          const res = await apiQueue('/api/arm/queue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'add_walkin',
+              customer_name: $('qWalkinName')?.value?.trim() || '',
+              customer_phone: $('qWalkinPhone')?.value?.trim() || '',
+              barber_preference: $('qWalkinBarber')?.value || 'Cualquiera',
+              service_title: $('qWalkinService')?.value?.trim() || 'Corte',
+            }),
+          });
+          if ($('qWalkinName')) $('qWalkinName').value = '';
+          if ($('qWalkinPhone')) $('qWalkinPhone').value = '';
+          toggleHidden('qWalkinForm', true);
+          showToast(`Anotado en fila: Turno #${res.ticket?.ticket_number}.`, 'success');
+          loadEmbeddedQueue(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Sumar a la fila'; }
+        }
+      });
+
+      on('qCfgForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnQCfgSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          await apiQueue('/api/arm/queue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'save_queue_config',
+              enabled: Boolean($('qCfgEnabled')?.checked),
+              barbers_text: $('qCfgBarbers')?.value || '',
+              avg_service_min: Number($('qCfgAvgMin')?.value || 25),
+              notify_when_ahead: Number($('qCfgNotifyAhead')?.value || 2),
+              public_wa_number: $('qCfgWaNum')?.value?.trim() || '',
+              auto_review_on_complete: Boolean($('qCfgAutoReview')?.checked),
+            }),
+          });
+          toggleHidden('qCfgForm', true);
+          showToast('Configuración de Fila Virtual guardada.', 'success');
+          loadEmbeddedQueue(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar configuración'; }
+        }
+      });
+
+      on('btnQCopyQrLink', 'click', async () => {
+        if (!state.queueQrLink) return showToast('Cargá el WhatsApp del local en Configurar fila.', 'info');
+        try {
+          await navigator.clipboard.writeText(state.queueQrLink);
+          showToast('Enlace de fila copiado.', 'success');
+        } catch {
+          window.prompt('Copiá este enlace:', state.queueQrLink);
+        }
+      });
+
+      on('btnQPrintQr', 'click', () => openPrintableDoorQr(state.tenantName || state.tenant, state.queueQrLink));
+
+      on('btnQResetToday', 'click', async () => {
+        if (!window.confirm('¿Reiniciar y vaciar la fila de hoy?')) return;
+        try {
+          await apiQueue('/api/arm/queue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'reset_today_queue' }),
+          });
+          showToast('Fila de hoy reiniciada.', 'info');
+          loadEmbeddedQueue(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
       on('btnAgendaMenu', 'click', openAgendaModal);
       on('btnCloseAgendaModal', 'click', closeAgendaModal);
       on('btnAgRefresh', 'click', loadEmbeddedAgenda);

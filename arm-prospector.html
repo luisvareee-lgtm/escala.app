@@ -668,7 +668,7 @@
         <div class="brand-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </div>
-        <span class="brand-title">Prospector Experto · v32</span>
+        <span class="brand-title">Prospector Experto · v34</span>
         <span id="providerBadge" class="badge badge-blue hidden"></span>
       </div>
 
@@ -785,6 +785,19 @@
         </div>
 
         <div class="cust-field">
+          <label for="custQueueMode">Sistema de atención</label>
+          <select id="custQueueMode">
+            <option value="false">Agenda con turnos programados</option>
+            <option value="true">Fila Virtual (sin turno / barbería)</option>
+          </select>
+        </div>
+
+        <div class="cust-field">
+          <label for="custAvgMin">Duración promedio corte/servicio (min)</label>
+          <input id="custAvgMin" type="number" min="10" max="120" value="25" />
+        </div>
+
+        <div class="cust-field">
           <label for="custFeePolicy">Política de visita / seña</label>
           <select id="custFeePolicy">
             <option value="catalog_defined">Según catálogo del negocio</option>
@@ -882,7 +895,7 @@
   </div>
 
   <script
-    src="/arm-prospector.js?v=9"
+    src="/arm-prospector.js?v=10"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
   ></script>
