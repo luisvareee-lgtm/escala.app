@@ -223,9 +223,10 @@ export function getTodayQueueStats(tickets, qCfg) {
 
   const isRest = qCfg.profile === 'restaurant_waitlist';
   const chairs = isRest ? 1 : Math.max(1, (qCfg.barbers || []).length || 1);
+  const avgMin = qCfg.avg_service_min || (isRest ? 12 : 25);
   const estWaitMin = waiting.length === 0
-    ? 0
-    : Math.max(5, Math.round((waiting.length * (qCfg.avg_service_min || (isRest ? 12 : 25))) / chairs));
+    ? (active.length >= chairs ? Math.max(5, Math.round(avgMin / 2)) : 0)
+    : Math.max(5, Math.round((waiting.length * avgMin) / chairs));
 
   const perBarber = {};
   for (const b of qCfg.barbers || []) {

@@ -1,4 +1,4 @@
-// Motor ARM Core v3.15 (Anti-Pausa Fila Virtual + Botones Autogestión Siempre Activos) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.16 (Fila Virtual Inyectada en Tiempo Real + Cero Falsas Promesas) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -2557,7 +2557,69 @@ async function executeArmTool(env, toolName, args, ctx) {
   return JSON.stringify({ error: `Herramienta desconocida: ${toolName}` });
 }
 
-function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligible = false, channel = 'whatsapp' } = {}) {
+async function buildLiveQueuePromptBlock(env, tenant, externalUserId) {
+  if (!isVirtualQueueEnabled(tenant)) return '';
+  try {
+    const qDate = getTodayArgentinaDate();
+    const qCfg = getQueueConfig(tenant);
+    const isRest = qCfg.profile === 'restaurant_waitlist';
+    const tickets = (await supabaseRest(env, 'arm_queue_tickets', {
+      params: {
+        select: 'id,ticket_number,customer_name,customer_phone,barber_preference,assigned_barber,status',
+        tenant_id: `eq.${tenant.id}`,
+        queue_date: `eq.${qDate}`,
+        status: 'in.(waiting,called,in_chair)',
+        order: 'ticket_number.asc',
+        limit: '100',
+      },
+    }).catch(() => [])) || [];
+
+    const stats = getTodayQueueStats(tickets, qCfg);
+    const waiting = tickets.filter((t) => t.status === 'waiting');
+    const active = tickets.filter((t) => t.status === 'called' || t.status === 'in_chair');
+    const mine = externalUserId
+      ? tickets.find((t) => t.customer_phone && t.customer_phone === externalUserId)
+      : null;
+
+    const unitSing = isRest ? 'grupo' : 'persona';
+    const unitPlur = isRest ? 'grupos' : 'personas';
+    const slotWord = isRest ? 'mesas' : 'sillas';
+
+    let myStatusLine = 'ESTE CLIENTE TODAVÍA NO ESTÁ ANOTADO EN LA FILA DE HOY.';
+    if (mine) {
+      if (mine.status === 'called' || mine.status === 'in_chair') {
+        myStatusLine = `ESTE CLIENTE YA FUE LLAMADO: Turno #${mine.ticket_number} (${mine.customer_name}) asignado a ${mine.assigned_barber || 'disponible'}. Ahora SÍ puede pasar directo.`;
+      } else {
+        const pos = computeTicketAheadAndEta(waiting, mine, qCfg, active.length);
+        const aheadDesc = pos.ahead === 0
+          ? 'es el próximo en pasar'
+          : (pos.ahead === 1 ? `tiene 1 ${unitSing} delante` : `tiene ${pos.ahead} ${unitPlur} delante`);
+        myStatusLine = `ESTE CLIENTE YA TIENE TURNO ACTIVO: Turno #${mine.ticket_number} (${mine.customer_name}), ${aheadDesc} (demora aprox. ${pos.etaMin} min). ${pos.ahead > 0 ? 'TODAVÍA NO ES SU TURNO: PROHIBIDO decirle que pase directo o que lo acomodan enseguida; recordale que le avisamos cuando falten ' + (qCfg.notify_when_ahead || 2) + '.' : ''}`;
+      }
+    }
+
+    const perBarberStr = qCfg.barbers.length >= 2
+      ? `\n- Espera por opción: ${qCfg.barbers.map((b) => `${b}: ${stats.per_barber?.[b] || 0}`).join(' | ')}`
+      : '';
+
+    const waitRule = stats.waiting_count > 0 || stats.est_wait_min > 0
+      ? `HAY ESPERA ACTUALMENTE (${stats.waiting_count} ${stats.waiting_count === 1 ? unitSing : unitPlur} esperando, ~${stats.est_wait_min} min aprox.). OBLIGATORIO mencionarlo desde tu primera respuesta si pregunta precios, horarios o dice que viene ("yendo", "ahora paso", "estoy en camino"). PROHIBIDO decir "te esperamos", "venite tranqui" o "te acomodamos enseguida".`
+      : `Actualmente NO hay espera en la fila (0 esperando${active.length > 0 ? `, ${active.length} en atención` : ''}). Igual ofrecele anotarlo con su nombre si está por venir para guardarle lugar.`;
+
+    return `
+ESTADO ACTUAL REAL DE LA FILA DE HOY (CONSULTADO RECIÉN EN TIEMPO REAL — DATO OFICIAL):
+- En fila esperando ahora: ${stats.waiting_count} ${stats.waiting_count === 1 ? unitSing : unitPlur}
+- En atención ahora (${slotWord}): ${active.length}
+- Demora estimada real para alguien que se anota ahora: ${stats.est_wait_min > 0 ? `~${stats.est_wait_min} min` : 'sin espera'}${perBarberStr}
+- Estado de este cliente: ${myStatusLine}
+- DIRECTIVA OBLIGATORIA: ${waitRule}
+`.trim();
+  } catch {
+    return '';
+  }
+}
+
+function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligible = false, channel = 'whatsapp', liveQueueSection = '' } = {}) {
   const config = tenant.agent_config || {};
   const requiredSlots = Array.isArray(config?.qualification?.required_slots)
     ? config.qualification.required_slots
@@ -2605,7 +2667,7 @@ FORMATO ESCRITO:
 
   return `
 ${verticalSection}
-${vetSection}
+${vetSection}${liveQueueSection ? `\n${liveQueueSection}\n` : ''}
 FECHA Y HORA LOCAL ACTUAL DEL NEGOCIO: ${localNow}
 
 TONO, CRITERIO Y NATURALIDAD HUMANA:
@@ -3872,11 +3934,12 @@ export async function runArmOrchestrator(env, input) {
     voiceMode === 'always' || (voiceMode === 'mirror' && effectiveMediaType === 'audio');
 
   const { tools, allowedSlotKeys } = buildToolDefinitions(tenant, channel);
+  const liveQueueSection = await buildLiveQueuePromptBlock(env, tenant, input.externalUserId || contact.external_id || '');
   const systemPrompt = buildSystemPrompt(
     tenant,
     contact.memory_summary || '',
     conversation.collected_slots || {},
-    { voiceEligible, channel }
+    { voiceEligible, channel, liveQueueSection }
   );
 
   const messages = [{ role: 'system', content: systemPrompt }, ...historyMessages];
