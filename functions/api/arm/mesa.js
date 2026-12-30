@@ -6,6 +6,15 @@
 //  4) Umbrales configurables de exceso (monto máximo, total de platos, máximo unidades del mismo ítem)
 //  5) Cuarentena en 'fraud_review' (NO entra a cocina) + Alerta inmediata por WhatsApp al encargado
 
+import {
+  getMpSecrets,
+  getMpPublicStatus,
+  testMpAccessToken,
+  createMpPreference,
+  fetchMpPayment,
+  applyVerifiedMpPayment,
+} from './mp-checkout.js';
+
 const GRAPH_API_VERSION = 'v22.0';
 const AR_OFFSET_MS = -3 * 60 * 60 * 1000;
 const GASTRO_HINT_RE = /gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger|hamburg|cafe|cafeter|empanad/i;
@@ -395,6 +404,7 @@ export async function onRequestGet({ request, env }) {
         security: {
           require_pin: guardrails.require_pin,
           require_prepayment: guardrails.require_prepayment,
+          mp_checkout_enabled: getMpSecrets(tenant).enabled,
         },
         payment_url: guardrails.payment_url || '',
         payment_alias: guardrails.payment_alias || '',
@@ -443,6 +453,7 @@ export async function onRequestGet({ request, env }) {
         vertical: tenant.vertical || 'gastronomia',
       },
       guardrails,
+      mp_checkout: getMpPublicStatus(tenant, origin),
       require_payment_before_kitchen: Boolean(tenant.agent_config?.require_payment_before_kitchen),
       stats: {
         flagged_count: flaggedOrders.length,
@@ -603,11 +614,15 @@ export async function onRequestPost({ request, env }) {
       const itemsSummary = verifiedItems.map((i) => `${i.qty}x ${i.name}`).join(', ');
       const clientFp = String(body.client_fingerprint || request.headers.get('cf-connecting-ip') || '').slice(0, 80);
 
+      const mpSecrets = getMpSecrets(tenant);
+      const wantsMpCheckout = mpSecrets.enabled && (paymentMethod === 'mercadopago' || guardrails.require_prepayment);
+
       // CANDADO 5: Si está marcado como sospechoso/excesivo -> CUARENTENA ('fraud_review'), NO entra a cocina
+      // Si eligió Mercado Pago Checkout Pro -> queda en 'pending_payment' hasta acreditación verificada por API de MP
       const orderStatus = isFlagged
         ? 'fraud_review'
-        : (guardrails.require_prepayment ? 'pending_payment' : 'kitchen');
-      const paymentStatus = guardrails.require_prepayment ? 'pending' : 'cash_on_delivery';
+        : ((guardrails.require_prepayment || wantsMpCheckout) ? 'pending_payment' : 'kitchen');
+      const paymentStatus = (guardrails.require_prepayment || wantsMpCheckout) ? 'pending' : 'cash_on_delivery';
       const nowIso = new Date().toISOString();
 
       const createdRows = await sbReq(env, 'POST', 'arm_orders', {
@@ -649,6 +664,28 @@ export async function onRequestPost({ request, env }) {
         await sendOwnerWhatsAppAlert(env, tenant, guardrails.alert_whatsapp, alertLines.join('\n')).catch(() => {});
       }
 
+      let mpCheckoutUrl = '';
+      let mpPreferenceError = '';
+      if (wantsMpCheckout && order?.id) {
+        const origin = new URL(request.url).origin;
+        const backBaseUrl = `${origin}/arm-mesa?slug=${encodeURIComponent(tenant.slug)}&mesa=${encodeURIComponent(mesa)}&token=${encodeURIComponent(body.token)}`;
+        const webhookUrl = `${origin}/api/arm/mp-webhook?tenant=${encodeURIComponent(tenant.slug)}`;
+        const pref = await createMpPreference(mpSecrets.access_token, {
+          tenant,
+          order,
+          items: verifiedItems,
+          mesa,
+          backBaseUrl,
+          webhookUrl,
+        });
+        if (pref.ok && pref.checkout_url) {
+          mpCheckoutUrl = pref.checkout_url;
+        } else {
+          mpPreferenceError = pref.error || 'No se pudo generar el pago de Mercado Pago';
+          console.error('Error creando preferencia MP:', mpPreferenceError);
+        }
+      }
+
       return json({
         ok: true,
         order: {
@@ -661,16 +698,64 @@ export async function onRequestPost({ request, env }) {
           currency,
           items_summary: itemsSummary,
         },
+        mp_checkout_url: mpCheckoutUrl,
+        mp_error: mpPreferenceError || null,
         payment_url: guardrails.payment_url || '',
         payment_alias: guardrails.payment_alias || '',
         payment_holder: guardrails.payment_holder || '',
         public_wa_number: guardrails.public_wa_number || '',
         google_review_url: getReviewUrl(tenant),
-        message: isFlagged
+        message: isFlagged && !mpCheckoutUrl
           ? `Recibimos tu pedido #${order?.order_number || ''} en Mesa ${mesa}. Por el volumen o monto, el encargado lo confirmará en un instante antes de pasarlo a cocina.`
-          : (guardrails.require_prepayment
-              ? `Pedido #${order?.order_number || ''} registrado para Mesa ${mesa}. Aboná para enviarlo directo a cocina.`
-              : `¡Listo! Tu pedido #${order?.order_number || ''} ya entró directo a cocina para Mesa ${mesa}.`),
+          : (mpCheckoutUrl
+              ? `Pedido #${order?.order_number || ''} listo para pagar. Tocá el botón de Mercado Pago y apenas se acredite entra directo a cocina.`
+              : (guardrails.require_prepayment
+                  ? `Pedido #${order?.order_number || ''} registrado para Mesa ${mesa}. Aboná para enviarlo directo a cocina.`
+                  : `¡Listo! Tu pedido #${order?.order_number || ''} ya entró directo a cocina para Mesa ${mesa}.`)),
+      });
+    }
+
+    if (action === 'verify_mp_payment') {
+      const access = await resolvePublicTableAccess(env, body.slug, body.mesa, body.token);
+      if (!access.ok) return json({ ok: false, error: access.error }, access.status);
+
+      const { tenant } = access;
+      const orderId = String(body.order_id || '').trim();
+      const paymentId = String(body.payment_id || '').replace(/\D/g, '').trim();
+      if (!orderId) return json({ ok: false, error: 'Falta order_id.' }, 400);
+
+      const rows = (await sbReq(
+        env,
+        'GET',
+        `arm_orders?select=*&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&limit=1`
+      )) || [];
+      const order = rows[0];
+      if (!order) return json({ ok: false, error: 'Pedido no encontrado.' }, 404);
+
+      if (order.payment_status === 'paid') {
+        return json({ ok: true, approved: true, already_paid: true, order });
+      }
+
+      const secrets = getMpSecrets(tenant);
+      if (!secrets.enabled || !secrets.access_token || !paymentId) {
+        return json({ ok: true, approved: false, order });
+      }
+
+      const mpRes = await fetchMpPayment(secrets.access_token, paymentId);
+      if (!mpRes.ok || !mpRes.payment) {
+        return json({ ok: true, approved: false, order, note: mpRes.error || '' });
+      }
+
+      const applied = await applyVerifiedMpPayment(env, tenant, order, mpRes.payment);
+      if (!applied.ok) {
+        return json({ ok: false, error: applied.error || 'Pago no válido' }, 400);
+      }
+
+      return json({
+        ok: true,
+        approved: Boolean(applied.approved),
+        mp_status: mpRes.payment.status,
+        order: applied.order || order,
       });
     }
 
@@ -811,6 +896,48 @@ export async function onRequestPost({ request, env }) {
       });
 
       return json({ ok: true, guardrails: nextGuardrails });
+    }
+
+    if (action === 'save_mp_config') {
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const prevMp = prevCfg.mp_checkout && typeof prevCfg.mp_checkout === 'object' ? prevCfg.mp_checkout : {};
+
+      const newTok = String(body.access_token || '').trim();
+      const newSec = String(body.webhook_secret || '').trim();
+      const clearTok = Boolean(body.clear_token);
+      const clearSec = Boolean(body.clear_secret);
+
+      const finalTok = clearTok ? '' : (newTok || String(prevMp.access_token || '').trim());
+      const finalSec = clearSec ? '' : (newSec || String(prevMp.webhook_secret || '').trim());
+      const enabled = Boolean(body.enabled) && Boolean(finalTok);
+
+      const nextCfg = {
+        ...prevCfg,
+        mp_checkout: {
+          enabled,
+          access_token: finalTok,
+          webhook_secret: finalSec,
+          updated_at: nowIso,
+        },
+      };
+
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: nextCfg,
+        updated_at: nowIso,
+      });
+
+      const origin = new URL(request.url).origin;
+      return json({
+        ok: true,
+        mp_checkout: getMpPublicStatus({ ...tenant, agent_config: nextCfg }, origin),
+      });
+    }
+
+    if (action === 'test_mp_connection') {
+      const secrets = getMpSecrets(tenant);
+      const tokToTest = String(body.access_token || '').trim() || secrets.access_token;
+      const result = await testMpAccessToken(tokToTest);
+      return json(result, result.ok ? 200 : 200);
     }
 
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);
