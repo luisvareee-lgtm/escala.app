@@ -724,6 +724,16 @@
       if (phoneInput && !phoneInput.value.trim() && state.demoPhoneNumberId) {
         phoneInput.value = state.demoPhoneNumberId;
       }
+      const vertSel = $('selNewDemoVertical');
+      if (vertSel && Array.isArray(res.presets) && res.presets.length > 0) {
+        const prevVal = vertSel.value;
+        vertSel.innerHTML = res.presets
+          .map((p) => `<option value="${esc(p.key)}">${esc(p.label)}</option>`)
+          .join('');
+        if (prevVal && res.presets.some((p) => p.key === prevVal)) {
+          vertSel.value = prevVal;
+        }
+      }
       renderDemoTenants();
     } catch (err) {
       if (listBox) listBox.innerHTML = `<div class="warn-box">${esc(err.message)}</div>`;
