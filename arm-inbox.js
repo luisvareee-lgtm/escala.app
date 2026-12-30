@@ -269,15 +269,18 @@
     lbl.textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
   }
 
-  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos']);
+  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal']);
   const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
-  const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|cancha|futbol|padel|peloter|salon|alquiler|event|catering|music|show|servic|tecnic|taller|plomer|electr|aire|reparac/i;
+  const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|cancha|futbol|padel|peloter|salon|alquiler|event|catering|music|show|servic|tecnic|taller|plomer|electr|aire|reparac|jur[ií]dic|abogad|derecho|legal/i;
 
   function detectPanelVerticalProfile() {
     const mods = state.modules || {};
     const v = String(state.tenantVertical || '').toLowerCase().trim();
     const label = `${v} ${state.tenantName || ''} ${state.tenant || ''}`.toLowerCase();
 
+    if (mods.legal_cases === true || /jur[ií]dic|abogad|derecho|amparo|letrad|legal/.test(label)) {
+      return 'juridico';
+    }
     if (mods.kitchen_kds === true || /gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger|hamburg|empanad/.test(label)) {
       return 'gastronomia';
     }
@@ -352,6 +355,12 @@
       { label: 'Seña confirmada', text: '¡Recibí la seña! Ya quedó bloqueada tu reserva.' },
       { label: 'Consultar fecha', text: '¿Para qué día, horario y cantidad aproximada de personas estás buscando?' },
     ],
+    juridico: [
+      { label: 'Tomo la consulta', text: 'Hola, ya reviso tu mensaje y la documentación personalmente para darte una devolución precisa.' },
+      { label: 'Pedir documental', text: 'Para avanzar con el análisis necesitaremos foto o PDF de la orden médica vigente, credencial y reclamo/negativa previa (o cartas documento si es laboral).' },
+      { label: 'Coordinar Meet', text: 'Si te parece, coordinamos una entrevista por Google Meet para repasar el expediente y definir estrategia.' },
+      { label: 'Recibido en carpeta', text: 'Recibida la documentación, ya la sumamos a tu carpeta y te avisamos apenas tengamos novedades del juzgado.' },
+    ],
     comercio: [
       { label: 'Ya te atiendo', text: '¡Hola! Ya tomo tu consulta personalmente por acá.' },
       { label: 'Chequeo stock', text: 'Déjame confirmar stock en el local y te respondo en 1 minuto.' },
@@ -366,6 +375,7 @@
     salud: '¡Hola{nombre}! Gracias por tu visita 🙌 Si tenés 10 segundos y nos dejás tu opinión en Google sobre la atención, nos ayudás un montón:\n\n{url}',
     tecnicos: '¡Hola{nombre}! Gracias por elegirnos 🙌 Si tenés 10 segundos y nos contás en Google cómo resultó el servicio técnico, nos ayudás un montón:\n\n{url}',
     alquileres: '¡Hola{nombre}! Gracias por venir 🙌 Si tenés 10 segundos y nos contás en Google cómo la pasaron, nos ayudás un montón:\n\n{url}',
+    juridico: 'Hola{nombre}, muchas gracias por la confianza depositada en el estudio. Si querés dejarnos una breve reseña en Google sobre la atención y el acompañamiento en tu caso, nos ayudaría mucho:\n\n{url}',
   };
 
   function getDefaultReviewTemplate() {
@@ -401,6 +411,7 @@
         veterinaria: 'BANO-CH;Baño y corte perro chico;25000;;999;Hasta 10 kg · 60 min;service;ARS',
         tecnicos: 'VIS-DIAG;Visita técnica a domicilio;20000;;999;Diagnóstico en zona;service;ARS',
         corralon: 'CEM-50KG;Cemento Loma Negra 50kg;11500;10500;200;Bolsa 50kg;product;ARS',
+        juridico: 'CONS-INI;Entrevista inicial de evaluación (Meet);35000;;999;Análisis de documental y encuadre legal · 45 min;service;ARS',
       };
       catTa.placeholder = catHints[prof] || 'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo';
     }
@@ -452,6 +463,9 @@
     toggleHidden('btnQueueMenu', !showQueue);
     toggleHidden('btnGoTables', !showTables);
     toggleHidden('btnTablesMenu', !showTables);
+    const showLegal = detectPanelVerticalProfile() === 'juridico';
+    toggleHidden('btnGoLegal', !showLegal);
+    toggleHidden('btnLegalMenu', !showLegal);
     const showResults = state.accessRole === 'admin' || Boolean(state.resultsEnabled);
     toggleHidden('btnGoResults', !showResults);
     toggleHidden('btnResultsMenu', !showResults);
@@ -998,6 +1012,15 @@
         'BANO-CH;Bano y corte perro chico (hasta 10kg);25000;;999;Duracion 60 min. Incluye corte de unas y oidos;service;ARS;',
         'BANO-MED;Bano y corte perro mediano (10 a 25kg);35000;;999;Duracion 60 min. Incluye desenredado basico;service;ARS;',
         'CONS-VET;Consulta veterinaria clinica;22000;;999;Duracion 30 min. Atencion clinica general;service;ARS;',
+      ];
+    } else if (/jur[ií]dic|abogad|derecho|amparo|letrad|legal/.test(vFull)) {
+      rows = [
+        'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
+        'CONS-INI;Entrevista inicial de evaluacion (Google Meet);35000;;999;Revision de documental y encuadre juridico (45 min);service;ARS;',
+        'AMP-SAL;Amparo de salud y medida cautelar;0;;999;Cobertura de protesis, sillas, medicacion, hidroterapia y prestaciones ante obras sociales y prepagas;service;ARS;',
+        'LAB-TCL;Asesoramiento laboral e intercambio telegrafico;0;;999;Redaccion de telegramas (TCL), licencias medicas, teletrabajo, ART y despidos;service;ARS;',
+        'POL-CONF;Confidencialidad y secreto profesional;0;;999;Documentacion resguardada bajo secreto profesional exclusivamente para evaluacion del caso;policy;ARS;',
+        'POL-JUR;Jurisdicciones y modalidad;0;;999;Litigios en CABA (PJN) y Provincia de Buenos Aires (SCBA). Entrevistas por Meet o presenciales con turno;policy;ARS;',
       ];
     } else if (/gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger/.test(vFull)) {
       rows = [
@@ -2518,6 +2541,343 @@
     toggleHidden('resultsModalBackdrop', true);
   }
 
+
+  // =========================================================================
+  // MÓDULO ESTUDIO JURÍDICO — EXPEDIENTES, CÉDULAS PDF Y PLAZOS (v50)
+  // =========================================================================
+  async function apiLegal(path, options = {}) {
+    const headers = {
+      'x-arm-key': state.key,
+      ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+      ...(options.headers || {}),
+    };
+    const res = await fetch(path, { ...options, headers });
+    const raw = await res.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderLegalBody() {
+    const body = $('legListBody');
+    if (!body) return;
+    const tab = state.legalTab || 'deadlines';
+    const cases = state.legalCases || [];
+    const deadlines = state.legalDeadlines || [];
+    const caseById = new Map(cases.map((c) => [c.id, c]));
+    const html = [];
+
+    if (tab === 'deadlines') {
+      const pendingVal = deadlines.filter((d) => d.status === 'pending_validation');
+      const active = deadlines.filter((d) => d.status === 'active');
+      const done = deadlines.filter((d) => d.status === 'completed').slice(0, 12);
+
+      if (pendingVal.length === 0 && active.length === 0 && done.length === 0) {
+        body.innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin vencimientos ni cédulas cargadas todavía. Tocá <b>+ Leer cédula / PDF</b> arriba para analizar un proveído o carta documento.</div>';
+        return;
+      }
+
+      const renderDlCard = (d) => {
+        const linkedCase = d.case_id ? caseById.get(d.case_id) : null;
+        const isPend = d.status === 'pending_validation';
+        const isDone = d.status === 'completed';
+        const sb = d.summary_4_blocks && typeof d.summary_4_blocks === 'object' ? d.summary_4_blocks : {};
+        const bdown = Array.isArray(d.computation_breakdown) ? d.computation_breakdown : [];
+        const badgeCls = isDone ? 'badge-emerald' : (isPend ? 'badge-amber' : 'badge-blue');
+        const badgeTxt = isDone ? 'Presentado' : (isPend ? 'Falta validar letrado' : 'Validado');
+        return `
+          <div style="background:var(--surface-elevated);border:1px solid ${isPend ? 'rgba(245,158,11,0.45)' : 'var(--border)'};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:7px;opacity:${isDone ? '0.68' : '1'};">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+              <div style="flex:1;min-width:180px;">
+                <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span>${esc(d.title)}</span>
+                  <span class="badge ${badgeCls}">${esc(badgeTxt)}</span>
+                  ${d.is_urgent ? '<span class="badge badge-rose">Urgente</span>' : ''}
+                </div>
+                <div style="font-size:12px;color:var(--text-soft);margin-top:3px;">
+                  Vence: <b>${esc(d.due_date)}</b> · ${esc(d.jurisdiction)}${d.assigned_lawyer ? ` · ${esc(d.assigned_lawyer)}` : ''}
+                </div>
+                ${linkedCase ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Expte. ${esc(linkedCase.case_number || 's/n')} — ${esc(linkedCase.caratula)}</div>` : ''}
+                ${d.grace_deadline_label ? `<div style="font-size:11.5px;color:var(--amber-ink);margin-top:3px;">Gracia: ${esc(d.grace_deadline_label)}</div>` : ''}
+              </div>
+            </div>
+            ${sb.que_resolvio || sb.accion_exigida ? `
+              <div style="font-size:11.5px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:3px;line-height:1.4;">
+                ${sb.que_resolvio ? `<div><b>Resolvió:</b> ${esc(sb.que_resolvio)}</div>` : ''}
+                ${sb.accion_exigida ? `<div><b>Acción:</b> ${esc(sb.accion_exigida)}</div>` : ''}
+                ${sb.documentacion_requerida ? `<div><b>Documental:</b> ${esc(sb.documentacion_requerida)}</div>` : ''}
+                ${sb.apercibimiento ? `<div><b>Apercibimiento:</b> ${esc(sb.apercibimiento)}</div>` : ''}
+              </div>
+            ` : ''}
+            ${bdown.length ? `<div style="font-size:11px;color:var(--muted);line-height:1.35;">${bdown.map((l) => esc(l)).join('<br/>')}</div>` : ''}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              ${isPend ? `<button type="button" class="btn-emerald btn-sm leg-dl-val" data-id="${esc(d.id)}">✓ Validar cómputo</button>` : ''}
+              ${!isDone ? `<button type="button" class="btn-primary btn-sm leg-dl-done" data-id="${esc(d.id)}">✓ Escrito presentado</button>` : ''}
+              <button type="button" class="btn-ghost btn-sm leg-dl-del" data-id="${esc(d.id)}" style="border:1px solid rgba(244,63,94,0.35);color:var(--rose-ink);">Eliminar</button>
+            </div>
+          </div>
+        `;
+      };
+
+      if (pendingVal.length) {
+        html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--amber-ink);">Pendientes de validación del letrado (${pendingVal.length})</div>`);
+        pendingVal.forEach((d) => html.push(renderDlCard(d)));
+      }
+      if (active.length) {
+        html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:4px;">Vencimientos activos (${active.length})</div>`);
+        active.forEach((d) => html.push(renderDlCard(d)));
+      }
+      if (done.length) {
+        html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:4px;">Cumplidos recientes (${done.length})</div>`);
+        done.forEach((d) => html.push(renderDlCard(d)));
+      }
+    } else {
+      if (cases.length === 0) {
+        body.innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin expedientes cargados todavía. Tocá <b>+ Nuevo expediente</b> arriba para abrir una carpeta de Salud o Laboral.</div>';
+        return;
+      }
+      for (const c of cases) {
+        const list = Array.isArray(c.checklist) ? c.checklist : [];
+        const okCount = list.filter((x) => x.done).length;
+        const checklistHtml = list.map((it, idx) => `
+          <label style="display:flex;align-items:flex-start;gap:7px;font-size:12px;color:${it.done ? 'var(--muted)' : 'var(--text)'};text-decoration:${it.done ? 'line-through' : 'none'};cursor:pointer;">
+            <input type="checkbox" class="leg-chk-doc" data-case="${esc(c.id)}" data-idx="${idx}" ${it.done ? 'checked' : ''} style="margin-top:2px;" />
+            <span>${esc(it.label)}</span>
+          </label>
+        `).join('');
+
+        html.push(`
+          <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:11px 12px;display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+              <div style="flex:1;min-width:190px;">
+                <div style="font-size:13.5px;font-weight:700;">${esc(c.caratula)}</div>
+                <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">
+                  Expte. ${esc(c.case_number || 'Pre-judicial')} · ${esc(String(c.fuero || '').toUpperCase())} · ${esc(c.jurisdiction)}${c.court_name ? ` · ${esc(c.court_name)}` : ''}
+                </div>
+                <div style="font-size:12px;color:var(--text-soft);margin-top:2px;">
+                  Cliente: <b>${esc(c.client_name)}</b>${c.counterparty ? ` · Contraparte: ${esc(c.counterparty)}` : ''}
+                </div>
+              </div>
+              <select class="btn-sm leg-case-st" data-id="${esc(c.id)}" style="padding:5px 7px;font-size:11.5px;">
+                <option value="admision" ${c.status === 'admision' ? 'selected' : ''}>Admisión</option>
+                <option value="intercambio_previo" ${c.status === 'intercambio_previo' ? 'selected' : ''}>Intercambio previo</option>
+                <option value="en_tramite" ${c.status === 'en_tramite' ? 'selected' : ''}>En trámite</option>
+                <option value="cautelar_vigente" ${c.status === 'cautelar_vigente' ? 'selected' : ''}>Cautelar vigente</option>
+                <option value="sentencia" ${c.status === 'sentencia' ? 'selected' : ''}>Sentencia</option>
+                <option value="cerrado" ${c.status === 'cerrado' ? 'selected' : ''}>Cerrado</option>
+              </select>
+            </div>
+            <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;">
+              <div style="font-size:11px;font-weight:700;color:var(--muted);">CHECKLIST DOCUMENTAL (${okCount}/${list.length})</div>
+              ${checklistHtml}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              ${c.client_phone && okCount < list.length ? `<button type="button" class="btn-emerald btn-sm leg-case-remind" data-id="${esc(c.id)}">Pedir faltantes por WA</button>` : ''}
+              <button type="button" class="btn-sm leg-case-dossier" data-id="${esc(c.id)}">Copiar ficha completa</button>
+              <button type="button" class="btn-ghost btn-sm leg-case-del" data-id="${esc(c.id)}" style="border:1px solid rgba(244,63,94,0.35);color:var(--rose-ink);">Eliminar</button>
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    body.innerHTML = html.join('');
+
+    body.querySelectorAll('.leg-dl-val').forEach((b) => {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'validate_deadline', id: b.dataset.id, operator_name: state.operator }),
+          });
+          showToast('Cómputo validado y confirmado.', 'success');
+          loadEmbeddedLegal(true);
+        } catch (err) { showToast(err.message, 'error'); b.disabled = false; }
+      });
+    });
+
+    body.querySelectorAll('.leg-dl-done').forEach((b) => {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'complete_deadline', id: b.dataset.id }),
+          });
+          showToast('Marcado como Escrito presentado.', 'success');
+          loadEmbeddedLegal(true);
+        } catch (err) { showToast(err.message, 'error'); b.disabled = false; }
+      });
+    });
+
+    body.querySelectorAll('.leg-dl-del').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm('¿Eliminar este vencimiento?')) return;
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'delete_deadline', id: b.dataset.id }),
+          });
+          showToast('Vencimiento eliminado.', 'info');
+          loadEmbeddedLegal(true);
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+
+    body.querySelectorAll('.leg-chk-doc').forEach((chk) => {
+      chk.addEventListener('change', async () => {
+        const c = (state.legalCases || []).find((x) => x.id === chk.dataset.case);
+        if (!c || !Array.isArray(c.checklist)) return;
+        const idx = Number(chk.dataset.idx);
+        const nextList = c.checklist.map((item, i) => i === idx ? { ...item, done: Boolean(chk.checked) } : item);
+        c.checklist = nextList;
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'update_case', id: c.id, checklist: nextList }),
+          });
+          renderLegalBody();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+
+    body.querySelectorAll('.leg-case-st').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'update_case', id: sel.dataset.id, status: sel.value }),
+          });
+          showToast('Estado procesal actualizado.', 'success');
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+
+    body.querySelectorAll('.leg-case-remind').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm('¿Enviar recordatorio por WhatsApp al cliente con los documentos pendientes?')) return;
+        b.disabled = true;
+        try {
+          const r = await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'send_client_doc_reminder', case_id: b.dataset.id }),
+          });
+          showToast(`Recordatorio enviado (${r.pending_count} ítems pendientes).`, 'success');
+        } catch (err) { showToast(err.message, 'error'); }
+        finally { b.disabled = false; }
+      });
+    });
+
+    body.querySelectorAll('.leg-case-dossier').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          const r = await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'compile_case_dossier', case_id: b.dataset.id }),
+          });
+          await navigator.clipboard.writeText(r.dossier || '');
+          showToast('Ficha completa del expediente copiada al portapapeles.', 'success');
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+
+    body.querySelectorAll('.leg-case-del').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm('¿Eliminar este expediente y sus vencimientos asociados?')) return;
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'delete_case', id: b.dataset.id }),
+          });
+          showToast('Expediente eliminado.', 'info');
+          loadEmbeddedLegal(true);
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+  }
+
+  async function loadEmbeddedLegal(silent = false) {
+    const body = $('legListBody');
+    if (!body) return;
+    if (!silent) {
+      body.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Cargando expedientes y plazos...</div>';
+    }
+    try {
+      const data = await apiLegal('/api/arm/legal');
+      state.legalCases = data.cases || [];
+      state.legalDeadlines = data.deadlines || [];
+      state.legalConfig = data.config || {};
+      const st = data.stats || {};
+
+      const badge = $('legStatsBadge');
+      if (badge) {
+        if (st.urgent_72h > 0) {
+          badge.className = 'badge badge-rose';
+          badge.textContent = `${st.urgent_72h} vence ≤72h · ${st.cases_active || 0} exp.`;
+        } else if (st.pending_validation > 0) {
+          badge.className = 'badge badge-amber';
+          badge.textContent = `${st.pending_validation} por validar · ${st.cases_active || 0} exp.`;
+        } else {
+          badge.className = 'badge badge-emerald';
+          badge.textContent = `${st.deadlines_open || 0} plazos · ${st.cases_active || 0} exp.`;
+        }
+      }
+
+      const sel = $('legPdfCaseSel');
+      if (sel) {
+        const prev = sel.value || '';
+        sel.innerHTML = '<option value="">Sin vincular a expediente</option>' +
+          state.legalCases.map((c) => `<option value="${esc(c.id)}">${esc(c.case_number ? `${c.case_number} · ` : '')}${esc(c.caratula.slice(0, 48))}</option>`).join('');
+        if (prev) sel.value = prev;
+      }
+
+      const cfg = state.legalConfig;
+      if ($('legCfgForm') && $('legCfgForm').classList.contains('hidden')) {
+        if ($('legCfgJuris')) $('legCfgJuris').value = cfg.default_jurisdiction || 'PJN_NACION';
+        if ($('legCfgPartnerName')) $('legCfgPartnerName').value = cfg.partner_name || '';
+        if ($('legCfgPartnerWa')) $('legCfgPartnerWa').value = cfg.partner_whatsapp || '';
+        if ($('legCfgLawyers')) $('legCfgLawyers').value = (cfg.lawyers || []).join(', ');
+        if ($('legCfgHolidays')) $('legCfgHolidays').value = (cfg.custom_holidays || []).join(', ');
+      }
+      if ($('legPdfJuris') && cfg.default_jurisdiction) $('legPdfJuris').value = cfg.default_jurisdiction;
+      if ($('legCaseJuris') && cfg.default_jurisdiction) $('legCaseJuris').value = cfg.default_jurisdiction;
+
+      renderLegalBody();
+    } catch (err) {
+      body.innerHTML = `<div style="padding:16px;color:#fda4af;font-size:12.5px;">${esc(err.message)}</div>`;
+    }
+  }
+
+  function openLegalModal() {
+    toggleHidden('moreMenu', true);
+    toggleHidden('legalModalBackdrop', false);
+    if (!state.legalTab) state.legalTab = 'deadlines';
+    loadEmbeddedLegal(false);
+  }
+
+  function closeLegalModal() {
+    toggleHidden('legalModalBackdrop', true);
+  }
+
   function init() {
     try {
       applyTheme(state.theme, false);
@@ -2529,6 +2889,217 @@
       on('btnGoAgenda', 'click', openAgendaModal);
       on('btnGoQueue', 'click', openQueueModal);
       on('btnGoTables', 'click', openTablesModal);
+      on('btnGoLegal', 'click', openLegalModal);
+      on('btnLegalMenu', 'click', openLegalModal);
+      on('btnCloseLegalModal', 'click', closeLegalModal);
+      on('legalModalBackdrop', 'click', (e) => { if (e.target === $('legalModalBackdrop')) closeLegalModal(); });
+      on('btnLegRefresh', 'click', () => loadEmbeddedLegal(false));
+
+      const toggleLegPanel = (targetId) => {
+        ['legPdfBox', 'legCaseForm', 'legCfgForm'].forEach((id) => {
+          const el = $(id);
+          if (!el) return;
+          if (id === targetId) el.classList.toggle('hidden');
+          else el.classList.add('hidden');
+        });
+        const sc = $('legScrollArea');
+        if (sc) sc.scrollTop = 0;
+      };
+      on('btnLegTogglePdf', 'click', () => toggleLegPanel('legPdfBox'));
+      on('btnLegToggleNewCase', 'click', () => toggleLegPanel('legCaseForm'));
+      on('btnLegToggleCfg', 'click', () => toggleLegPanel('legCfgForm'));
+      on('btnLegCaseCancel', 'click', () => toggleHidden('legCaseForm', true));
+      on('btnLegCfgCancel', 'click', () => toggleHidden('legCfgForm', true));
+      on('btnLegDlCancel', 'click', () => {
+        toggleHidden('legSaveDlForm', true);
+        state.lastParsedLegal = null;
+      });
+
+      document.querySelectorAll('.leg-tab-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.legalTab = b.dataset.tab || 'deadlines';
+          document.querySelectorAll('.leg-tab-btn').forEach((x) => {
+            x.classList.toggle('btn-primary', (x.dataset.tab || 'deadlines') === state.legalTab);
+          });
+          renderLegalBody();
+        });
+      });
+
+      on('btnLegAnalyzePdf', 'click', async () => {
+        const file = $('inpLegPdfFile')?.files?.[0];
+        if (!file) return showToast('Seleccioná un PDF o foto de cédula/documento primero.', 'info');
+        const btn = $('btnLegAnalyzePdf');
+        const stEl = $('legPdfStatus');
+        if (btn) { btn.disabled = true; btn.textContent = 'Analizando...'; }
+        if (stEl) { stEl.classList.remove('hidden'); stEl.textContent = 'Leyendo documento y aplicando reglas procesales...'; }
+        try {
+          const dataUrl = await fileToBase64(file);
+          const res = await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'analyze_pdf_cedula',
+              file_name: file.name,
+              mime_type: file.type || 'application/pdf',
+              base64_data: dataUrl,
+              override_jurisdiction: $('legPdfJuris')?.value || '',
+            }),
+          });
+          const ex = res.extracted || {};
+          const comp = res.computation || {};
+          state.lastParsedLegal = { extracted: ex, computation: comp };
+
+          if ($('legDlTitle')) $('legDlTitle').value = ex.titulo_corto || file.name.replace(/\.[^.]+$/, '');
+          if ($('legDlDueDate')) $('legDlDueDate').value = comp.due_date || '';
+          if ($('legDlDays')) $('legDlDays').value = String(ex.plazo_dias || 5);
+          if ($('legDlLawyer')) $('legDlLawyer').value = state.legalConfig?.partner_name || '';
+          if ($('legDlGraceBox')) $('legDlGraceBox').textContent = `Plazo de gracia: ${comp.grace_deadline_label || 'Verificar según jurisdicción'}`;
+          if ($('legDlBreakdownBox')) $('legDlBreakdownBox').textContent = (comp.breakdown || []).join('\n');
+
+          const sb = ex.resumen_4_bloques || {};
+          if ($('legDlSummaryBox')) {
+            $('legDlSummaryBox').innerHTML = [
+              sb.que_resolvio ? `<div><b>Qué resolvió:</b> ${esc(sb.que_resolvio)}</div>` : '',
+              sb.accion_exigida ? `<div><b>Acción exigida:</b> ${esc(sb.accion_exigida)}</div>` : '',
+              sb.documentacion_requerida ? `<div><b>Documental:</b> ${esc(sb.documentacion_requerida)}</div>` : '',
+              sb.apercibimiento ? `<div><b>Apercibimiento:</b> ${esc(sb.apercibimiento)}</div>` : '',
+            ].filter(Boolean).join('') || 'Documento analizado.';
+          }
+
+          if ($('legDlValidateNow')) $('legDlValidateNow').checked = false;
+          toggleHidden('legSaveDlForm', false);
+          if (stEl) stEl.textContent = 'Listo: revisá el cómputo y guardalo en tu agenda de vencimientos.';
+        } catch (err) {
+          if (stEl) stEl.textContent = err.message;
+          showToast(err.message, 'error', 6000);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Analizar y computar'; }
+        }
+      });
+
+      on('legSaveDlForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnLegDlSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        const parsed = state.lastParsedLegal || {};
+        const ex = parsed.extracted || {};
+        const comp = parsed.computation || {};
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'create_deadline',
+              case_id: $('legPdfCaseSel')?.value || null,
+              title: $('legDlTitle')?.value?.trim() || '',
+              doc_type: ex.doc_type || 'cedula_electronica',
+              jurisdiction: comp.jurisdiction || $('legPdfJuris')?.value || 'PJN_NACION',
+              is_urgent: Boolean(ex.es_urgente),
+              notified_at: comp.notified_ymd || '',
+              days_term: Number($('legDlDays')?.value || 5),
+              due_date: $('legDlDueDate')?.value || '',
+              grace_deadline_label: comp.grace_deadline_label || '',
+              computation_breakdown: comp.breakdown || [],
+              summary_4_blocks: ex.resumen_4_bloques || {},
+              assigned_lawyer: $('legDlLawyer')?.value?.trim() || '',
+              validated_immediately: Boolean($('legDlValidateNow')?.checked),
+              operator_name: state.operator,
+            }),
+          });
+          toggleHidden('legSaveDlForm', true);
+          toggleHidden('legPdfBox', true);
+          state.lastParsedLegal = null;
+          showToast('Vencimiento procesal guardado.', 'success');
+          loadEmbeddedLegal(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar vencimiento'; }
+        }
+      });
+
+      on('legCaseForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnLegCaseSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'create_case',
+              caratula: $('legCaseCaratula')?.value?.trim() || '',
+              case_number: $('legCaseNumber')?.value?.trim() || '',
+              court_name: $('legCaseCourt')?.value?.trim() || '',
+              fuero: $('legCaseFuero')?.value || 'salud',
+              jurisdiction: $('legCaseJuris')?.value || 'PJN_NACION',
+              client_name: $('legCaseClient')?.value?.trim() || '',
+              client_phone: $('legCasePhone')?.value?.trim() || '',
+              client_dni: $('legCaseDni')?.value?.trim() || '',
+              counterparty: $('legCaseCounterparty')?.value?.trim() || '',
+              assigned_lawyer: $('legCaseLawyer')?.value?.trim() || '',
+              notes: $('legCaseNotes')?.value?.trim() || '',
+            }),
+          });
+          $('legCaseForm').reset();
+          toggleHidden('legCaseForm', true);
+          state.legalTab = 'cases';
+          document.querySelectorAll('.leg-tab-btn').forEach((x) => {
+            x.classList.toggle('btn-primary', (x.dataset.tab || '') === 'cases');
+          });
+          showToast('Expediente creado con checklist documental del fuero.', 'success');
+          loadEmbeddedLegal(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Crear expediente'; }
+        }
+      });
+
+      on('legCfgForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnLegCfgSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'save_legal_config',
+              default_jurisdiction: $('legCfgJuris')?.value || 'PJN_NACION',
+              partner_name: $('legCfgPartnerName')?.value?.trim() || '',
+              partner_whatsapp: $('legCfgPartnerWa')?.value?.trim() || '',
+              lawyers_csv: $('legCfgLawyers')?.value?.trim() || '',
+              custom_holidays_csv: $('legCfgHolidays')?.value?.trim() || '',
+            }),
+          });
+          toggleHidden('legCfgForm', true);
+          showToast('Configuración procesal guardada.', 'success');
+          loadEmbeddedLegal(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar configuración'; }
+        }
+      });
+
+      on('btnLegRunAlerts', 'click', async () => {
+        const btn = $('btnLegRunAlerts');
+        if (btn) btn.disabled = true;
+        try {
+          const r = await apiLegal('/api/arm/legal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'run_deadline_alerts' }),
+          });
+          showToast(`Alertas enviadas: ${r.alerts_sent || 0} letrado · ${r.partner_escalations || 0} escaladas al socio.`, 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
+
       on('btnGoResults', 'click', openResultsModal);
       on('btnResultsMenu', 'click', openResultsModal);
       on('btnCloseResultsModal', 'click', closeResultsModal);

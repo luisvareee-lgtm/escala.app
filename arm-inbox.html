@@ -1000,6 +1000,10 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
             <span class="hide-mobile">Mesas</span>
           </button>
+          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoLegal" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(168,85,247,0.42);border-radius:8px;padding:6px 9px;font-size:12px;color:#c084fc;" title="Expedientes, Cédulas PDF y Vencimientos Procesales">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span class="hide-mobile">Expedientes</span>
+          </button>
           <button type="button" class="btn-ghost btn-sm hidden" id="btnGoResults" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(59,130,246,0.38);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--blue-ink);" title="Resultados operativos y reporte PDF">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
             <span class="hide-mobile">Resultados</span>
@@ -1030,6 +1034,10 @@
               <button type="button" id="btnTablesMenu" class="hidden">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
                 <span>Mesas QR &amp; Antifraude</span>
+              </button>
+              <button type="button" id="btnLegalMenu" class="hidden">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span>Expedientes, Cédulas &amp; Plazos</span>
               </button>
               <button type="button" id="btnResultsMenu" class="hidden">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
@@ -1823,8 +1831,161 @@
     </div>
   </div>
 
+
+  <!-- Modal Embebido: Estudio Jurídico — Expedientes, Cédulas PDF y Vencimientos Procesales (v50) -->
+  <div id="legalModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="legalModalTitle">
+    <div class="modal-card modal-sheet-card">
+      <div class="modal-sheet-head">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;">
+          <h3 id="legalModalTitle" style="margin:0;font-size:15px;">Expedientes · Plazos Procesales</h3>
+          <span id="legStatsBadge" class="badge badge-blue">0 activos</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button type="button" class="btn-ghost btn-icon" id="btnLegRefresh" title="Actualizar expedientes" aria-label="Actualizar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <button type="button" class="btn-ghost btn-icon" id="btnCloseLegalModal" aria-label="Cerrar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-sheet-scroll" id="legScrollArea">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="btn-primary btn-sm" id="btnLegTogglePdf">+ Leer cédula / PDF</button>
+            <button type="button" class="btn-sm" id="btnLegToggleNewCase">+ Nuevo expediente</button>
+            <button type="button" class="btn-sm" id="btnLegToggleCfg">Jurisdicción y alertas</button>
+          </div>
+          <button type="button" class="btn-ghost btn-sm" id="btnLegRunAlerts" style="border:1px solid var(--border);font-size:11.5px;">Disparar alertas WA</button>
+        </div>
+
+        <!-- Panel 1: Lector de Cédula / Despacho / Orden Médica (PDF o Foto) + Cómputo Determinístico -->
+        <div id="legPdfBox" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(168,85,247,0.42);border-radius:10px;padding:11px;display:flex;flex-direction:column;gap:9px;">
+          <div style="font-size:12px;font-weight:700;color:#c084fc;">Lector de Cédulas, Proveídos, Cartas Documento y Órdenes (PDF / Foto)</div>
+          <div style="font-size:11.5px;color:var(--muted);line-height:1.4;">
+            La IA extrae los datos y 4 bloques ejecutivos sin inventar fallos; el vencimiento y el plazo de gracia los calcula el motor procesal según jurisdicción.
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;">
+            <select id="legPdfJuris" class="btn-sm">
+              <option value="PJN_NACION">Justicia Nacional / Federal (PJN · 2 hs)</option>
+              <option value="PBA_SCBA">Prov. Buenos Aires (SCBA · Nota + 4 hs)</option>
+              <option value="CABA_CAYT">Justicia CABA (CCAyT · 2 hs)</option>
+              <option value="DIAS_CORRIDOS">Días corridos (CD / Intimación / Orden)</option>
+            </select>
+            <select id="legPdfCaseSel" class="btn-sm">
+              <option value="">Sin vincular a expediente</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input id="inpLegPdfFile" type="file" accept="application/pdf,image/*" style="flex:1;min-width:180px;font-size:12px;" />
+            <button type="button" class="btn-primary btn-sm" id="btnLegAnalyzePdf">Analizar y computar</button>
+          </div>
+          <div id="legPdfStatus" class="hidden" style="font-size:12px;color:var(--muted);"></div>
+
+          <form id="legSaveDlForm" class="hidden" style="background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+            <input id="legDlTitle" type="text" placeholder="Título del vencimiento *" required />
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;">
+              <div style="display:flex;flex-direction:column;gap:2px;">
+                <label for="legDlDueDate" style="font-size:10.5px;color:var(--muted);">Vencimiento *</label>
+                <input id="legDlDueDate" type="date" required />
+              </div>
+              <div style="display:flex;flex-direction:column;gap:2px;">
+                <label for="legDlDays" style="font-size:10.5px;color:var(--muted);">Plazo (días)</label>
+                <input id="legDlDays" type="number" min="1" max="180" value="5" />
+              </div>
+              <div style="display:flex;flex-direction:column;gap:2px;">
+                <label for="legDlLawyer" style="font-size:10.5px;color:var(--muted);">Letrado asignado</label>
+                <input id="legDlLawyer" type="text" placeholder="Dr./Dra." />
+              </div>
+            </div>
+            <div id="legDlGraceBox" style="font-size:11.5px;color:var(--amber-ink);background:var(--amber-soft);padding:6px 8px;border-radius:7px;"></div>
+            <div id="legDlBreakdownBox" style="font-size:11.5px;color:var(--text-soft);line-height:1.45;white-space:pre-line;background:var(--surface-elevated);padding:7px 9px;border-radius:7px;border:1px solid var(--border);"></div>
+            <div id="legDlSummaryBox" style="font-size:11.5px;color:var(--text);line-height:1.45;background:var(--surface-elevated);padding:8px 9px;border-radius:7px;border:1px solid var(--border);"></div>
+            <label class="checkbox-row" style="font-size:12px;">
+              <input id="legDlValidateNow" type="checkbox" />
+              Confirmo visualmente el cómputo del plazo (marcar como Validado)
+            </label>
+            <div style="display:flex;justify-content:flex-end;gap:6px;">
+              <button type="button" class="btn-ghost btn-sm" id="btnLegDlCancel">Descartar</button>
+              <button type="submit" class="btn-emerald btn-sm" id="btnLegDlSave">Guardar vencimiento</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Panel 2: Alta rápida de Expediente / Causa -->
+        <form id="legCaseForm" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(59,130,246,0.38);border-radius:10px;padding:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+          <div style="grid-column:1/-1;font-size:12px;font-weight:700;color:var(--blue-ink);">Nuevo expediente / carpeta de cliente</div>
+          <input id="legCaseCaratula" type="text" placeholder="Carátula (ej: PÉREZ c/ OSDE s/ Amparo de Salud) *" style="grid-column:1/-1;" required />
+          <input id="legCaseNumber" type="text" placeholder="N° Expediente (ej: 11950/2026)" />
+          <input id="legCaseCourt" type="text" placeholder="Juzgado / Tribunal" />
+          <select id="legCaseFuero">
+            <option value="salud">Salud / Amparo / Obra Social</option>
+            <option value="laboral">Laboral / ART / Empleo</option>
+            <option value="civil_comercial">Civil y Comercial</option>
+            <option value="danos">Daños y Perjuicios</option>
+            <option value="familia">Familia</option>
+            <option value="previsional">Previsional</option>
+            <option value="penal">Penal</option>
+            <option value="otro">Otro fuero</option>
+          </select>
+          <select id="legCaseJuris">
+            <option value="PJN_NACION">Justicia Nacional / Federal (PJN)</option>
+            <option value="PBA_SCBA">Prov. Buenos Aires (SCBA)</option>
+            <option value="CABA_CAYT">Justicia CABA (CCAyT)</option>
+            <option value="PROVINCIAL_OTRA">Otra Provincial</option>
+          </select>
+          <input id="legCaseClient" type="text" placeholder="Nombre completo del cliente *" required />
+          <input id="legCasePhone" type="text" placeholder="WhatsApp cliente (ej: 54911...)" />
+          <input id="legCaseDni" type="text" placeholder="DNI del cliente (opcional)" />
+          <input id="legCaseCounterparty" type="text" placeholder="Contraparte (Obra social / Empleador)" />
+          <input id="legCaseLawyer" type="text" placeholder="Letrado responsable" style="grid-column:1/-1;" />
+          <textarea id="legCaseNotes" rows="2" placeholder="Notas estratégicas o hitos del expediente..." style="grid-column:1/-1;"></textarea>
+          <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+            <button type="button" class="btn-ghost btn-sm" id="btnLegCaseCancel">Cerrar</button>
+            <button type="submit" class="btn-primary btn-sm" id="btnLegCaseSave">Crear expediente</button>
+          </div>
+        </form>
+
+        <!-- Panel 3: Configuración del Estudio -->
+        <form id="legCfgForm" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:11px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12px;font-weight:700;">Configuración procesal y alertas del estudio</div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;">
+            <div style="display:flex;flex-direction:column;gap:2px;">
+              <label for="legCfgJuris" style="font-size:11px;color:var(--muted);">Jurisdicción principal</label>
+              <select id="legCfgJuris">
+                <option value="PJN_NACION">Justicia Nacional / Federal (PJN)</option>
+                <option value="PBA_SCBA">Prov. Buenos Aires (SCBA)</option>
+                <option value="CABA_CAYT">Justicia CABA (CCAyT)</option>
+                <option value="PROVINCIAL_OTRA">Otra Provincial</option>
+              </select>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:2px;">
+              <label for="legCfgPartnerName" style="font-size:11px;color:var(--muted);">Socio titular</label>
+              <input id="legCfgPartnerName" type="text" placeholder="Dr. Joaquín Mingarro" />
+            </div>
+          </div>
+          <input id="legCfgPartnerWa" type="text" placeholder="WhatsApp del socio titular (recibe alerta roja si faltan 24 hs sin presentar)" />
+          <input id="legCfgLawyers" type="text" placeholder="Abogados del equipo separados por coma (ej: Joaquín, Sofía, Lucas)" />
+          <input id="legCfgHolidays" type="text" placeholder="Asuetos / feriados departamentales extra YYYY-MM-DD (ej: 2026-09-10, 2026-11-19)" />
+          <div style="display:flex;justify-content:flex-end;gap:6px;">
+            <button type="button" class="btn-ghost btn-sm" id="btnLegCfgCancel">Cerrar</button>
+            <button type="submit" class="btn-primary btn-sm" id="btnLegCfgSave">Guardar configuración</button>
+          </div>
+        </form>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;" id="legTabsBar">
+          <button type="button" class="btn-sm leg-tab-btn btn-primary" data-tab="deadlines">Vencimientos y Cédulas</button>
+          <button type="button" class="btn-sm leg-tab-btn" data-tab="cases">Expedientes y Documental</button>
+        </div>
+
+        <div id="legListBody" style="display:flex;flex-direction:column;gap:9px;padding-bottom:6px;"></div>
+      </div>
+    </div>
+  </div>
+
   <script
-    src="/arm-inbox.js?v=48"
+    src="/arm-inbox.js?v=50"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>
