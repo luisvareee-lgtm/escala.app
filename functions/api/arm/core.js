@@ -1,4 +1,4 @@
-// Motor ARM Core v3.14 (Barbería Fila Virtual Pura + Nombre Obligatorio + ETA Exacto) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.15 (Anti-Pausa Fila Virtual + Botones Autogestión Siempre Activos) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -1663,8 +1663,9 @@ async function executeArmTool(env, toolName, args, ctx) {
     );
 
     if (myTicket && myTicket.status === 'waiting') {
-      const pos = computeTicketAheadAndEta(waiting, myTicket, qCfg);
+      const pos = computeTicketAheadAndEta(waiting, myTicket, qCfg, activeChair.length);
       ctx.interactivePayload = buildQueueTicketButtonsInteractive(myTicket, ctx.tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead, qCfg.profile);
+      ctx.suppressTextBubble = true;
       return JSON.stringify({
         ok: true,
         has_active_ticket: true,
@@ -1672,7 +1673,7 @@ async function executeArmTool(env, toolName, args, ctx) {
         ahead: pos.ahead,
         eta_min: pos.etaMin,
         active_chairs: activeChair.map((a) => `#${a.ticket_number} (${a.assigned_barber || 'en silla'})`),
-        instruction: 'Se enviará la tarjeta con su turno actual y botones. Respondé en 1 línea breve sin repetir todo el texto.',
+        instruction: 'Se enviará la tarjeta interactiva con su posición actual (sin texto redundante).',
       });
     }
 
@@ -1745,17 +1746,34 @@ async function executeArmTool(env, toolName, args, ctx) {
     // Si ya tiene turno activo hoy, devolverlo sin duplicar
     const existing = tickets.find((t) => t.customer_phone && t.customer_phone === ctx.externalUserId);
     if (existing) {
+      if (!hasRealCustomerName(existing.customer_name) && hasRealCustomerName(customerName)) {
+        existing.customer_name = customerName;
+        await supabaseRest(env, 'arm_queue_tickets', {
+          method: 'PATCH',
+          params: { id: `eq.${existing.id}` },
+          body: { customer_name: customerName, updated_at: new Date().toISOString() },
+        }).catch(() => {});
+      }
+      if (existing.status === 'called' || existing.status === 'in_chair') {
+        return JSON.stringify({
+          ok: true,
+          already_called: true,
+          ticket_number: existing.ticket_number,
+          instruction: `Su Turno #${existing.ticket_number} ya fue llamado. Avisale en 1 línea que ya es su turno y puede pasar directo.`,
+        });
+      }
       const waiting = tickets.filter((t) => t.status === 'waiting');
-      const pos = existing.status === 'waiting'
-        ? computeTicketAheadAndEta(waiting, existing, qCfg)
-        : { ahead: 0, etaMin: 0 };
+      const busyCount = tickets.filter((t) => t.status === 'called' || t.status === 'in_chair').length;
+      const pos = computeTicketAheadAndEta(waiting, existing, qCfg, busyCount);
       ctx.interactivePayload = buildQueueTicketButtonsInteractive(existing, ctx.tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead, qCfg.profile);
+      ctx.suppressTextBubble = true;
       return JSON.stringify({
         ok: true,
         already_in_queue: true,
         ticket_number: existing.ticket_number,
         ahead: pos.ahead,
-        instruction: 'Ya tiene un número activo hoy; se enviará la tarjeta con su posición. Mantené tu mensaje en 1 línea.',
+        eta_min: pos.etaMin,
+        instruction: 'Ya tiene un número activo hoy; se enviará la tarjeta interactiva con su posición actual (sin texto redundante).',
       });
     }
 
@@ -2399,6 +2417,20 @@ async function executeArmTool(env, toolName, args, ctx) {
       });
     }
 
+    // Candado v46: si el negocio usa Fila Virtual activa, PROHIBIDO pausar el bot por anotar o confirmar fila/turno
+    if (
+      ctx.virtualQueueEnabled &&
+      priority !== 'rojo' &&
+      !/reclamo|queja|enojo|molest|urgenc|emergenc|comprobante|pago/i.test(`${reason} ${summary}`)
+    ) {
+      return JSON.stringify({
+        ok: false,
+        blocked: true,
+        instruction:
+          'Este negocio opera con Fila Virtual automática. NO derives ni pauses el bot al anotar un cliente ni al consultar espera: usá "join_virtual_queue" o "get_queue_status" y mantené la atención activa.',
+      });
+    }
+
     ctx.escalated = true;
 
     await supabaseRest(env, 'arm_conversations', {
@@ -2605,7 +2637,13 @@ ${JSON.stringify(config?.guardrails || {})}
 ${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.custom_instructions}` : ''}
 
 DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
-${JSON.stringify(config?.handoff_triggers || [])}
+${JSON.stringify(
+  isQueueMode
+    ? (Array.isArray(config?.handoff_triggers) ? config.handoff_triggers : []).filter(
+        (t) => !/turno|agenda|confirm|pedido|cita|reserva/i.test(String(t?.code || t?.description || t || ''))
+      )
+    : (config?.handoff_triggers || [])
+)}
 
 MEMORIA PREVIA DE ESTE CLIENTE:
 ${memorySummary || 'Cliente sin historial previo.'}
@@ -2828,17 +2866,20 @@ export async function runArmOrchestrator(env, input) {
     },
   });
 
-  // 5. Respetar pausa manual ("Respondo yo")
+  // 5. Respetar pausa manual ("Respondo yo") — pero los botones de autogestión de Fila Virtual ([q_status], [q_way], [q_cancel]) siempre responden!
   if (conversation.status !== 'ai_active') {
-    return {
-      skipped: true,
-      reason: `conversation_status_${conversation.status}`,
-      conversationId: conversation.id,
-      status: conversation.status,
-      bubbles: [],
-      mediaUrls: [],
-      collectedSlots: conversation.collected_slots || {},
-    };
+    const isQueueSelfServiceBtn = isVirtualQueueEnabled(tenant) && /\[(?:q_status|q_way|q_cancel):([0-9a-f-]+)\]/i.test(effectiveMessage || '');
+    if (!isQueueSelfServiceBtn) {
+      return {
+        skipped: true,
+        reason: `conversation_status_${conversation.status}`,
+        conversationId: conversation.id,
+        status: conversation.status,
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: conversation.collected_slots || {},
+      };
+    }
   }
 
   // 5b. Agrupador de ráfagas (solo si webhook-wa no corrió debounce ya)
@@ -3138,7 +3179,7 @@ export async function runArmOrchestrator(env, input) {
         }
         const waiting = allToday.filter((x) => x.status === 'waiting');
         const activeNow = allToday.filter((x) => x.status === 'called' || x.status === 'in_chair');
-        const { ahead, etaMin } = computeTicketAheadAndEta(waiting, mine, qCfg);
+        const { ahead, etaMin } = computeTicketAheadAndEta(waiting, mine, qCfg, activeNow.length);
         const nowChairTxt = activeNow.length > 0
           ? `\nEn silla ahora: ${activeNow.map((a) => `#${a.ticket_number}`).join(', ')}.`
           : '';
@@ -3847,6 +3888,7 @@ export async function runArmOrchestrator(env, input) {
     tenantVertical: tenant.vertical || 'general',
     kitchenKdsEnabled: getEnabledModules(tenant).kitchen_kds,
     appointmentsEnabled: isAppointmentsEnabled(tenant),
+    virtualQueueEnabled: isVirtualQueueEnabled(tenant),
     contactId: contact.id,
     contactName: contact.full_name || '',
     externalUserId: input.externalUserId || contact.external_id || '',

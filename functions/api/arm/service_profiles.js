@@ -152,7 +152,8 @@ PERFIL OPERATIVO — BAR / BODEGÓN / RESTAURANTE CON FILA VIRTUAL DE MESAS EN V
 2. Si el cliente pregunta cuánta demora o espera hay para sentarse, ejecutá OBLIGATORIAMENTE "get_queue_status" para dar la espera real actual.
 3. Antes de anotar a un grupo en la lista de espera, asegurate de tener su nombre (si no lo dijo todavía, pedíselo en 1 línea) y luego ejecutá "join_virtual_queue" pasando customer_name y, si dijo cuántas personas son, barber_preference.
 4. Si avisa que se fue o ya no necesita mesa, ejecutá "leave_virtual_queue".
-5. Respondé en tono cálido y breve; avisale que puede pasear tranquilo que le avisamos por WhatsApp cuando falten 2 grupos y cuando esté lista su mesa.
+5. NUNCA llames a "escalate_to_human" al anotar un grupo en la lista de espera (solo usalo ante un reclamo grave).
+6. Respondé en tono cálido y breve; avisale que puede pasear tranquilo que le avisamos por WhatsApp cuando falten 2 grupos y cuando esté lista su mesa.
 `.trim();
     }
     return `
@@ -163,7 +164,8 @@ PERFIL OPERATIVO — BARBERÍA / ESTÉTICA POR ORDEN DE LLEGADA CON FILA VIRTUAL
 4. NOMBRE OBLIGATORIO ANTES DE ANOTAR: NUNCA anotes a nadie en la fila como "Cliente". Si todavía no sabés su nombre de pila, pedíselo en 1 línea antes de llamar a "join_virtual_queue" (ej: "¿Cómo es tu nombre así te anoto en la fila?").
 5. Apenas tengas su nombre y quiera anotarse ("sí", "anotame", "voy ahora"), ejecutá "join_virtual_queue" pasando su customer_name real.
 6. Si avisa que ya no puede ir o quiere salir de la fila, ejecutá "leave_virtual_queue".
-7. Mantené siempre respuestas breves, naturales y sin contradecir la tarjeta de turno (no digas "te esperamos en el local" si todavía tiene gente delante; puede esperar donde quiera que le avisamos cuando falten 2 turnos).
+7. NUNCA llames a "escalate_to_human" al anotar a alguien en la fila virtual ni al consultar espera (solo usalo ante un reclamo grave o emergencia real).
+8. Mantené siempre respuestas breves, naturales y sin contradecir la tarjeta de turno (no digas "te esperamos en el local" si todavía tiene gente delante; puede esperar donde quiera que le avisamos cuando falten 2 turnos).
 `.trim();
   }
 

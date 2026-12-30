@@ -314,12 +314,16 @@ export async function createQueueTicket(env, tenant, {
       `arm_queue_tickets?tenant_id=eq.${encodeURIComponent(tenant.id)}&queue_date=eq.${encodeURIComponent(qDate)}&customer_phone=eq.${encodeURIComponent(customerPhone)}&status=in.(waiting,called,in_chair)&order=created_at.desc&limit=1`
     )) || [];
     if (existing[0]) {
-      const waitingAll = (await sbReq(
+      const activeAll = (await sbReq(
         env,
         'GET',
-        `arm_queue_tickets?tenant_id=eq.${encodeURIComponent(tenant.id)}&queue_date=eq.${encodeURIComponent(qDate)}&status=eq.waiting&order=ticket_number.asc&limit=80`
+        `arm_queue_tickets?tenant_id=eq.${encodeURIComponent(tenant.id)}&queue_date=eq.${encodeURIComponent(qDate)}&status=in.(waiting,called,in_chair)&order=ticket_number.asc&limit=100`
       )) || [];
-      const pos = computeTicketAheadAndEta(waitingAll, existing[0], qCfg);
+      const waitingAll = activeAll.filter((x) => x.status === 'waiting');
+      const busyCount = activeAll.filter((x) => x.status === 'called' || x.status === 'in_chair').length;
+      const pos = existing[0].status === 'waiting'
+        ? computeTicketAheadAndEta(waitingAll, existing[0], qCfg, busyCount)
+        : { ahead: 0, etaMin: 0 };
       return { ticket: existing[0], alreadyInQueue: true, ...pos };
     }
   }
@@ -348,12 +352,14 @@ export async function createQueueTicket(env, tenant, {
   });
 
   const ticket = Array.isArray(created) ? created[0] : created;
-  const waitingAll = (await sbReq(
+  const activeAll = (await sbReq(
     env,
     'GET',
-    `arm_queue_tickets?tenant_id=eq.${encodeURIComponent(tenant.id)}&queue_date=eq.${encodeURIComponent(qDate)}&status=eq.waiting&order=ticket_number.asc&limit=80`
+    `arm_queue_tickets?tenant_id=eq.${encodeURIComponent(tenant.id)}&queue_date=eq.${encodeURIComponent(qDate)}&status=in.(waiting,called,in_chair)&order=ticket_number.asc&limit=100`
   )) || [];
-  const pos = computeTicketAheadAndEta(waitingAll, ticket, qCfg);
+  const waitingAll = activeAll.filter((x) => x.status === 'waiting');
+  const busyCount = activeAll.filter((x) => x.status === 'called' || x.status === 'in_chair').length;
+  const pos = computeTicketAheadAndEta(waitingAll, ticket, qCfg, busyCount);
 
   return { ticket, alreadyInQueue: false, ...pos };
 }
