@@ -1,4 +1,4 @@
-// Motor ARM Core v3.10 (Fix Fallback Rubros + Anti-Duplicado Comandas + Pago antes de Cocina) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.11 (Comprobante Mesa QR -> Comanda /arm-cocina + Pago WA) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -558,6 +558,91 @@ function buildQueueTicketButtonsInteractive(ticket, tenantName, ahead, etaMin, n
         { type: 'reply', reply: { id: `q_cancel|${ticket.id}`, title: 'Salir de la fila' } },
       ],
     },
+  };
+}
+
+
+// ===========================================================================
+// VINCULACIÓN AUTOMÁTICA DE COMPROBANTES CON COMANDAS DE MESA / WA (v40)
+// ===========================================================================
+async function findAndLinkOrderForProof(env, {
+  tenantId,
+  conversationId,
+  contactId,
+  customerPhone,
+  orderNumber = null,
+  tableNumber = null,
+  markProofSent = false,
+}) {
+  const sinceIso = new Date(Date.now() - 8 * 60 * 60 * 1000).toISOString();
+  let targetOrder = null;
+
+  // 1) Coincidencia exacta por número de pedido (#105)
+  if (orderNumber) {
+    const rows = (await supabaseRest(env, 'arm_orders', {
+      params: {
+        select: 'id,order_number,table_number,order_status,payment_status,conversation_id,customer_phone,total_amount,currency',
+        tenant_id: `eq.${tenantId}`,
+        order_number: `eq.${Number(orderNumber)}`,
+        order_status: 'in.(pending_payment,fraud_review,kitchen)',
+        created_at: `gte.${sinceIso}`,
+        order: 'created_at.desc',
+        limit: '1',
+      },
+    }).catch(() => [])) || [];
+    if (rows[0]) targetOrder = rows[0];
+  }
+
+  // 2) Coincidencia por Mesa (ej. Mesa 7) abierta recientemente
+  if (!targetOrder && tableNumber) {
+    const rows = (await supabaseRest(env, 'arm_orders', {
+      params: {
+        select: 'id,order_number,table_number,order_status,payment_status,conversation_id,customer_phone,total_amount,currency',
+        tenant_id: `eq.${tenantId}`,
+        table_number: `eq.${String(tableNumber).trim()}`,
+        order_status: 'in.(pending_payment,fraud_review,kitchen)',
+        created_at: `gte.${sinceIso}`,
+        order: 'created_at.desc',
+        limit: '1',
+      },
+    }).catch(() => [])) || [];
+    if (rows[0]) targetOrder = rows[0];
+  }
+
+  // 3) Fallback: última comanda pendiente de esta misma conversación
+  if (!targetOrder && conversationId) {
+    const rows = (await supabaseRest(env, 'arm_orders', {
+      params: {
+        select: 'id,order_number,table_number,order_status,payment_status,conversation_id,customer_phone,total_amount,currency',
+        tenant_id: `eq.${tenantId}`,
+        conversation_id: `eq.${conversationId}`,
+        order_status: 'in.(pending_payment,kitchen)',
+        order: 'created_at.desc',
+        limit: '1',
+      },
+    }).catch(() => [])) || [];
+    if (rows[0]) targetOrder = rows[0];
+  }
+
+  if (!targetOrder?.id) return null;
+
+  const patch = { updated_at: new Date().toISOString() };
+  if (!targetOrder.conversation_id && conversationId) patch.conversation_id = conversationId;
+  if (contactId) patch.contact_id = contactId;
+  if (!targetOrder.customer_phone && customerPhone) patch.customer_phone = customerPhone;
+  if (markProofSent && targetOrder.payment_status !== 'paid') {
+    patch.payment_status = 'proof_sent';
+  }
+
+  await supabaseRest(env, 'arm_orders', {
+    method: 'PATCH',
+    params: { id: `eq.${targetOrder.id}` },
+    body: patch,
+  }).catch(() => {});
+
+  return {
+    ...targetOrder,
+    payment_status: patch.payment_status || targetOrder.payment_status,
   };
 }
 
@@ -2315,21 +2400,17 @@ async function executeArmTool(env, toolName, args, ctx) {
 
     if (ctx.kitchenKdsEnabled && /comprobante|pago|sena|seña/i.test(reason)) {
       try {
-        const pendingOrders = await supabaseRest(env, 'arm_orders', {
-          params: {
-            select: 'id,order_number',
-            conversation_id: `eq.${ctx.conversationId}`,
-            order_status: 'eq.pending_payment',
-            order: 'created_at.desc',
-            limit: '1',
-          },
+        const linked = await findAndLinkOrderForProof(env, {
+          tenantId: ctx.tenantId,
+          conversationId: ctx.conversationId,
+          contactId: ctx.contactId,
+          customerPhone: ctx.externalUserId || null,
+          orderNumber: Number(ctx.collectedSlots?.pending_table_order_number) || null,
+          tableNumber: ctx.collectedSlots?.pending_table_number || null,
+          markProofSent: true,
         });
-        if (pendingOrders?.[0]?.id) {
-          await supabaseRest(env, 'arm_orders', {
-            method: 'PATCH',
-            params: { id: `eq.${pendingOrders[0].id}` },
-            body: { payment_status: 'proof_sent', updated_at: new Date().toISOString() },
-          });
+        if (linked?.order_number) {
+          ctx.lastOrderNumber = linked.order_number;
         }
       } catch {}
     }
@@ -2758,6 +2839,62 @@ export async function runArmOrchestrator(env, input) {
           collectedSlots: conversation.collected_slots || {},
         };
       }
+    }
+  }
+
+  // 5b-mesa. Vinculación automática de comprobantes de Mesa QR / Pedidos (#N) con arm_orders (v40)
+  const kitchenKdsNow = getEnabledModules(tenant).kitchen_kds === true;
+  if (kitchenKdsNow && effectiveMessage) {
+    const prevSlots = conversation.collected_slots && typeof conversation.collected_slots === 'object'
+      ? { ...conversation.collected_slots }
+      : {};
+    const ordNumMatch = effectiveMessage.match(/(?:pedido|comanda|orden)\s*#?\s*(\d{1,6})\b/i);
+    const mesaNumMatch = effectiveMessage.match(/\bmesa\s*(?:n[°º]?\s*)?(\d{1,3})\b/i);
+    const hasReceiptVisual =
+      (effectiveMediaType === 'image' || effectiveMediaType === 'document') &&
+      /COMPROBANTE_PAGO|COMPROBANTE_SENA|comprobante|transferencia|mercado\s*pago|cbu|cvu|operaci[oó]n|pagu[eé]/i.test(effectiveMessage);
+
+    const parsedOrderNum = ordNumMatch ? Number(ordNumMatch[1]) : (Number(prevSlots.pending_table_order_number) || null);
+    const parsedMesaNum = mesaNumMatch ? mesaNumMatch[1] : (prevSlots.pending_table_number || null);
+
+    let slotsChanged = false;
+    if (ordNumMatch && prevSlots.pending_table_order_number !== Number(ordNumMatch[1])) {
+      prevSlots.pending_table_order_number = Number(ordNumMatch[1]);
+      slotsChanged = true;
+    }
+    if (mesaNumMatch && prevSlots.pending_table_number !== mesaNumMatch[1]) {
+      prevSlots.pending_table_number = mesaNumMatch[1];
+      slotsChanged = true;
+    }
+
+    if (ordNumMatch || mesaNumMatch || hasReceiptVisual) {
+      const linked = await findAndLinkOrderForProof(env, {
+        tenantId: tenant.id,
+        conversationId: conversation.id,
+        contactId: contact.id,
+        customerPhone: input.externalUserId || contact.external_id || null,
+        orderNumber: parsedOrderNum,
+        tableNumber: parsedMesaNum,
+        markProofSent: hasReceiptVisual,
+      }).catch(() => null);
+
+      if (linked) {
+        prevSlots.pending_table_order_number = linked.order_number || prevSlots.pending_table_order_number;
+        if (linked.table_number) prevSlots.pending_table_number = linked.table_number;
+        if (hasReceiptVisual) {
+          prevSlots.comprobante_vinculado = `Pedido #${linked.order_number}${linked.table_number ? ` (Mesa ${linked.table_number})` : ''} — marcado como Comprobante enviado en /arm-cocina`;
+        }
+        slotsChanged = true;
+      }
+    }
+
+    if (slotsChanged) {
+      conversation.collected_slots = prevSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: prevSlots, updated_at: new Date().toISOString() },
+      }).catch(() => {});
     }
   }
 

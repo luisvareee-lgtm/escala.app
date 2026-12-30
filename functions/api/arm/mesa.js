@@ -73,6 +73,9 @@ export function getTableGuardrails(tenant) {
     cooldown_minutes: Math.min(30, Math.max(0, Math.round(Number(tg.cooldown_minutes ?? 2)))),
     require_prepayment: Boolean(tg.require_prepayment),
     payment_url: String(tg.payment_url || cfg.deposit_payment_url || '').trim(),
+    payment_alias: String(tg.payment_alias || '').trim().slice(0, 120),
+    payment_holder: String(tg.payment_holder || '').trim().slice(0, 120),
+    public_wa_number: String(tg.public_wa_number || cfg.virtual_queue?.public_wa_number || '').replace(/\D/g, '').slice(0, 30),
     alert_whatsapp: String(tg.alert_whatsapp || tenant?.owner_whatsapp || '').replace(/\D/g, ''),
   };
 }
@@ -361,7 +364,7 @@ export async function onRequestGet({ request, env }) {
         const rows = (await sbReq(
           env,
           'GET',
-          `arm_orders?select=id,order_number,order_status,fraud_status,total_amount,currency,items_summary,created_at&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&limit=1`
+          `arm_orders?select=id,order_number,order_status,payment_status,fraud_status,total_amount,currency,items_summary,created_at&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&limit=1`
         )) || [];
         const ord = rows[0];
         if (!ord) return json({ ok: false, error: 'Pedido no encontrado.' }, 404);
@@ -384,6 +387,9 @@ export async function onRequestGet({ request, env }) {
           require_prepayment: guardrails.require_prepayment,
         },
         payment_url: guardrails.payment_url || '',
+        payment_alias: guardrails.payment_alias || '',
+        payment_holder: guardrails.payment_holder || '',
+        public_wa_number: guardrails.public_wa_number || '',
         google_review_url: getReviewUrl(tenant),
         categories,
         menu,
@@ -639,12 +645,16 @@ export async function onRequestPost({ request, env }) {
           id: order?.id,
           order_number: order?.order_number,
           order_status: orderStatus,
+          payment_status: paymentStatus,
           fraud_flagged: isFlagged,
           total_amount: subtotal,
           currency,
           items_summary: itemsSummary,
         },
         payment_url: guardrails.payment_url || '',
+        payment_alias: guardrails.payment_alias || '',
+        payment_holder: guardrails.payment_holder || '',
+        public_wa_number: guardrails.public_wa_number || '',
         google_review_url: getReviewUrl(tenant),
         message: isFlagged
           ? `Recibimos tu pedido #${order?.order_number || ''} en Mesa ${mesa}. Por el volumen o monto, el encargado lo confirmará en un instante antes de pasarlo a cocina.`
@@ -771,6 +781,9 @@ export async function onRequestPost({ request, env }) {
         cooldown_minutes: Math.min(30, Math.max(0, Math.round(Number(body.cooldown_minutes ?? 2)))),
         require_prepayment: Boolean(body.require_prepayment),
         payment_url: String(body.payment_url || '').trim().slice(0, 300),
+        payment_alias: String(body.payment_alias || '').trim().slice(0, 120),
+        payment_holder: String(body.payment_holder || '').trim().slice(0, 120),
+        public_wa_number: String(body.public_wa_number || '').replace(/\D/g, '').slice(0, 30),
         alert_whatsapp: String(body.alert_whatsapp || '').replace(/\D/g, '').slice(0, 30),
       };
 
