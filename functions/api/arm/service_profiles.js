@@ -5,6 +5,13 @@
 import { VET_INTAKE_SYSTEM_PROMPT } from './vet_intake.js';
 
 export const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|hamburg|corral|ferret|bazar|hogar|mayorist/i;
+export const CORRALON_RE = /corral|ferret|material(?:es)?\s+de\s+construc|construcci[oó]n|sanitario|pinturer|maderer/i;
+
+export function isCorralonTenant(tenant) {
+  if (!tenant) return false;
+  const full = `${tenant.vertical || tenant.vertical_key || ''} ${tenant.name || ''} ${tenant.slug || ''}`.toLowerCase();
+  return CORRALON_RE.test(full);
+}
 export const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|u[ñn]as|cancha|futbol|padel|peloter|salon|sal[oó]n|alquiler|event|catering|music|m[uú]sic|show|dj|servic|tecnic|t[eé]cnic|taller|plomer|electr|aire|reparac/i;
 
 export function detectServiceSubvertical(tenant) {
@@ -89,6 +96,24 @@ export function buildServiceIntakePrompt(tenant, collectedSlots = {}) {
   const modeRule = mode === 'on_site'
     ? 'MODALIDAD A DOMICILIO (CRÍTICO): Vos vas al domicilio del cliente. NUNCA digas "te esperamos en el local" ni "te esperamos"; usá siempre "vamos a estar pasando por tu domicilio" o "coordinamos la visita". Antes o al confirmar, asegurate de tener calle y altura exacta o enviá el botón nativo "request_client_location" para recibir su pin GPS.'
     : 'MODALIDAD EN LOCAL / CONSULTORIO: El cliente asiste al negocio. Al confirmar turno podés decir "te esperamos" y recordar la dirección del local si la pide.';
+
+  if (isCorralonTenant(tenant)) {
+    return `
+PERFIL OPERATIVO — CORRALÓN / FERRETERÍA / MATERIALES DE CONSTRUCCIÓN (ARGENTINA):
+1. LISTAS DE OBRA MANUSCRITAS, FOTOS O AUDIOS:
+   - Interpretá con criterio de obra argentino las abreviaturas técnicas (ej. "b. cem." = bolsa cemento 50kg, "h° 8 / Ø 8" = hierro aletado del 8 barra 12m, "m3 ar. fina" = arena fina x m3/bolsón, "cal hid." = cal hidráulica, "lad. h. 12" = ladrillo hueco 12x18x33, "klau" = pegamento Klaukol, "cere." = hidrófugo Ceresita).
+   - Consultá OBLIGATORIAMENTE "search_knowledge" para cruzar cada material contra la lista vigente del corralón (NUNCA inventes precios ni stock).
+   - Si algún renglón de la foto quedó marcado [dudoso] o [ilegible], presupuestá todo lo seguro y al final preguntá en 1 línea solo por ese renglón puntual. Si un material no figura en el catálogo, aclaralo con claridad y presupuestá el resto.
+2. CÁLCULO EXACTO + PRESUPUESTO PDF AUTOMÁTICO:
+   - Ejecutá SIEMPRE "calculate_totals" con las cantidades y precios reales antes de pasar montos.
+   - Apenas tengas el presupuesto calculado (especialmente si vino por lista escrita, foto o pedido de varios materiales), invocá OBLIGATORIAMENTE "generate_quote_pdf" para enviar el documento PDF oficial por WhatsApp listo para reenviar al dueño de obra o arquitecto.
+   - Indicá brevemente en tu mensaje el total, la validez (24 hs) y preguntá localidad/barrio para cotizar el flete (o si retira por el corralón).
+3. FLETE Y UBICACIÓN:
+   - Si pide envío a obra y necesita coordinar descarga/flete, podés usar "request_client_location" para recibir el pin GPS exacto de la obra.
+4. COMPROBANTES Y PEDIDOS CONFIRMADOS:
+   - Ante comprobantes de transferencia, pre-validá datos sin confirmar acreditación y derivá con "escalate_to_human" para control de caja y armado de camión.
+`.trim();
+  }
 
   if (sub === 'veterinaria') {
     const homeAddon = mode === 'on_site'
@@ -182,6 +207,27 @@ PERFIL OPERATIVO — EVENTOS / CATERING / MÚSICA / SHOW:
 4. ${feePolicyLine}
 5. Usá get_available_slots para chequear disponibilidad y book_appointment para bloquear fecha o visita técnica.
 `.trim();
+  }
+
+  if (isCorralonTenant(tenant)) {
+    return `Analizá esta imagen o documento enviado por WhatsApp al corralón / ferretería "${tenant.name}" en Argentina.
+1) Clasificá el tipo: LISTA_OBRA_MANUSCRITA, LISTA_IMPRESA, COMPROBANTE_PAGO, FOTO_MATERIAL u OTRO.
+2) Si es una LISTA_OBRA_MANUSCRITA o LISTA_IMPRESA, transcribí CADA renglón con cantidad, unidad e interpretación técnica usando el glosario de obra argentino:
+   - "b. cem." / "cem" / "L.N." / "Avell." / "Holcim" = Bolsa de cemento (50 kg salvo que diga 25 kg)
+   - "cal" / "cal hid." / "milagro" = Bolsa de cal hidráulica / aérea
+   - "ar. fina" / "ar. gr." / "m3 ar." / "bols. ar." = Arena fina o gruesa (indicar si pide m3 o bolsón)
+   - "p. part." / "piedra" / "canto rod." = Piedra partida / canto rodado (m3 o bolsón)
+   - "h° 4.2/6/8/10/12" / "Ø 8" / "fid 8" / "var." = Hierro aletado / redondo del diámetro indicado (barras de 12 m)
+   - "est." / "estribos" = Estribos de hierro (con medida ej. 15x15)
+   - "malla" / "sima" / "15x15" = Malla electrosoldada Sima
+   - "lad. h. 8/12/18" / "hueco 12" / "común" / "portante" = Ladrillos (especificar medida y cantidad)
+   - "klau" / "weber" / "peg." = Pegamento para cerámico / porcelanato (indicar kg si figura)
+   - "hidr." / "cere." / "ceresita" = Hidrófugo en pasta/líquido (kg o litros)
+   - "al. rec." / "alambre" = Alambre recocido (kg) · "cl." / "clavos" = Clavos punta París (pulgadas y kg)
+   - Ignorá ítems tachados. Si un número o palabra es genuinamente indescifrable, agregá [dudoso] al final de ese renglón sin inventar.
+3) Si es un COMPROBANTE_PAGO (transferencia/depósito): extraé monto, fecha/hora, emisor, destinatario/alias/CBU y número de operación (modo "${receiptMode}", solo pre-validación, nunca confirmar acreditación).
+4) Si es FOTO_MATERIAL: identificá el material, pieza o envase visible para buscar equivalente en catálogo.
+Respondé en lista limpia, ordenada y concisa en texto plano.`;
   }
 
   if (sub === 'tecnicos') {

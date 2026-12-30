@@ -1,4 +1,4 @@
-// Motor ARM Core v3.8 (Estética Niveles 1-4 + Visión Diseños + Fila Virtual Dual) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.9 (Corralón Glosario Obra + Presupuesto PDF Nativo WA) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -17,7 +17,9 @@ import {
   supportsLocationRequest,
   buildServiceIntakePrompt,
   buildMediaVisionPrompt,
+  isCorralonTenant,
 } from './service_profiles.js';
+import { buildQuotePdfBuffer } from './quote-pdf.js';
 import { pushCalendarWebhook } from './calendar-feed.js';
 import {
   isVirtualQueueEnabled,
@@ -717,6 +719,27 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
         },
       },
     });
+
+    if (channel === 'whatsapp') {
+      tools.push({
+        type: 'function',
+        function: {
+          name: 'generate_quote_pdf',
+          description:
+            'Genera un documento PDF oficial de presupuesto con los ítems calculados en calculate_totals y lo adjunta automáticamente en WhatsApp para que el cliente pueda reenviarlo o aprobarlo. INVOCALA después de calculate_totals cuando armes presupuestos de corralón/materiales, listas manuscritas o pedidos de varios productos.',
+          parameters: {
+            type: 'object',
+            properties: {
+              customer_name: { type: 'string', description: 'Nombre del cliente u obra si lo indicó.' },
+              delivery_zone: { type: 'string', description: 'Barrio/localidad o "Retiro en local".' },
+              validity_hours: { type: 'number', description: 'Horas de validez del presupuesto (por defecto 24).' },
+              notes: { type: 'string', description: 'Aclaraciones: ítems no trabajados/faltantes, renglones dudosos o condiciones de flete.' },
+            },
+            required: [],
+          },
+        },
+      });
+    }
   }
 
   tools.push({
@@ -1396,6 +1419,50 @@ async function executeArmTool(env, toolName, args, ctx) {
       shipping_formatted: formatMoney(shippingCost, currency),
       grand_total: grandTotal,
       grand_total_formatted: formatMoney(grandTotal, currency),
+    });
+  }
+
+  if (toolName === 'generate_quote_pdf') {
+    const calc = ctx.lastCalculation;
+    if (!calc || !Array.isArray(calc.breakdown) || calc.breakdown.length === 0) {
+      return JSON.stringify({
+        ok: false,
+        error: 'Primero ejecutá calculate_totals con los ítems y precios reales antes de generar el PDF.',
+      });
+    }
+    const validityHours = Number(args.validity_hours) || Number(ctx.tenant?.agent_config?.quote_validity_hours) || 24;
+    const deliveryZone = String(
+      args.delivery_zone ||
+      ctx.collectedSlots?.direccion ||
+      ctx.collectedSlots?.localidad ||
+      ctx.collectedSlots?.zona ||
+      ''
+    ).trim();
+    const customerName = String(args.customer_name || ctx.contactName || ctx.collectedSlots?.customer_name || 'Cliente').trim();
+
+    const pdf = buildQuotePdfBuffer({
+      tenantName: ctx.tenant?.name || 'Presupuesto',
+      tenantVertical: ctx.tenant?.vertical || 'general',
+      customerName,
+      customerPhone: ctx.externalUserId || '',
+      deliveryZone,
+      validityHours,
+      currency: calc.currency || 'ARS',
+      items: calc.breakdown,
+      subtotal: calc.subtotal,
+      discountAmount: calc.discountAmount,
+      shippingCost: calc.shippingCost,
+      grandTotal: calc.grandTotal,
+      notes: String(args.notes || '').trim(),
+    });
+
+    ctx.documentPayload = pdf;
+    return JSON.stringify({
+      ok: true,
+      quote_number: pdf.quoteNumber,
+      filename: pdf.filename,
+      instruction:
+        `Presupuesto PDF (${pdf.quoteNumber}) generado y encolado para enviarse automáticamente por WhatsApp debajo de tu mensaje. Mencioná brevemente el total (${formatMoney(calc.grandTotal, calc.currency)}) y avisá que le adjuntás el PDF oficial listo para reenviar o confirmar.`,
     });
   }
 
@@ -3252,6 +3319,7 @@ export async function runArmOrchestrator(env, input) {
     interactivePayload: null,
     secondaryInteractivePayload: null,
     locationPayload: null,
+    documentPayload: null,
     toolsCalled: [],
   };
 
@@ -3421,6 +3489,38 @@ export async function runArmOrchestrator(env, input) {
     } catch {}
   }
 
+  // 7c-corralon. Respaldo automático PDF: en Corralón/Materiales sobre WhatsApp, si se calculó un presupuesto real con calculate_totals y el LLM no llamó a generate_quote_pdf, adjuntarlo automáticamente
+  if (
+    channel === 'whatsapp' &&
+    isCorralonTenant(tenant) &&
+    !toolCtx.documentPayload &&
+    toolCtx.lastCalculation &&
+    Array.isArray(toolCtx.lastCalculation.breakdown) &&
+    toolCtx.lastCalculation.breakdown.length >= 1
+  ) {
+    try {
+      const calc = toolCtx.lastCalculation;
+      const validityHours = Number(tenant.agent_config?.quote_validity_hours) || 24;
+      toolCtx.documentPayload = buildQuotePdfBuffer({
+        tenantName: tenant.name || 'Corralón',
+        tenantVertical: tenant.vertical || 'corralon',
+        customerName: toolCtx.contactName || toolCtx.collectedSlots?.customer_name || 'Cliente',
+        customerPhone: toolCtx.externalUserId || '',
+        deliveryZone: toolCtx.collectedSlots?.direccion || toolCtx.collectedSlots?.localidad || '',
+        validityHours,
+        currency: calc.currency || 'ARS',
+        items: calc.breakdown,
+        subtotal: calc.subtotal,
+        discountAmount: calc.discountAmount,
+        shippingCost: calc.shippingCost,
+        grandTotal: calc.grandTotal,
+        notes: toolCtx.collectedSlots?.notas_adicionales || '',
+      });
+    } catch (err) {
+      console.error('Error generando PDF automático de corralón:', err?.message || err);
+    }
+  }
+
   // 7d. Nunca devolver respuesta vacía si se ejecutaron herramientas (evita silencios en WhatsApp)
   if (!finalReply) {
     if (toolCtx.lastAppointmentId) {
@@ -3479,6 +3579,7 @@ export async function runArmOrchestrator(env, input) {
     interactivePayload: toolCtx.interactivePayload || null,
     secondaryInteractivePayload: toolCtx.secondaryInteractivePayload || null,
     locationPayload: toolCtx.locationPayload || null,
+    documentPayload: toolCtx.documentPayload || null,
     collectedSlots: toolCtx.collectedSlots,
     voiceConfig: {
       mode: voiceMode,

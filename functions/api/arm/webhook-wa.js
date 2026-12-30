@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.9 (Fila Virtual WhatsApp-First) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.10 (Documentos PDF Presupuestos + Fila Virtual) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -623,7 +623,7 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
       ? result.bubbles.map((b) => String(b || '').trim()).filter(Boolean)
       : [];
 
-    if (bubbles.length === 0 && !result.interactivePayload && !result.locationPayload) {
+    if (bubbles.length === 0 && !result.interactivePayload && !result.locationPayload && !result.documentPayload) {
       console.warn('[WA] runArmOrchestrator devolvió respuesta vacía para', msg.from);
       return;
     }
@@ -749,6 +749,34 @@ async function processWhatsAppMessage(env, phoneNumberId, msg, appOrigin) {
           address: String(result.locationPayload.address || '').slice(0, 200),
         },
       });
+    }
+
+    // Enviar documento PDF adjunto (ej: Presupuesto oficial de Corralón generado en vivo)
+    if (result.documentPayload?.buffer) {
+      await sleep(300);
+      const uploadedDoc = await withTimeout(
+        uploadWaMedia(phoneNumberId, tenant.accessToken, {
+          buffer: result.documentPayload.buffer,
+          mimeType: result.documentPayload.mimeType || 'application/pdf',
+          filename: result.documentPayload.filename || 'Presupuesto.pdf',
+        }),
+        6500,
+        { ok: false, error: 'pdf_upload_timeout' }
+      );
+      if (uploadedDoc?.ok && uploadedDoc.mediaId) {
+        const sentDoc = await sendWaMessage(phoneNumberId, tenant.accessToken, targetTo, {
+          type: 'document',
+          document: {
+            id: uploadedDoc.mediaId,
+            filename: result.documentPayload.filename || 'Presupuesto.pdf',
+            ...(result.documentPayload.caption ? { caption: result.documentPayload.caption } : {}),
+          },
+        });
+        if (sentDoc.ok && sentDoc.resolvedTo) targetTo = sentDoc.resolvedTo;
+        else if (!sentDoc.ok) console.error('Error enviando PDF por WA:', sentDoc.status, sentDoc.errorText || '');
+      } else {
+        console.error('No se pudo subir PDF a Meta:', uploadedDoc?.error || 'unknown');
+      }
     }
 
     for (const mediaUrl of result.mediaUrls || []) {
