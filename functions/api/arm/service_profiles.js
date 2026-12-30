@@ -118,6 +118,18 @@ PERFIL OPERATIVO — CONSULTORIO / ODONTOLOGÍA / CLÍNICA (ARGENTINA):
     (/barber|barber[ií]a/i.test(`${tenant?.vertical || ''} ${tenant?.name || ''} ${tenant?.slug || ''}`) && cfgQ.queue_mode !== false);
 
   if (isQueueActive) {
+    const qProf = String(cfgQ.virtual_queue?.profile || '').toLowerCase();
+    const isRestQ = qProf === 'restaurant_waitlist' || (/gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz/i.test(`${tenant?.vertical || ''} ${tenant?.name || ''}`) && !/barber/i.test(`${tenant?.name || ''}`));
+    if (isRestQ) {
+      return `
+PERFIL OPERATIVO — BAR / BODEGÓN / RESTAURANTE CON FILA VIRTUAL DE MESAS EN VIVO:
+1. Este local maneja lista de espera de mesas 100% por WhatsApp para evitar filas en la vereda.
+2. Si el cliente pregunta cuánta demora o espera hay para sentarse, ejecutá OBLIGATORIAMENTE "get_queue_status" para dar la espera real actual.
+3. Apenas el cliente quiera anotarse para mesa ("anotarme para mesa", "lista de espera", "somos 4", "sacar número"), ejecutá OBLIGATORIAMENTE "join_virtual_queue" (si dijo cuántas personas son, pasalo en barber_preference).
+4. Si avisa que se fue o ya no necesita mesa, ejecutá "leave_virtual_queue".
+5. Respondé en tono cálido y breve; avisale que puede pasear tranquilo que le avisamos por WhatsApp cuando falten 2 grupos y cuando esté lista su mesa.
+`.trim();
+    }
     return `
 PERFIL OPERATIVO — BARBERÍA / ESTÉTICA CON FILA VIRTUAL EN VIVO (SIN TURNO PREVIO):
 1. Este local atiende por ORDEN DE LLEGADA CON FILA VIRTUAL 100% POR WHATSAPP (el cliente sigue todo desde su celular, sin esperar sentado).

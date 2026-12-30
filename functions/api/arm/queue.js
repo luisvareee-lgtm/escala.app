@@ -1,11 +1,14 @@
-// Módulo Fila Virtual 100% por WhatsApp (/api/arm/queue) — v34
-// Pensado para barberías y estéticas de demanda espontánea (sin turno previo, sin TV obligatoria).
-// Cada cliente sigue su turno desde su propio WhatsApp y cada barbero controla su silla desde /arm-inbox en su celular.
-
-import { NON_AGENDA_RE } from './service_profiles.js';
+// Módulo Fila Virtual 100% por WhatsApp (/api/arm/queue) — v35
+// Soporta dos perfiles nativos sin migración SQL extra:
+//   1) 'barber': Barberías, peluquerías y estéticas sin turno previo
+//   2) 'restaurant_waitlist': Bares, bodegones, parrillas y restaurantes (lista de espera de mesas)
+// Incluye página pública instantánea (/arm-fila) para que el cliente vea la espera antes de anotarse y pantalla TV opcional (/arm-fila-tv).
 
 const GRAPH_API_VERSION = 'v22.0';
 const AR_OFFSET_MS = -3 * 60 * 60 * 1000;
+const NON_QUEUE_RE = /corral|ferret|bazar|hogar|mayorist/i;
+const RESTAURANT_HINT_RE = /gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger|hamburg/i;
+const DEFAULT_RESTAURANT_OPTIONS = ['2 personas', '3 a 4 personas', '5 a 6 personas', '7+ personas'];
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -36,12 +39,20 @@ export function getTodayArgentinaDate() {
   return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`;
 }
 
+export function detectQueueProfile(tenant) {
+  const explicit = String(tenant?.agent_config?.virtual_queue?.profile || '').toLowerCase().trim();
+  if (explicit === 'restaurant_waitlist' || explicit === 'barber') return explicit;
+  const full = `${tenant?.vertical || ''} ${tenant?.name || ''} ${tenant?.slug || ''}`.toLowerCase();
+  if (RESTAURANT_HINT_RE.test(full) && !/barber/i.test(full)) return 'restaurant_waitlist';
+  return 'barber';
+}
+
 export function isVirtualQueueEnabled(tenant) {
   if (!tenant) return false;
   const v = String(tenant.vertical || '').toLowerCase().trim();
-  const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
-  if (NON_AGENDA_RE.test(v) || mods.kitchen_kds === true) return false;
+  if (NON_QUEUE_RE.test(v)) return false;
 
+  const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
   const cfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
   if (cfg.queue_mode === false) return false;
   if (cfg.queue_mode === true || mods.virtual_queue === true || cfg.modules_enabled?.virtual_queue === true) {
@@ -57,29 +68,34 @@ export function isQueueUiAllowed(tenant) {
   if (!tenant) return false;
   if (isVirtualQueueEnabled(tenant)) return true;
   const v = String(tenant.vertical || '').toLowerCase().trim();
-  const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
-  if (NON_AGENDA_RE.test(v) || mods.kitchen_kds === true) return false;
+  if (NON_QUEUE_RE.test(v)) return false;
   const full = `${v} ${tenant.name || ''} ${tenant.slug || ''}`;
-  return /barber|peluquer[ií]a(?!\s*canina)|estet|manicur|u[ñn]as|depil|sal[oó]n|spa/i.test(full);
+  return /barber|peluquer[ií]a(?!\s*canina)|estet|manicur|u[ñn]as|depil|sal[oó]n|spa|gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|cantin/i.test(full);
 }
 
 export function getQueueConfig(tenant) {
   const cfg = tenant?.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
   const q = cfg.virtual_queue && typeof cfg.virtual_queue === 'object' ? cfg.virtual_queue : {};
+  const profile = detectQueueProfile(tenant);
   const rawRes = Array.isArray(cfg.resources) ? cfg.resources : [];
-  const barbers = rawRes
+  const customOptions = rawRes
     .map((r) => (typeof r === 'string' ? r.trim() : String(r?.name || r?.title || '').trim()))
     .filter(Boolean)
     .slice(0, 10);
 
+  const barbers = customOptions.length > 0
+    ? customOptions
+    : (profile === 'restaurant_waitlist' ? DEFAULT_RESTAURANT_OPTIONS : []);
+
   return {
     enabled: isVirtualQueueEnabled(tenant),
-    barbers,
-    avg_service_min: Math.min(120, Math.max(10, Number(q.avg_service_min) || 25)),
+    profile, // 'barber' | 'restaurant_waitlist'
+    barbers, // En barber: barberos/sillas; en restaurant_waitlist: tamaños de mesa o sectores
+    avg_service_min: Math.min(120, Math.max(5, Number(q.avg_service_min) || (profile === 'restaurant_waitlist' ? 12 : 25))),
     notify_when_ahead: Math.min(5, Math.max(1, Number(q.notify_when_ahead) || 2)),
     auto_review_on_complete: q.auto_review_on_complete !== false,
     public_wa_number: String(q.public_wa_number || '').replace(/\D/g, ''),
-    default_service: String(q.default_service || 'Corte').trim(),
+    default_service: String(q.default_service || (profile === 'restaurant_waitlist' ? 'Mesa' : 'Corte')).trim(),
   };
 }
 
@@ -176,8 +192,9 @@ export async function sendWaQueueMessage(env, tenant, toPhone, payload) {
 
 export function computeTicketAheadAndEta(waitingTickets, targetTicket, qCfg) {
   const pref = String(targetTicket.barber_preference || 'Cualquiera').trim();
-  const activeChairs = Math.max(1, (qCfg.barbers || []).length || 1);
-  const avgMin = qCfg.avg_service_min || 25;
+  const isRest = qCfg.profile === 'restaurant_waitlist';
+  const activeChairs = isRest ? 1 : Math.max(1, (qCfg.barbers || []).length || 1);
+  const avgMin = qCfg.avg_service_min || (isRest ? 12 : 25);
 
   let ahead = 0;
   for (const t of waitingTickets) {
@@ -202,10 +219,11 @@ export function getTodayQueueStats(tickets, qCfg) {
   const active = tickets.filter((t) => t.status === 'called' || t.status === 'in_chair');
   const completed = tickets.filter((t) => t.status === 'completed');
 
-  const chairs = Math.max(1, (qCfg.barbers || []).length || 1);
+  const isRest = qCfg.profile === 'restaurant_waitlist';
+  const chairs = isRest ? 1 : Math.max(1, (qCfg.barbers || []).length || 1);
   const estWaitMin = waiting.length === 0
     ? 0
-    : Math.max(5, Math.round((waiting.length * (qCfg.avg_service_min || 25)) / chairs));
+    : Math.max(5, Math.round((waiting.length * (qCfg.avg_service_min || (isRest ? 12 : 25))) / chairs));
 
   const perBarber = {};
   for (const b of qCfg.barbers || []) {
@@ -225,9 +243,9 @@ export function getTodayQueueStats(tickets, qCfg) {
   };
 }
 
-// Revisa si alguien en la fila acaba de quedar a <= notify_when_ahead lugares y le avisa por WhatsApp
 export async function notifyUpcomingInQueue(env, tenant, qDate) {
   const qCfg = getQueueConfig(tenant);
+  const isRest = qCfg.profile === 'restaurant_waitlist';
   const threshold = qCfg.notify_when_ahead || 2;
   const waiting = (await sbReq(
     env,
@@ -240,10 +258,15 @@ export async function notifyUpcomingInQueue(env, tenant, qDate) {
     if (!t.customer_phone || t.notified_near_at) continue;
     const { ahead, etaMin } = computeTicketAheadAndEta(waiting, t, qCfg);
     if (ahead <= threshold) {
+      const unitSing = isRest ? 'grupo' : 'persona';
+      const unitPlur = isRest ? 'grupos' : 'personas';
       const aheadTxt = ahead === 0
-        ? 'sos el próximo en pasar'
-        : (ahead === 1 ? 'queda solo 1 persona delante tuyo' : `quedan ${ahead} personas delante tuyo`);
-      const bodyText = `¡Vení acercándote a *${tenant.name}*! Tu *Turno #${t.ticket_number}* ya está muy cerca (${aheadTxt}, ~${etaMin} min aprox.).`;
+        ? (isRest ? 'son el próximo grupo en pasar' : 'sos el próximo en pasar')
+        : (ahead === 1 ? `queda solo 1 ${unitSing} delante` : `quedan ${ahead} ${unitPlur} delante`);
+      const prefLabel = isRest && t.barber_preference && t.barber_preference !== 'Cualquiera'
+        ? ` (${t.barber_preference})`
+        : '';
+      const bodyText = `¡Vení acercándote a *${tenant.name}*! Tu *Turno #${t.ticket_number}*${prefLabel} ya está muy cerca (${aheadTxt}, ~${etaMin} min aprox.).`;
       const sent = await sendWaQueueMessage(env, tenant, t.customer_phone, {
         type: 'interactive',
         interactive: {
@@ -281,7 +304,6 @@ export async function createQueueTicket(env, tenant, {
   const qDate = getTodayArgentinaDate();
   const qCfg = getQueueConfig(tenant);
 
-  // Evitar duplicado si el mismo teléfono ya tiene un turno activo hoy
   if (customerPhone) {
     const existing = (await sbReq(
       env,
@@ -299,7 +321,6 @@ export async function createQueueTicket(env, tenant, {
     }
   }
 
-  // Obtener último número del día para este tenant
   const lastRows = (await sbReq(
     env,
     'GET',
@@ -383,7 +404,6 @@ export async function onRequestGet({ request, env }) {
     const url = new URL(request.url);
     const isPublic = url.searchParams.get('public') === '1';
 
-    // Modo pantalla TV opcional (solo lectura con token firmado; sin exponer teléfonos)
     if (isPublic) {
       const slug = String(url.searchParams.get('slug') || '').trim();
       const token = String(url.searchParams.get('token') || '').trim();
@@ -416,13 +436,23 @@ export async function onRequestGet({ request, env }) {
       }));
 
       const stats = getTodayQueueStats(tickets, qCfg);
+      const defaultMsg = qCfg.profile === 'restaurant_waitlist'
+        ? 'Hola, quiero anotarme en la lista de espera para mesa'
+        : 'Hola, quiero sacar número para la fila';
       const waQrLink = qCfg.public_wa_number
-        ? `https://wa.me/${qCfg.public_wa_number}?text=${encodeURIComponent('Hola, quiero sacar número para la fila')}`
+        ? `https://wa.me/${qCfg.public_wa_number}?text=${encodeURIComponent(defaultMsg)}`
         : '';
 
       return json({
         ok: true,
-        tenant: { name: tenant.name, slug: tenant.slug, barbers: qCfg.barbers },
+        tenant: {
+          name: tenant.name,
+          slug: tenant.slug,
+          profile: qCfg.profile,
+          barbers: qCfg.barbers,
+          notify_when_ahead: qCfg.notify_when_ahead,
+          public_wa_number: qCfg.public_wa_number,
+        },
         queue_date: qDate,
         stats,
         tickets: safeTickets,
@@ -430,7 +460,6 @@ export async function onRequestGet({ request, env }) {
       });
     }
 
-    // Modo panel autenticado (celular de cada barbero en /arm-inbox)
     const auth = await resolveAuthAndTenant(request, env);
     if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
 
@@ -446,8 +475,12 @@ export async function onRequestGet({ request, env }) {
     const tvToken = await computeQueueFeedToken(auth.tenant, env);
     const origin = new URL(request.url).origin;
     const tvUrl = `${origin}/arm-fila-tv?slug=${encodeURIComponent(auth.tenant.slug)}&token=${tvToken}`;
+    const doorUrl = `${origin}/arm-fila?slug=${encodeURIComponent(auth.tenant.slug)}&token=${tvToken}`;
+    const defaultMsg = qCfg.profile === 'restaurant_waitlist'
+      ? 'Hola, quiero anotarme en la lista de espera para mesa'
+      : 'Hola, quiero sacar número para la fila';
     const waQrLink = qCfg.public_wa_number
-      ? `https://wa.me/${qCfg.public_wa_number}?text=${encodeURIComponent('Hola, quiero sacar número para la fila')}`
+      ? `https://wa.me/${qCfg.public_wa_number}?text=${encodeURIComponent(defaultMsg)}`
       : '';
 
     return json({
@@ -463,6 +496,7 @@ export async function onRequestGet({ request, env }) {
       stats,
       tickets,
       tv_url: tvUrl,
+      door_url: doorUrl,
       wa_qr_link: waQrLink,
     });
   } catch (err) {
@@ -482,9 +516,9 @@ export async function onRequestPost({ request, env }) {
     const tenant = auth.tenant;
     const qDate = getTodayArgentinaDate();
     const qCfg = getQueueConfig(tenant);
+    const isRest = qCfg.profile === 'restaurant_waitlist';
     const nowIso = new Date().toISOString();
 
-    // 1. Anotar walk-in manual (cliente sin WhatsApp que entró caminando)
     if (action === 'add_walkin') {
       const name = String(body.customer_name || '').trim();
       if (!name) return json({ ok: false, error: 'Escribí el nombre del cliente.' }, 400);
@@ -492,13 +526,12 @@ export async function onRequestPost({ request, env }) {
         customerName: name,
         customerPhone: String(body.customer_phone || '').replace(/\D/g, '') || null,
         barberPreference: String(body.barber_preference || 'Cualquiera').trim() || 'Cualquiera',
-        serviceTitle: String(body.service_title || qCfg.default_service || 'Corte').trim(),
+        serviceTitle: String(body.service_title || qCfg.default_service || (isRest ? 'Mesa' : 'Corte')).trim(),
         source: 'walkin',
       });
       return json({ ok: true, ...res });
     }
 
-    // 2. Llamar siguiente (1 toque desde el celular del barbero)
     if (action === 'call_next' || action === 'call_ticket') {
       const barberName = String(body.barber_name || '').trim();
       let target = null;
@@ -530,12 +563,16 @@ export async function onRequestPost({ request, env }) {
       }
 
       if (!target) {
-        return json({ ok: false, error: 'No hay clientes esperando para esa silla en este momento.' }, 404);
+        return json({
+          ok: false,
+          error: isRest ? 'No hay grupos esperando para ese tamaño/sector.' : 'No hay clientes esperando para esa silla en este momento.',
+        }, 404);
       }
 
+      const fallbackSlot = isRest ? 'Mesa disponible' : 'sillón disponible';
       const assigned = (barberName && barberName !== 'Todos')
         ? barberName
-        : (target.barber_preference !== 'Cualquiera' ? target.barber_preference : (qCfg.barbers[0] || 'la silla disponible'));
+        : (target.barber_preference !== 'Cualquiera' ? target.barber_preference : (qCfg.barbers[0] || fallbackSlot));
 
       const updated = await sbReq(
         env,
@@ -551,19 +588,23 @@ export async function onRequestPost({ request, env }) {
 
       let waNotified = false;
       if (target.customer_phone) {
-        const chairTxt = assigned && assigned !== 'la silla disponible'
-          ? `la silla de *${assigned}*`
-          : 'el sillón disponible';
+        let msgBody = '';
+        if (isRest) {
+          const tableDetail = assigned && assigned !== fallbackSlot ? ` (${assigned})` : '';
+          msgBody = `🍽️ *¡TU MESA ESTÁ LISTA!* — *Turno #${target.ticket_number}*\nAcercate a la entrada de *${tenant.name}*${tableDetail}. ¡Te guardamos la mesa 10 minutos!`;
+        } else {
+          const chairTxt = assigned && assigned !== fallbackSlot
+            ? `a la silla de *${assigned}*`
+            : 'al sillón disponible';
+          msgBody = `✂️ *¡ES TU TURNO!* — *Turno #${target.ticket_number}*\nPasá directo ${chairTxt} en *${tenant.name}*. ¡Te aguardamos!`;
+        }
         const sent = await sendWaQueueMessage(env, tenant, target.customer_phone, {
           type: 'text',
-          text: {
-            body: `✂️ *¡ES TU TURNO!* — *Turno #${target.ticket_number}*\nPasá directo a ${chairTxt} en *${tenant.name}*. ¡Te aguardamos!`,
-          },
+          text: { body: msgBody },
         });
         waNotified = sent.ok;
       }
 
-      // Avisar automáticamente al que ahora quedó a 2 turnos (o al umbral configurado)
       const nearNotified = await notifyUpcomingInQueue(env, tenant, qDate).catch(() => []);
 
       return json({
@@ -574,7 +615,6 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
-    // 3. Marcar turno completado (+ disparo automático del Filtro de Reseñas en WhatsApp!)
     if (action === 'complete_ticket') {
       const id = String(body.id || '').trim();
       if (!id) return json({ ok: false, error: 'Falta id.' }, 400);
@@ -590,13 +630,14 @@ export async function onRequestPost({ request, env }) {
       let reviewSent = false;
       const revUrl = getReviewUrl(tenant);
       if (qCfg.auto_review_on_complete && revUrl && ticket.customer_phone && !ticket.review_sent_at) {
+        const reviewBody = isRest
+          ? `¡Gracias por visitar *${tenant.name}*! ¿Cómo la pasaron hoy?`
+          : `¡Gracias por pasar por *${tenant.name}*! ¿Cómo te quedó el servicio de hoy?`;
         const sent = await sendWaQueueMessage(env, tenant, ticket.customer_phone, {
           type: 'interactive',
           interactive: {
             type: 'button',
-            body: {
-              text: `¡Gracias por pasar por *${tenant.name}*! ¿Cómo te quedó el servicio de hoy?`,
-            },
+            body: { text: reviewBody },
             action: {
               buttons: [
                 { type: 'reply', reply: { id: 'rev_good|1', title: 'Excelente' } },
@@ -618,7 +659,6 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, review_sent: reviewSent });
     }
 
-    // 4. Marcar ausente / cancelar y avanzar avisos
     if (action === 'no_show_ticket' || action === 'cancel_ticket') {
       const id = String(body.id || '').trim();
       if (!id) return json({ ok: false, error: 'Falta id.' }, 400);
@@ -638,10 +678,11 @@ export async function onRequestPost({ request, env }) {
       });
 
       if (action === 'no_show_ticket' && ticket.customer_phone) {
+        const retryPhrase = isRest ? '"anotarme para mesa"' : '"anotame en la fila"';
         await sendWaQueueMessage(env, tenant, ticket.customer_phone, {
           type: 'text',
           text: {
-            body: `Tu *Turno #${ticket.ticket_number}* en *${tenant.name}* pasó porque no estabas en el local. Si llegás más tarde, escribinos *"anotame en la fila"* y te damos un lugar nuevo.`,
+            body: `Tu *Turno #${ticket.ticket_number}* en *${tenant.name}* pasó porque no estabas en el local. Si llegás más tarde, escribinos *${retryPhrase}* y te damos un lugar nuevo.`,
           },
         }).catch(() => {});
       }
@@ -650,9 +691,9 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, near_notified_count: nearNotified.length });
     }
 
-    // 5. Guardar configuración de Fila Virtual directo desde el panel
     if (action === 'save_queue_config') {
       const enabled = body.enabled !== false;
+      const profile = body.profile === 'restaurant_waitlist' ? 'restaurant_waitlist' : 'barber';
       const barbers = Array.isArray(body.barbers)
         ? body.barbers.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 10)
         : String(body.barbers_text || '')
@@ -665,18 +706,19 @@ export async function onRequestPost({ request, env }) {
       const nextCfg = {
         ...prevCfg,
         queue_mode: enabled,
-        ...(barbers.length > 0 || body.barbers_text !== undefined ? { resources: barbers } : {}),
+        ...(body.barbers_text !== undefined ? { resources: barbers } : {}),
         modules_enabled: {
           ...(prevCfg.modules_enabled || {}),
           virtual_queue: enabled,
         },
         virtual_queue: {
           ...(prevCfg.virtual_queue || {}),
-          avg_service_min: Math.min(120, Math.max(10, Number(body.avg_service_min) || 25)),
+          profile,
+          avg_service_min: Math.min(120, Math.max(5, Number(body.avg_service_min) || (profile === 'restaurant_waitlist' ? 12 : 25))),
           notify_when_ahead: Math.min(5, Math.max(1, Number(body.notify_when_ahead) || 2)),
           auto_review_on_complete: body.auto_review_on_complete !== false,
           public_wa_number: String(body.public_wa_number || '').replace(/\D/g, ''),
-          default_service: String(body.default_service || 'Corte').trim().slice(0, 80) || 'Corte',
+          default_service: String(body.default_service || (profile === 'restaurant_waitlist' ? 'Mesa' : 'Corte')).trim().slice(0, 80),
         },
       };
 
@@ -688,7 +730,6 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, queue_config: getQueueConfig({ ...tenant, agent_config: nextCfg }) });
     }
 
-    // 6. Reiniciar fila de hoy (útil para demos)
     if (action === 'reset_today_queue') {
       await sbReq(
         env,

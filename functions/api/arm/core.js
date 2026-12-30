@@ -1,4 +1,4 @@
-// Motor ARM Core v3.6 (Fila Virtual 100% WhatsApp + Barberías) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.7 (Fila Virtual Dual: Barberías + Bares/Bodegones + Puerta QR) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -493,52 +493,62 @@ function buildWhatsAppFlowInteractive(flowCfg, conversationId) {
 function buildQueueBarberPickerInteractive(tenantName, qCfg, stats) {
   const barbers = qCfg.barbers || [];
   if (barbers.length < 2) return null;
+  const isRest = qCfg.profile === 'restaurant_waitlist';
 
   const rows = [
-    {
+    ...(isRest ? [] : [{
       id: 'q_barber|Cualquiera',
       title: 'El primero libre',
       description: stats.waiting_count === 0
         ? 'Pasás enseguida (sin espera)'
         : `${stats.waiting_count} en fila · ~${stats.est_wait_min} min aprox.`,
-    },
-    ...barbers.slice(0, 9).map((b) => {
+    }]),
+    ...barbers.slice(0, isRest ? 10 : 9).map((b) => {
       const cnt = Number(stats.per_barber?.[b] || 0);
-      const eta = cnt === 0 ? (qCfg.avg_service_min || 25) : (cnt + 1) * (qCfg.avg_service_min || 25);
+      const eta = cnt === 0 ? (qCfg.avg_service_min || (isRest ? 12 : 25)) : (cnt + 1) * (qCfg.avg_service_min || (isRest ? 12 : 25));
       return {
         id: `q_barber|${b.slice(0, 180)}`,
         title: b.slice(0, 24),
-        description: cnt === 0 ? 'Libre / poca espera' : `${cnt} esperando · ~${eta} min`,
+        description: cnt === 0 ? 'Sin espera / poca demora' : `${cnt} esperando · ~${eta} min`,
       };
     }),
   ];
 
   return {
     type: 'list',
-    header: { type: 'text', text: 'Fila virtual en vivo' },
+    header: { type: 'text', text: isRest ? 'Lista de espera de mesas' : 'Fila virtual en vivo' },
     body: {
-      text: `Elegí con quién querés atenderte hoy en ${tenantName} para darte tu número al instante:`,
+      text: isRest
+        ? `Hoy en ${tenantName} hay ${stats.waiting_count || 0} ${stats.waiting_count === 1 ? 'grupo' : 'grupos'} esperando (~${stats.est_wait_min || 0} min aprox.). Tocá el botón y elegí para cuántas personas es tu mesa:`
+        : `Hoy en ${tenantName} hay ${stats.waiting_count || 0} esperando (~${stats.est_wait_min || 0} min aprox.). Elegí con quién querés atenderte para darte tu número al instante:`,
     },
-    footer: { text: 'Te avisamos por WhatsApp cuando falten 2' },
+    footer: { text: `Te avisamos por WhatsApp cuando falten ${qCfg.notify_when_ahead || 2}` },
     action: {
-      button: 'Elegir barbero',
-      sections: [{ title: 'Disponibles hoy', rows }],
+      button: isRest ? 'Elegir mesa' : 'Elegir barbero',
+      sections: [{ title: isRest ? 'Cantidad / sector' : 'Disponibles hoy', rows }],
     },
   };
 }
 
-function buildQueueTicketButtonsInteractive(ticket, tenantName, ahead, etaMin, notifyAhead = 2) {
-  const barberTxt = ticket.barber_preference && ticket.barber_preference !== 'Cualquiera'
-    ? `con *${ticket.barber_preference}*`
-    : 'con *el primero libre*';
+function buildQueueTicketButtonsInteractive(ticket, tenantName, ahead, etaMin, notifyAhead = 2, profile = 'barber') {
+  const isRest = profile === 'restaurant_waitlist';
+  const icon = isRest ? '🍽️' : '💈';
+  const prefTxt = isRest
+    ? (ticket.barber_preference && ticket.barber_preference !== 'Cualquiera' ? `Mesa: *${ticket.barber_preference}*` : 'Mesa disponible')
+    : (ticket.barber_preference && ticket.barber_preference !== 'Cualquiera' ? `con *${ticket.barber_preference}*` : 'con *el primero libre*');
+  const unitSing = isRest ? 'grupo' : 'persona';
+  const unitPlur = isRest ? 'grupos' : 'personas';
   const aheadTxt = ahead === 0
-    ? 'sos el próximo en pasar'
-    : (ahead === 1 ? 'tenés *1 persona* delante' : `tenés *${ahead} personas* delante`);
+    ? (isRest ? 'son el próximo grupo en pasar' : 'sos el próximo en pasar')
+    : (ahead === 1 ? `tenés *1 ${unitSing}* delante` : `tenés *${ahead} ${unitPlur}* delante`);
+  const waitHint = isRest
+    ? `No hace falta esperar en la vereda: te aviso por acá cuando falten ${notifyAhead} grupos y cuando tu mesa esté lista.`
+    : `No hace falta esperar sentado: te aviso por acá cuando falten ${notifyAhead} turnos.`;
 
   return {
     type: 'button',
     body: {
-      text: `💈 *Turno #${ticket.ticket_number}* en *${tenantName}* (${barberTxt})\nAhora ${aheadTxt} (~${etaMin} min aprox.).\n\nNo hace falta esperar sentado: te aviso por acá cuando falten ${notifyAhead} turnos. Podés consultar tu posición en cualquier momento:`,
+      text: `${icon} *Turno #${ticket.ticket_number}* en *${tenantName}* (${prefTxt})\nAhora ${aheadTxt} (~${etaMin} min aprox.).\n\n${waitHint} Podés consultar tu posición cuando quieras:`,
     },
     action: {
       buttons: [
@@ -1468,7 +1478,7 @@ async function executeArmTool(env, toolName, args, ctx) {
 
     if (myTicket && myTicket.status === 'waiting') {
       const pos = computeTicketAheadAndEta(waiting, myTicket, qCfg);
-      ctx.interactivePayload = buildQueueTicketButtonsInteractive(myTicket, ctx.tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead);
+      ctx.interactivePayload = buildQueueTicketButtonsInteractive(myTicket, ctx.tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead, qCfg.profile);
       return JSON.stringify({
         ok: true,
         has_active_ticket: true,
@@ -1530,7 +1540,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       const pos = existing.status === 'waiting'
         ? computeTicketAheadAndEta(waiting, existing, qCfg)
         : { ahead: 0, etaMin: 0 };
-      ctx.interactivePayload = buildQueueTicketButtonsInteractive(existing, ctx.tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead);
+      ctx.interactivePayload = buildQueueTicketButtonsInteractive(existing, ctx.tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead, qCfg.profile);
       return JSON.stringify({
         ok: true,
         already_in_queue: true,
@@ -1567,7 +1577,8 @@ async function executeArmTool(env, toolName, args, ctx) {
       ctx.tenant.name || 'el local',
       res.ahead,
       res.etaMin,
-      qCfg.notify_when_ahead
+      qCfg.notify_when_ahead,
+      qCfg.profile
     );
 
     return JSON.stringify({
@@ -2642,7 +2653,10 @@ export async function runArmOrchestrator(env, input) {
           params: { id: `eq.${tId}`, tenant_id: `eq.${tenant.id}` },
           body: { on_the_way_at: nowIso, updated_at: nowIso },
         }).catch(() => {});
-        return saveAiAndReturn('¡Buenísimo! Ya le avisé al barbero que estás en camino. Apenas se libere tu silla te mando el aviso por acá ✂️');
+        const wayTxt = qCfg.profile === 'restaurant_waitlist'
+          ? '¡Buenísimo! Ya le avisé al encargado que estás en camino. Apenas se libere tu mesa te aviso por acá 🍽️'
+          : '¡Buenísimo! Ya le avisé al barbero que estás en camino. Apenas se libere tu silla te mando el aviso por acá ✂️';
+        return saveAiAndReturn(wayTxt);
       }
 
       // Q2) Botón "Salir de la fila" / "Ya no puedo ir" ([q_cancel:<id>])
@@ -2677,7 +2691,10 @@ export async function runArmOrchestrator(env, input) {
           return saveAiAndReturn('Ese número ya no figura activo en la fila de hoy. Si querés sacar uno nuevo, escribime *"anotame en la fila"*.');
         }
         if (mine.status === 'called' || mine.status === 'in_chair') {
-          return saveAiAndReturn(`✂️ *¡Ya te llamamos!* Tu *Turno #${mine.ticket_number}* está asignado a *${mine.assigned_barber || 'la silla disponible'}*. Pasá directo.`);
+          const calledTxt = qCfg.profile === 'restaurant_waitlist'
+            ? `🍽️ *¡Tu mesa ya está lista!* Turno *#${mine.ticket_number}* (${mine.assigned_barber || 'Mesa disponible'}). Acercate a la entrada.`
+            : `✂️ *¡Ya te llamamos!* Tu *Turno #${mine.ticket_number}* está asignado a *${mine.assigned_barber || 'sillón disponible'}*. Pasá directo.`;
+          return saveAiAndReturn(calledTxt);
         }
         if (mine.status === 'completed') {
           return saveAiAndReturn(`Tu *Turno #${mine.ticket_number}* figura completado. ¡Gracias por venir!`);
@@ -2688,7 +2705,7 @@ export async function runArmOrchestrator(env, input) {
         const nowChairTxt = activeNow.length > 0
           ? `\nEn silla ahora: ${activeNow.map((a) => `#${a.ticket_number}`).join(', ')}.`
           : '';
-        const card = buildQueueTicketButtonsInteractive(mine, tenant.name || 'el local', ahead, etaMin, qCfg.notify_when_ahead);
+        const card = buildQueueTicketButtonsInteractive(mine, tenant.name || 'el local', ahead, etaMin, qCfg.notify_when_ahead, qCfg.profile);
         card.body.text = `📍 *Estado en vivo — Turno #${mine.ticket_number}*\n${ahead === 0 ? '¡Sos el próximo en pasar!' : (ahead === 1 ? 'Queda solo *1 persona* delante tuyo' : `Quedan *${ahead} personas* delante tuyo`)} (~${etaMin} min aprox.).${nowChairTxt}`;
         return saveAiAndReturn(`Turno #${mine.ticket_number}: ${ahead} delante (~${etaMin} min).`, card, { skipBubble: true });
       }
@@ -2710,7 +2727,8 @@ export async function runArmOrchestrator(env, input) {
           tenant.name || 'el local',
           res.ahead,
           res.etaMin,
-          qCfg.notify_when_ahead
+          qCfg.notify_when_ahead,
+          qCfg.profile
         );
         return saveAiAndReturn(
           `Turno #${res.ticket.ticket_number} asignado (${chosenBarber}) — ${res.ahead} delante.`,
@@ -2719,8 +2737,8 @@ export async function runArmOrchestrator(env, input) {
         );
       }
 
-      // Q5) Frase directa de QR de puerta ("quiero sacar número para la fila" / "anotame en la fila")
-      if (/sacar\s+n[uú]mero|anotame\s+en\s+la\s+fila|entrar\s+a\s+la\s+fila|sumarme\s+a\s+la\s+fila/i.test(effectiveMessage)) {
+      // Q5) Frase directa de QR de puerta (barbería o bar/bodegón — incluso con opción preelegida desde /arm-fila)
+      if (/sacar\s+n[uú]mero|anotame\s+en\s+la\s+fila|anotarme\s+en\s+la\s+lista|anotarme\s+para\s+mesa|lista\s+de\s+espera|entrar\s+a\s+la\s+fila|sumarme\s+a\s+la\s+fila/i.test(effectiveMessage)) {
         const allToday = (await supabaseRest(env, 'arm_queue_tickets', {
           params: {
             select: 'id,ticket_number,customer_phone,barber_preference,status',
@@ -2738,25 +2756,28 @@ export async function runArmOrchestrator(env, input) {
           const pos = existing.status === 'waiting'
             ? computeTicketAheadAndEta(waiting, existing, qCfg)
             : { ahead: 0, etaMin: 0 };
-          const card = buildQueueTicketButtonsInteractive(existing, tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead);
+          const card = buildQueueTicketButtonsInteractive(existing, tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead, qCfg.profile);
           return saveAiAndReturn(`Ya tenés el Turno #${existing.ticket_number} activo.`, card, { skipBubble: true });
         }
 
-        if (qCfg.barbers.length >= 2) {
+        const preOptMatch = effectiveMessage.match(/\(Opci[oó]n:\s*([^)]+)\)/i);
+        const preSelected = preOptMatch ? preOptMatch[1].trim() : '';
+
+        if (qCfg.barbers.length >= 2 && !preSelected) {
           const stats = getTodayQueueStats(allToday, qCfg);
           const picker = buildQueueBarberPickerInteractive(tenant.name || 'el local', qCfg, stats);
-          return saveAiAndReturn(`Elegí barbero para la fila de ${tenant.name}.`, picker, { skipBubble: true });
+          return saveAiAndReturn(`Elegí opción para la fila de ${tenant.name}.`, picker, { skipBubble: true });
         }
 
         const res = await createQueueTicket(env, tenant, {
           customerName: String(contact.full_name || 'Cliente').trim(),
           customerPhone: input.externalUserId || null,
           conversationId: conversation.id,
-          barberPreference: qCfg.barbers[0] || 'Cualquiera',
+          barberPreference: preSelected || qCfg.barbers[0] || 'Cualquiera',
           serviceTitle: qCfg.default_service || 'Corte',
           source: 'whatsapp',
         });
-        const card = buildQueueTicketButtonsInteractive(res.ticket, tenant.name || 'el local', res.ahead, res.etaMin, qCfg.notify_when_ahead);
+        const card = buildQueueTicketButtonsInteractive(res.ticket, tenant.name || 'el local', res.ahead, res.etaMin, qCfg.notify_when_ahead, qCfg.profile);
         return saveAiAndReturn(`Turno #${res.ticket.ticket_number} asignado.`, card, { skipBubble: true });
       }
     }
