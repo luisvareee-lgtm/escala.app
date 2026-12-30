@@ -1,4 +1,4 @@
-// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.8 (Flow Retry + Safe Fallback) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
+// Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.9 (Fila Virtual WhatsApp-First) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
 import { enqueueAndWaitForBurst, releaseTurnLock } from './debounce.js';
@@ -423,6 +423,34 @@ function extractIncomingPayload(msg) {
     if (replyId.startsWith('rev_bad|')) {
       return {
         text: `Se puede mejorar [rev_bad]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('q_barber|')) {
+      const bName = replyId.slice(9).trim() || title || 'Cualquiera';
+      return {
+        text: `Quiero anotarme en la fila con ${bName} [q_barber:${bName}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('q_status|')) {
+      const tId = replyId.slice(9).trim();
+      return {
+        text: `Quiero ver mi posición en la fila [q_status:${tId}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('q_way|')) {
+      const tId = replyId.slice(6).trim();
+      return {
+        text: `Voy en camino [q_way:${tId}]`,
+        mediaMeta: null,
+      };
+    }
+    if (replyId.startsWith('q_cancel|')) {
+      const tId = replyId.slice(9).trim();
+      return {
+        text: `Salgo de la fila [q_cancel:${tId}]`,
         mediaMeta: null,
       };
     }

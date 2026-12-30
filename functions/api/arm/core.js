@@ -1,4 +1,4 @@
-// Motor ARM Core v3.5 (Fix Flow Priority + Screen Auto + Draft/Published) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.6 (Fila Virtual 100% WhatsApp + Barberías) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -19,6 +19,15 @@ import {
   buildMediaVisionPrompt,
 } from './service_profiles.js';
 import { pushCalendarWebhook } from './calendar-feed.js';
+import {
+  isVirtualQueueEnabled,
+  getQueueConfig,
+  getTodayArgentinaDate,
+  getTodayQueueStats,
+  computeTicketAheadAndEta,
+  createQueueTicket,
+  notifyUpcomingInQueue,
+} from './queue.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
@@ -477,6 +486,69 @@ function buildWhatsAppFlowInteractive(flowCfg, conversationId) {
   };
 }
 
+
+// ===========================================================================
+// FILA VIRTUAL 100% POR WHATSAPP (v34 — sin necesidad de pantalla TV)
+// ===========================================================================
+function buildQueueBarberPickerInteractive(tenantName, qCfg, stats) {
+  const barbers = qCfg.barbers || [];
+  if (barbers.length < 2) return null;
+
+  const rows = [
+    {
+      id: 'q_barber|Cualquiera',
+      title: 'El primero libre',
+      description: stats.waiting_count === 0
+        ? 'Pasás enseguida (sin espera)'
+        : `${stats.waiting_count} en fila · ~${stats.est_wait_min} min aprox.`,
+    },
+    ...barbers.slice(0, 9).map((b) => {
+      const cnt = Number(stats.per_barber?.[b] || 0);
+      const eta = cnt === 0 ? (qCfg.avg_service_min || 25) : (cnt + 1) * (qCfg.avg_service_min || 25);
+      return {
+        id: `q_barber|${b.slice(0, 180)}`,
+        title: b.slice(0, 24),
+        description: cnt === 0 ? 'Libre / poca espera' : `${cnt} esperando · ~${eta} min`,
+      };
+    }),
+  ];
+
+  return {
+    type: 'list',
+    header: { type: 'text', text: 'Fila virtual en vivo' },
+    body: {
+      text: `Elegí con quién querés atenderte hoy en ${tenantName} para darte tu número al instante:`,
+    },
+    footer: { text: 'Te avisamos por WhatsApp cuando falten 2' },
+    action: {
+      button: 'Elegir barbero',
+      sections: [{ title: 'Disponibles hoy', rows }],
+    },
+  };
+}
+
+function buildQueueTicketButtonsInteractive(ticket, tenantName, ahead, etaMin, notifyAhead = 2) {
+  const barberTxt = ticket.barber_preference && ticket.barber_preference !== 'Cualquiera'
+    ? `con *${ticket.barber_preference}*`
+    : 'con *el primero libre*';
+  const aheadTxt = ahead === 0
+    ? 'sos el próximo en pasar'
+    : (ahead === 1 ? 'tenés *1 persona* delante' : `tenés *${ahead} personas* delante`);
+
+  return {
+    type: 'button',
+    body: {
+      text: `💈 *Turno #${ticket.ticket_number}* en *${tenantName}* (${barberTxt})\nAhora ${aheadTxt} (~${etaMin} min aprox.).\n\nNo hace falta esperar sentado: te aviso por acá cuando falten ${notifyAhead} turnos. Podés consultar tu posición en cualquier momento:`,
+    },
+    action: {
+      buttons: [
+        { type: 'reply', reply: { id: `q_status|${ticket.id}`, title: 'Ver mi posición' } },
+        { type: 'reply', reply: { id: `q_cancel|${ticket.id}`, title: 'Salir de la fila' } },
+      ],
+    },
+  };
+}
+
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim();
   const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-2.5-flash-lite';
@@ -728,6 +800,47 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
   }
 
   // Herramienta exclusiva de Agenda (/arm-agenda): SOLO Veterinaria, Estética/Salud y Servicios Técnicos
+  if (isVirtualQueueEnabled(tenant)) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'get_queue_status',
+        description:
+          'Consulta el estado REAL en vivo de la fila virtual de hoy (cuánta gente espera, tiempo estimado por barbero y si el cliente ya tiene número activo). INVOCALA antes de decir cuánta demora hay.',
+        parameters: { type: 'object', properties: {}, required: [] },
+      },
+    });
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'join_virtual_queue',
+        description:
+          'Anota al cliente en la fila virtual de hoy y entrega su número real por WhatsApp (o muestra el selector de barberos si el local tiene 2+ barberos y aún no eligió). INVOCALA cuando el cliente quiera sacar número, anotarse en la fila o venir a cortarse hoy.',
+        parameters: {
+          type: 'object',
+          properties: {
+            customer_name: { type: 'string', description: 'Nombre del cliente si lo dijo.' },
+            barber_preference: {
+              type: 'string',
+              description: 'Nombre del barbero elegido, "Cualquiera" si dijo el primero libre, o vacío si aún no eligió.',
+            },
+            service_title: { type: 'string', description: 'Servicio (ej: Corte, Corte y barba).' },
+          },
+          required: [],
+        },
+      },
+    });
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'leave_virtual_queue',
+        description:
+          'Saca al cliente de la fila virtual de hoy cuando avisa que ya no puede ir o quiere cancelar su número.',
+        parameters: { type: 'object', properties: {}, required: [] },
+      },
+    });
+  }
+
   const hasAppointments = isAppointmentsEnabled(tenant);
   if (hasAppointments) {
     const isVet = isVetTenant(tenant);
@@ -1328,6 +1441,173 @@ async function executeArmTool(env, toolName, args, ctx) {
 
     ctx.mediaQueue.push(...item.media_urls);
     return JSON.stringify({ sent: true, count: item.media_urls.length, title: item.title });
+  }
+
+  if (toolName === 'get_queue_status') {
+    if (!isVirtualQueueEnabled(ctx.tenant)) {
+      return JSON.stringify({ ok: false, note: 'La fila virtual no está activa en este negocio.' });
+    }
+    const qDate = getTodayArgentinaDate();
+    const qCfg = getQueueConfig(ctx.tenant);
+    const tickets = (await supabaseRest(env, 'arm_queue_tickets', {
+      params: {
+        select: 'id,ticket_number,customer_name,customer_phone,barber_preference,assigned_barber,status',
+        tenant_id: `eq.${ctx.tenantId}`,
+        queue_date: `eq.${qDate}`,
+        order: 'ticket_number.asc',
+        limit: '120',
+      },
+    }).catch(() => [])) || [];
+
+    const stats = getTodayQueueStats(tickets, qCfg);
+    const waiting = tickets.filter((t) => t.status === 'waiting');
+    const activeChair = tickets.filter((t) => t.status === 'called' || t.status === 'in_chair');
+    const myTicket = tickets.find(
+      (t) => t.customer_phone && t.customer_phone === ctx.externalUserId && ['waiting', 'called', 'in_chair'].includes(t.status)
+    );
+
+    if (myTicket && myTicket.status === 'waiting') {
+      const pos = computeTicketAheadAndEta(waiting, myTicket, qCfg);
+      ctx.interactivePayload = buildQueueTicketButtonsInteractive(myTicket, ctx.tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead);
+      return JSON.stringify({
+        ok: true,
+        has_active_ticket: true,
+        ticket_number: myTicket.ticket_number,
+        ahead: pos.ahead,
+        eta_min: pos.etaMin,
+        active_chairs: activeChair.map((a) => `#${a.ticket_number} (${a.assigned_barber || 'en silla'})`),
+        instruction: 'Se enviará la tarjeta con su turno actual y botones. Respondé en 1 línea breve sin repetir todo el texto.',
+      });
+    }
+
+    return JSON.stringify({
+      ok: true,
+      has_active_ticket: Boolean(myTicket),
+      my_status: myTicket?.status || null,
+      my_ticket_number: myTicket?.ticket_number || null,
+      waiting_count: stats.waiting_count,
+      est_wait_min: stats.est_wait_min,
+      barbers: qCfg.barbers,
+      per_barber_waiting: stats.per_barber,
+      instruction: 'Informale brevemente la espera real de hoy y ofrecele anotarlo ahora mismo en la fila virtual.',
+    });
+  }
+
+  if (toolName === 'join_virtual_queue') {
+    if (!isVirtualQueueEnabled(ctx.tenant)) {
+      return JSON.stringify({ ok: false, note: 'La fila virtual no está activa en este negocio.' });
+    }
+    const qDate = getTodayArgentinaDate();
+    const qCfg = getQueueConfig(ctx.tenant);
+    const chosenBarber = String(args.barber_preference || '').trim();
+    const customerName = String(args.customer_name || ctx.contactName || 'Cliente').trim();
+    const serviceTitle = String(args.service_title || qCfg.default_service || 'Corte').trim();
+
+    if (customerName && customerName !== 'Cliente') {
+      ctx.contactName = customerName;
+      await supabaseRest(env, 'arm_contacts', {
+        method: 'PATCH',
+        params: { id: `eq.${ctx.contactId}` },
+        body: { full_name: customerName, last_interaction_at: new Date().toISOString() },
+      }).catch(() => {});
+    }
+
+    const tickets = (await supabaseRest(env, 'arm_queue_tickets', {
+      params: {
+        select: 'id,ticket_number,customer_name,customer_phone,barber_preference,status',
+        tenant_id: `eq.${ctx.tenantId}`,
+        queue_date: `eq.${qDate}`,
+        status: 'in.(waiting,called,in_chair)',
+        order: 'ticket_number.asc',
+        limit: '100',
+      },
+    }).catch(() => [])) || [];
+
+    // Si ya tiene turno activo hoy, devolverlo sin duplicar
+    const existing = tickets.find((t) => t.customer_phone && t.customer_phone === ctx.externalUserId);
+    if (existing) {
+      const waiting = tickets.filter((t) => t.status === 'waiting');
+      const pos = existing.status === 'waiting'
+        ? computeTicketAheadAndEta(waiting, existing, qCfg)
+        : { ahead: 0, etaMin: 0 };
+      ctx.interactivePayload = buildQueueTicketButtonsInteractive(existing, ctx.tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead);
+      return JSON.stringify({
+        ok: true,
+        already_in_queue: true,
+        ticket_number: existing.ticket_number,
+        ahead: pos.ahead,
+        instruction: 'Ya tiene un número activo hoy; se enviará la tarjeta con su posición. Mantené tu mensaje en 1 línea.',
+      });
+    }
+
+    // Si el local tiene 2+ barberos y el cliente todavía no eligió preferencia, mostrar selector nativo
+    if (qCfg.barbers.length >= 2 && !chosenBarber) {
+      const stats = getTodayQueueStats(tickets, qCfg);
+      ctx.interactivePayload = buildQueueBarberPickerInteractive(ctx.tenant.name || 'el local', qCfg, stats);
+      return JSON.stringify({
+        ok: true,
+        needs_barber_selection: true,
+        waiting_count: stats.waiting_count,
+        est_wait_min: stats.est_wait_min,
+        instruction: 'Se enviará automáticamente el botón "Elegir barbero" con la espera real de cada uno. Invitá al cliente en 1 línea a elegir quién lo atiende (o "El primero libre").',
+      });
+    }
+
+    const res = await createQueueTicket(env, ctx.tenant, {
+      customerName,
+      customerPhone: ctx.externalUserId || null,
+      conversationId: ctx.conversationId,
+      barberPreference: chosenBarber || 'Cualquiera',
+      serviceTitle,
+      source: 'whatsapp',
+    });
+
+    ctx.interactivePayload = buildQueueTicketButtonsInteractive(
+      res.ticket,
+      ctx.tenant.name || 'el local',
+      res.ahead,
+      res.etaMin,
+      qCfg.notify_when_ahead
+    );
+
+    return JSON.stringify({
+      ok: true,
+      ticket_number: res.ticket.ticket_number,
+      ahead: res.ahead,
+      eta_min: res.etaMin,
+      instruction: 'Turno en fila virtual creado con éxito y tarjeta interactiva encolada con botones "Ver mi posición" y "Salir de la fila". Respondé en 1 sola línea corta de confirmación (no repitas todo el texto de la tarjeta).',
+    });
+  }
+
+  if (toolName === 'leave_virtual_queue') {
+    const qDate = getTodayArgentinaDate();
+    const active = (await supabaseRest(env, 'arm_queue_tickets', {
+      params: {
+        select: 'id,ticket_number',
+        tenant_id: `eq.${ctx.tenantId}`,
+        queue_date: `eq.${qDate}`,
+        customer_phone: `eq.${ctx.externalUserId}`,
+        status: 'in.(waiting,called)',
+        limit: '3',
+      },
+    }).catch(() => [])) || [];
+    if (!active.length) {
+      return JSON.stringify({ ok: false, message: 'No encontré ningún número activo tuyo en la fila de hoy.' });
+    }
+    const nowIso = new Date().toISOString();
+    for (const t of active) {
+      await supabaseRest(env, 'arm_queue_tickets', {
+        method: 'PATCH',
+        params: { id: `eq.${t.id}` },
+        body: { status: 'cancelled', updated_at: nowIso },
+      }).catch(() => {});
+    }
+    await notifyUpcomingInQueue(env, ctx.tenant, qDate).catch(() => {});
+    return JSON.stringify({
+      ok: true,
+      cancelled_ticket: active[0].ticket_number,
+      instruction: 'Lugar liberado con éxito. Agradecé al cliente por avisar y decile que cuando quiera puede volver a anotarse.',
+    });
   }
 
   // NUEVA HERRAMIENTA v24: Leer disponibilidad real de arm_appointments + armar Lista Interactiva WhatsApp
@@ -2312,7 +2592,7 @@ export async function runArmOrchestrator(env, input) {
     }
   }
 
-  if (appointmentsEnabledNow && effectiveMessage) {
+  if ((appointmentsEnabledNow || isVirtualQueueEnabled(tenant)) && effectiveMessage) {
     await expireStalePendingAppointments(env, tenant.id);
 
     const saveAiAndReturn = async (replyText, interactivePayload = null, { skipBubble = false, locationPayload = null, secondaryInteractivePayload = null } = {}) => {
@@ -2346,6 +2626,140 @@ export async function runArmOrchestrator(env, input) {
         debug: { fastPath: true },
       };
     };
+
+    // 000-Q) FAST-PATHS DE FILA VIRTUAL 100% POR WHATSAPP (0 latencia de IA)
+    if (isVirtualQueueEnabled(tenant)) {
+      const qDate = getTodayArgentinaDate();
+      const qCfg = getQueueConfig(tenant);
+
+      // Q1) Botón "Voy en camino" ([q_way:<id>])
+      const qWayMatch = effectiveMessage.match(/\[q_way:([0-9a-f-]+)\]/i);
+      if (qWayMatch) {
+        const tId = qWayMatch[1];
+        const nowIso = new Date().toISOString();
+        await supabaseRest(env, 'arm_queue_tickets', {
+          method: 'PATCH',
+          params: { id: `eq.${tId}`, tenant_id: `eq.${tenant.id}` },
+          body: { on_the_way_at: nowIso, updated_at: nowIso },
+        }).catch(() => {});
+        return saveAiAndReturn('¡Buenísimo! Ya le avisé al barbero que estás en camino. Apenas se libere tu silla te mando el aviso por acá ✂️');
+      }
+
+      // Q2) Botón "Salir de la fila" / "Ya no puedo ir" ([q_cancel:<id>])
+      const qCancelMatch = effectiveMessage.match(/\[q_cancel:([0-9a-f-]+)\]/i);
+      if (qCancelMatch) {
+        const tId = qCancelMatch[1];
+        const nowIso = new Date().toISOString();
+        await supabaseRest(env, 'arm_queue_tickets', {
+          method: 'PATCH',
+          params: { id: `eq.${tId}`, tenant_id: `eq.${tenant.id}` },
+          body: { status: 'cancelled', updated_at: nowIso },
+        }).catch(() => {});
+        await notifyUpcomingInQueue(env, tenant, qDate).catch(() => {});
+        return saveAiAndReturn('¡Listo! Liberé tu lugar en la fila. Gracias por avisar; cuando quieras volver a anotarte, escribime por acá.');
+      }
+
+      // Q3) Botón "Ver mi posición" ([q_status:<id>])
+      const qStatusMatch = effectiveMessage.match(/\[q_status:([0-9a-f-]+)\]/i);
+      if (qStatusMatch) {
+        const tId = qStatusMatch[1];
+        const allToday = (await supabaseRest(env, 'arm_queue_tickets', {
+          params: {
+            select: 'id,ticket_number,customer_name,barber_preference,assigned_barber,status',
+            tenant_id: `eq.${tenant.id}`,
+            queue_date: `eq.${qDate}`,
+            order: 'ticket_number.asc',
+            limit: '120',
+          },
+        }).catch(() => [])) || [];
+        const mine = allToday.find((x) => x.id === tId);
+        if (!mine || mine.status === 'cancelled' || mine.status === 'no_show') {
+          return saveAiAndReturn('Ese número ya no figura activo en la fila de hoy. Si querés sacar uno nuevo, escribime *"anotame en la fila"*.');
+        }
+        if (mine.status === 'called' || mine.status === 'in_chair') {
+          return saveAiAndReturn(`✂️ *¡Ya te llamamos!* Tu *Turno #${mine.ticket_number}* está asignado a *${mine.assigned_barber || 'la silla disponible'}*. Pasá directo.`);
+        }
+        if (mine.status === 'completed') {
+          return saveAiAndReturn(`Tu *Turno #${mine.ticket_number}* figura completado. ¡Gracias por venir!`);
+        }
+        const waiting = allToday.filter((x) => x.status === 'waiting');
+        const activeNow = allToday.filter((x) => x.status === 'called' || x.status === 'in_chair');
+        const { ahead, etaMin } = computeTicketAheadAndEta(waiting, mine, qCfg);
+        const nowChairTxt = activeNow.length > 0
+          ? `\nEn silla ahora: ${activeNow.map((a) => `#${a.ticket_number}`).join(', ')}.`
+          : '';
+        const card = buildQueueTicketButtonsInteractive(mine, tenant.name || 'el local', ahead, etaMin, qCfg.notify_when_ahead);
+        card.body.text = `📍 *Estado en vivo — Turno #${mine.ticket_number}*\n${ahead === 0 ? '¡Sos el próximo en pasar!' : (ahead === 1 ? 'Queda solo *1 persona* delante tuyo' : `Quedan *${ahead} personas* delante tuyo`)} (~${etaMin} min aprox.).${nowChairTxt}`;
+        return saveAiAndReturn(`Turno #${mine.ticket_number}: ${ahead} delante (~${etaMin} min).`, card, { skipBubble: true });
+      }
+
+      // Q4) Selección de barbero ([q_barber:<nombre>])
+      const qBarberMatch = effectiveMessage.match(/\[q_barber:([^\]]+)\]/i);
+      if (qBarberMatch) {
+        const chosenBarber = qBarberMatch[1].trim() || 'Cualquiera';
+        const res = await createQueueTicket(env, tenant, {
+          customerName: String(contact.full_name || 'Cliente').trim(),
+          customerPhone: input.externalUserId || null,
+          conversationId: conversation.id,
+          barberPreference: chosenBarber,
+          serviceTitle: qCfg.default_service || 'Corte',
+          source: 'whatsapp',
+        });
+        const card = buildQueueTicketButtonsInteractive(
+          res.ticket,
+          tenant.name || 'el local',
+          res.ahead,
+          res.etaMin,
+          qCfg.notify_when_ahead
+        );
+        return saveAiAndReturn(
+          `Turno #${res.ticket.ticket_number} asignado (${chosenBarber}) — ${res.ahead} delante.`,
+          card,
+          { skipBubble: true }
+        );
+      }
+
+      // Q5) Frase directa de QR de puerta ("quiero sacar número para la fila" / "anotame en la fila")
+      if (/sacar\s+n[uú]mero|anotame\s+en\s+la\s+fila|entrar\s+a\s+la\s+fila|sumarme\s+a\s+la\s+fila/i.test(effectiveMessage)) {
+        const allToday = (await supabaseRest(env, 'arm_queue_tickets', {
+          params: {
+            select: 'id,ticket_number,customer_phone,barber_preference,status',
+            tenant_id: `eq.${tenant.id}`,
+            queue_date: `eq.${qDate}`,
+            status: 'in.(waiting,called,in_chair)',
+            order: 'ticket_number.asc',
+            limit: '100',
+          },
+        }).catch(() => [])) || [];
+
+        const existing = allToday.find((x) => x.customer_phone && x.customer_phone === input.externalUserId);
+        if (existing) {
+          const waiting = allToday.filter((x) => x.status === 'waiting');
+          const pos = existing.status === 'waiting'
+            ? computeTicketAheadAndEta(waiting, existing, qCfg)
+            : { ahead: 0, etaMin: 0 };
+          const card = buildQueueTicketButtonsInteractive(existing, tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead);
+          return saveAiAndReturn(`Ya tenés el Turno #${existing.ticket_number} activo.`, card, { skipBubble: true });
+        }
+
+        if (qCfg.barbers.length >= 2) {
+          const stats = getTodayQueueStats(allToday, qCfg);
+          const picker = buildQueueBarberPickerInteractive(tenant.name || 'el local', qCfg, stats);
+          return saveAiAndReturn(`Elegí barbero para la fila de ${tenant.name}.`, picker, { skipBubble: true });
+        }
+
+        const res = await createQueueTicket(env, tenant, {
+          customerName: String(contact.full_name || 'Cliente').trim(),
+          customerPhone: input.externalUserId || null,
+          conversationId: conversation.id,
+          barberPreference: qCfg.barbers[0] || 'Cualquiera',
+          serviceTitle: qCfg.default_service || 'Corte',
+          source: 'whatsapp',
+        });
+        const card = buildQueueTicketButtonsInteractive(res.ticket, tenant.name || 'el local', res.ahead, res.etaMin, qCfg.notify_when_ahead);
+        return saveAiAndReturn(`Turno #${res.ticket.ticket_number} asignado.`, card, { skipBubble: true });
+      }
+    }
 
     // 000) Respuesta de Formulario Nativo WhatsApp Flow ([wa_flow_submit:{...}])
     const flowMatch = effectiveMessage.match(/\[wa_flow_submit:(\{[\s\S]*\})\]/);
@@ -2917,12 +3331,14 @@ export async function runArmOrchestrator(env, input) {
 
   // 7c. Respaldo conservador v27: SOLO adjunta el selector si el CLIENTE pidió explícitamente ver horarios/cambiar
   //     y NO tiene la reserva cerrada/confirmada (nunca se dispara por "fue accidental" o "gracias").
+  const isQueueOnlyMode = isVirtualQueueEnabled(tenant);
   const isConfirmedLocked = toolCtx.collectedSlots?.booking_state === 'confirmed';
   const flowCfgFallback = channel === 'whatsapp' ? getTenantFlowConfig(tenant) : null;
   const userAskedBookingIntent = /disponib|qu[eé]\s+horarios|sacar\s+turno|pedir\s+turno|quiero\s+(un\s+)?turno|quer[ií]a\s+(un\s+)?turno|turno\s+para|agendar|reservar|cambiar\s+(el\s+|mi\s+)?turno|reprogramar/i.test(effectiveMessage);
 
   // Si tiene Flow configurado y todavía no lo completó, disparar el Flow en vez de la lista de horarios
   if (
+    !isQueueOnlyMode &&
     toolCtx.appointmentsEnabled &&
     flowCfgFallback &&
     !toolCtx.collectedSlots?.flow_completed_at &&
@@ -2936,6 +3352,7 @@ export async function runArmOrchestrator(env, input) {
       finalReply = `¡Hola! Para agilizar tu turno, tocá el botón *${flowCfgFallback.flow_cta}* acá abajo y enseguida te muestro los horarios reales disponibles.`;
     }
   } else if (
+    !isQueueOnlyMode &&
     toolCtx.appointmentsEnabled &&
     !toolCtx.lastAppointmentId &&
     !toolCtx.interactivePayload &&

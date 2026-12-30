@@ -426,8 +426,15 @@ export async function onRequestPost({ request, env }) {
       }
 
       const candidates = [toPhone];
-      if (toPhone.startsWith('549')) candidates.push('54' + toPhone.slice(3));
-      else if (toPhone.startsWith('54')) candidates.push('549' + toPhone.slice(2));
+      if (toPhone.startsWith('549')) {
+        candidates.push('54' + toPhone.slice(3));
+        if (toPhone.startsWith('54911') && toPhone.length === 13) candidates.push('541115' + toPhone.slice(5));
+      } else if (toPhone.startsWith('541115') && toPhone.length === 14) {
+        candidates.push('54911' + toPhone.slice(6), '5411' + toPhone.slice(6));
+      } else if (toPhone.startsWith('54')) {
+        candidates.push('549' + toPhone.slice(2));
+        if (toPhone.startsWith('5411') && toPhone.length === 12) candidates.push('541115' + toPhone.slice(4));
+      }
 
       const buildFlowPayload = (toCandidate, includeScreen) => ({
         messaging_product: 'whatsapp',

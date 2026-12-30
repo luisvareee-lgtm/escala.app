@@ -19,7 +19,7 @@ const VERTICAL_SEARCH_TERMS = {
   corralon: ['corralón de materiales', 'ferretería'],
   veterinaria: ['veterinaria', 'peluquería canina'],
   bazar: ['bazar hogar', 'regalería'],
-  estetica: ['centro de estética', 'consultorio odontológico'],
+  estetica: ['barbería peluquería', 'centro de estética', 'consultorio odontológico'],
   servicios: ['servicio técnico electrodomésticos', 'reparación aire acondicionado'],
 };
 
@@ -1484,7 +1484,7 @@ export async function onRequestGet({ request, env }) {
 
     return json({
       ok: true,
-      version: 'v32',
+      version: 'v34',
       provider: active.provider,
       hasSearchKey: active.provider !== 'none',
       hasPlacesKey: active.provider !== 'none',
@@ -1735,6 +1735,8 @@ export async function onRequestPost({ request, env }) {
 
       const customization = {
         service_mode: ['in_shop', 'on_site', 'hybrid'].includes(rawCust.service_mode) ? rawCust.service_mode : 'in_shop',
+        queue_mode: rawCust.queue_mode === true || rawCust.queue_mode === 'true',
+        avg_service_min: Math.min(120, Math.max(10, Number(rawCust.avg_service_min) || 25)),
         visit_fee_policy: ['catalog_defined', 'fixed_fee', 'deductible', 'free_quote', 'deposit_required'].includes(rawCust.visit_fee_policy)
           ? rawCust.visit_fee_policy
           : 'catalog_defined',
@@ -1778,6 +1780,11 @@ export async function onRequestPost({ request, env }) {
           const nextCfg = {
             ...prevCfg,
             service_mode: customization.service_mode,
+            queue_mode: Boolean(customization.queue_mode),
+            virtual_queue: {
+              ...(prevCfg.virtual_queue || {}),
+              avg_service_min: customization.avg_service_min || 25,
+            },
             visit_fee_policy: customization.visit_fee_policy,
             resources: customization.resources,
             deposit_payment_url: customization.deposit_payment_url || prevCfg.deposit_payment_url || '',
@@ -1805,6 +1812,7 @@ export async function onRequestPost({ request, env }) {
             modules_enabled: {
               ...(prevCfg.modules_enabled || {}),
               voice_replies: customization.voice_mode,
+              virtual_queue: Boolean(customization.queue_mode),
             },
             review_config: {
               ...(prevCfg.review_config || {}),

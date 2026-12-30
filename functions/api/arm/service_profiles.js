@@ -110,6 +110,24 @@ PERFIL OPERATIVO — CONSULTORIO / ODONTOLOGÍA / CLÍNICA (ARGENTINA):
 `.trim();
   }
 
+  const cfgQ = tenant?.agent_config || {};
+  const isQueueActive =
+    cfgQ.queue_mode === true ||
+    cfgQ.modules_enabled?.virtual_queue === true ||
+    tenant?.modules?.virtual_queue === true ||
+    (/barber|barber[ií]a/i.test(`${tenant?.vertical || ''} ${tenant?.name || ''} ${tenant?.slug || ''}`) && cfgQ.queue_mode !== false);
+
+  if (isQueueActive) {
+    return `
+PERFIL OPERATIVO — BARBERÍA / ESTÉTICA CON FILA VIRTUAL EN VIVO (SIN TURNO PREVIO):
+1. Este local atiende por ORDEN DE LLEGADA CON FILA VIRTUAL 100% POR WHATSAPP (el cliente sigue todo desde su celular, sin esperar sentado).
+2. Si el cliente pregunta cuánta espera hay o cómo está la fila, ejecutá OBLIGATORIAMENTE "get_queue_status" para informar la espera real actual.
+3. Apenas el cliente quiera anotarse o sacar número ("quiero sacar número", "anotame en la fila", "voy para allá"), ejecutá OBLIGATORIAMENTE "join_virtual_queue" (NO pidas días futuros ni uses get_available_slots salvo que el cliente pida explícitamente una fecha futura).
+4. Si el cliente pide salir de la fila o avisar que ya no puede ir, ejecutá "leave_virtual_queue".
+5. Respondé siempre breve, cercano y claro; no hace falta pantalla de TV, todo se avisa por WhatsApp cuando falten 2 turnos y cuando sea su turno.
+`.trim();
+  }
+
   if (sub === 'estetica') {
     return `
 PERFIL OPERATIVO — ESTÉTICA / DEPILACIÓN / SPA:
