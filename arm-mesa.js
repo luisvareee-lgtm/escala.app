@@ -29,6 +29,9 @@
     const slug = (qs.get('slug') || '').trim();
     const mesa = (qs.get('mesa') || '').trim();
     const token = (qs.get('token') || '').trim();
+    const returnOrderId = (qs.get('order_id') || '').trim();
+    const returnPaymentId = (qs.get('payment_id') || qs.get('collection_id') || '').trim();
+    const returnMpStatus = (qs.get('mp_status') || qs.get('status') || '').trim().toLowerCase();
 
     const state = {
       tenant: null,
@@ -37,7 +40,8 @@
       activeCat: 'Todas',
       search: '',
       cart: new Map(), // id -> qty
-      security: { require_pin: false, require_prepayment: false },
+      security: { require_pin: false, require_prepayment: false, mp_checkout_enabled: false },
+      mpCheckoutUrl: '',
       paymentUrl: '',
       paymentAlias: '',
       paymentHolder: '',
@@ -266,12 +270,23 @@
       }
 
       const isAlreadyPaid = paySt === 'paid';
-      const hasAnyPayOption = Boolean(state.paymentUrl || state.paymentAlias || state.publicWaNumber);
+      const hasAnyPayOption = Boolean(state.mpCheckoutUrl || state.paymentUrl || state.paymentAlias || state.publicWaNumber);
       show('payMesaBox', hasAnyPayOption && !isAlreadyPaid && st !== 'cancelled');
+
+      const mpBtn = $('btnMpCheckout');
+      if (mpBtn) {
+        if (state.mpCheckoutUrl) {
+          mpBtn.href = state.mpCheckoutUrl;
+          mpBtn.textContent = `Pagar ahora con Mercado Pago · ${fmtMoney(order.total_amount, order.currency)}`;
+          show('btnMpCheckout', true);
+        } else {
+          show('btnMpCheckout', false);
+        }
+      }
 
       const payBtn = $('btnPayLink');
       if (payBtn) {
-        if (state.paymentUrl) {
+        if (state.paymentUrl && !state.mpCheckoutUrl) {
           payBtn.href = state.paymentUrl;
           show('btnPayLink', true);
         } else {
@@ -363,9 +378,53 @@
           $('mesaSubtitle').textContent = `Mesa ${mesa} · Pedido directo a cocina`;
         }
 
+        const paySel = $('selPayMethod');
+        if (paySel && state.security.mp_checkout_enabled) {
+          const mpOpt = paySel.querySelector('option[value="mercadopago"]');
+          if (mpOpt) mpOpt.textContent = 'Mercado Pago online · pasa directo a cocina';
+          if (state.security.require_prepayment) paySel.value = 'mercadopago';
+        }
+
         renderCategories();
         renderMenu();
         updateCartBar();
+
+        // Si el cliente vuelve desde Mercado Pago con ?order_id=... restaurar su pedido y verificar pago al instante
+        if (returnOrderId) {
+          try {
+            let ordData = null;
+            if (returnPaymentId) {
+              const vRes = await fetch('/api/arm/mesa', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'verify_mp_payment',
+                  slug,
+                  mesa,
+                  token,
+                  order_id: returnOrderId,
+                  payment_id: returnPaymentId,
+                }),
+              });
+              ordData = await vRes.json();
+            } else {
+              const oRes = await fetch(
+                `/api/arm/mesa?public=1&slug=${encodeURIComponent(slug)}&mesa=${encodeURIComponent(mesa)}&token=${encodeURIComponent(token)}&order_id=${encodeURIComponent(returnOrderId)}`,
+                { cache: 'no-store' }
+              );
+              ordData = await oRes.json();
+            }
+            if (ordData?.ok && ordData.order) {
+              const customReturnMsg = ordData.approved
+                ? '¡Pago aprobado por Mercado Pago! Tu pedido ya entró directo a cocina.'
+                : (returnMpStatus === 'failure'
+                    ? 'El pago no se completó. Podés reintentar o elegir otra forma de pago.'
+                    : '');
+              applyOrderStatusView(ordData.order, customReturnMsg);
+              startOrderPolling(ordData.order.id);
+            }
+          } catch {}
+        }
       } catch (err) {
         show('fatalBox', true);
         $('fatalBox').textContent = err.message || 'No se pudo cargar la carta.';
@@ -435,6 +494,7 @@
           state.cart.clear();
           renderMenu();
           show('checkoutBackdrop', false);
+          state.mpCheckoutUrl = data.mp_checkout_url || '';
           if (data.payment_url !== undefined) state.paymentUrl = data.payment_url || state.paymentUrl;
           if (data.payment_alias !== undefined) state.paymentAlias = data.payment_alias || state.paymentAlias;
           if (data.payment_holder !== undefined) state.paymentHolder = data.payment_holder || state.paymentHolder;

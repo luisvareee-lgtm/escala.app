@@ -1899,6 +1899,26 @@
         if ($('tblCfgPubWa')) $('tblCfgPubWa').value = g.public_wa_number || '';
       }
 
+      const mp = data.mp_checkout || {};
+      state.mpWebhookUrl = mp.webhook_url || '';
+      if ($('tblMpWebhookUrl')) $('tblMpWebhookUrl').value = state.mpWebhookUrl;
+      const mpBadge = $('tblMpStatusBadge');
+      if (mpBadge) {
+        if (mp.active) {
+          mpBadge.className = 'badge badge-emerald';
+          mpBadge.textContent = mp.is_sandbox ? `Activo Sandbox (${mp.access_token_masked})` : `Activo (${mp.access_token_masked})`;
+        } else if (mp.has_access_token) {
+          mpBadge.className = 'badge badge-amber';
+          mpBadge.textContent = `Pausado (${mp.access_token_masked})`;
+        } else {
+          mpBadge.className = 'badge';
+          mpBadge.textContent = 'Sin configurar';
+        }
+      }
+      if ($('tblMpForm') && $('tblMpForm').classList.contains('hidden')) {
+        if ($('tblMpEnabled')) $('tblMpEnabled').checked = Boolean(mp.enabled);
+      }
+
       const flagged = data.flagged_orders || [];
       const curFlt = state.tableOrderFilter || 'all';
       const allNonFlagged = (data.orders || []).filter((o) => o.order_status !== 'fraud_review' && o.fraud_status !== 'flagged');
@@ -2151,7 +2171,7 @@
         });
       });
       const toggleTblPanel = (targetId) => {
-        ['tblQrBox', 'tblCfgForm'].forEach((id) => {
+        ['tblQrBox', 'tblCfgForm', 'tblMpForm'].forEach((id) => {
           const el = $(id);
           if (!el) return;
           if (id === targetId) el.classList.toggle('hidden');
@@ -2163,6 +2183,83 @@
       on('btnTblToggleQr', 'click', () => toggleTblPanel('tblQrBox'));
       on('btnTblToggleCfg', 'click', () => toggleTblPanel('tblCfgForm'));
       on('btnTblCfgCancel', 'click', () => toggleHidden('tblCfgForm', true));
+      on('btnTblToggleMp', 'click', () => toggleTblPanel('tblMpForm'));
+      on('btnTblMpCancel', 'click', () => toggleHidden('tblMpForm', true));
+      on('btnTblMpCopyWh', 'click', async () => {
+        if (!state.mpWebhookUrl) return;
+        try {
+          await navigator.clipboard.writeText(state.mpWebhookUrl);
+          showToast('URL de Webhook de Mercado Pago copiada.', 'success');
+        } catch {
+          window.prompt('Copiá la URL de Webhook:', state.mpWebhookUrl);
+        }
+      });
+      on('btnTblMpTest', 'click', async () => {
+        const btn = $('btnTblMpTest');
+        const diag = $('tblMpDiagBox');
+        if (btn) { btn.disabled = true; btn.textContent = 'Probando...'; }
+        if (diag) {
+          diag.classList.remove('hidden');
+          diag.style.color = 'var(--muted)';
+          diag.textContent = 'Consultando API de Mercado Pago...';
+        }
+        try {
+          const res = await fetch('/api/arm/mesa', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-arm-key': state.key,
+              ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+            },
+            body: JSON.stringify({
+              action: 'test_mp_connection',
+              access_token: $('tblMpToken')?.value?.trim() || '',
+            }),
+          });
+          const data = await res.json();
+          if (diag) {
+            diag.style.color = data.ok ? 'var(--emerald-ink)' : 'var(--rose-ink)';
+            diag.textContent = data.ok
+              ? `Conectado a Mercado Pago: ${data.nickname || data.email || 'Cuenta OK'} (ID ${data.user_id} · ${data.is_sandbox ? 'Sandbox/Prueba' : 'Producción'})`
+              : (data.error || 'No se pudo validar el token.');
+          }
+          showToast(data.ok ? 'Conexión con Mercado Pago verificada.' : 'Token rechazado por Mercado Pago.', data.ok ? 'success' : 'error');
+        } catch (err) {
+          if (diag) {
+            diag.style.color = 'var(--rose-ink)';
+            diag.textContent = err.message;
+          }
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Probar conexión'; }
+        }
+      });
+      on('tblMpForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnTblMpSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          await apiMesa('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'save_mp_config',
+              enabled: Boolean($('tblMpEnabled')?.checked),
+              access_token: $('tblMpToken')?.value?.trim() || '',
+              webhook_secret: $('tblMpSecret')?.value?.trim() || '',
+            }),
+          });
+          if ($('tblMpToken')) $('tblMpToken').value = '';
+          if ($('tblMpSecret')) $('tblMpSecret').value = '';
+          toggleHidden('tblMpForm', true);
+          showToast('Configuración de Mercado Pago guardada.', 'success');
+          loadEmbeddedTables(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar Mercado Pago'; }
+        }
+      });
       on('tblQrSelect', 'change', updateSelectedTableQr);
       on('btnTblCopyLink', 'click', async () => {
         if (!state.selectedTableUrl) return;

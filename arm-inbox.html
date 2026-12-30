@@ -1572,6 +1572,7 @@
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn-sm" id="btnTblToggleQr">QRs de mesas</button>
             <button type="button" class="btn-sm" id="btnTblToggleCfg">Seguridad antifraude</button>
+            <button type="button" class="btn-sm" id="btnTblToggleMp" style="border-color:rgba(0,158,227,0.45);color:#38bdf8;">Mercado Pago API</button>
           </div>
           <a href="#" target="_blank" rel="noopener" id="lnkTblPreview1" class="btn-ghost btn-sm hidden" style="text-decoration:none;border:1px solid var(--border);border-radius:7px;padding:5px 9px;font-size:11.5px;">Ver carta Mesa 1</a>
         </div>
@@ -1649,6 +1650,42 @@
           </div>
         </form>
 
+        <!-- Módulo opcional: Mercado Pago Checkout Pro + Webhook automático (solo rubros gastronómicos) -->
+        <form id="tblMpForm" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(0,158,227,0.4);border-radius:10px;padding:11px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:#38bdf8;">Cobro automático Mercado Pago · Checkout Pro</span>
+            <span id="tblMpStatusBadge" class="badge">Desactivado</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--muted);line-height:1.4;">
+            Opcional para locales de alto volumen: el cliente paga con Mercado Pago desde la mesa y cuando el servidor de MP confirma la acreditación, el pedido pasa directo a cocina sin validar capturas.
+          </div>
+          <label class="checkbox-row" style="font-weight:600;">
+            <input id="tblMpEnabled" type="checkbox" />
+            Activar cobro automático con Mercado Pago en la carta QR
+          </label>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="tblMpToken" style="font-size:11px;color:var(--muted);">Access Token de Mercado Pago del comercio (dejar vacío para conservar el actual)</label>
+            <input id="tblMpToken" type="password" autocomplete="off" placeholder="APP_USR-... o TEST-..." />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="tblMpSecret" style="font-size:11px;color:var(--muted);">Clave secreta de Webhook MP (opcional, recomendada para validar firma)</label>
+            <input id="tblMpSecret" type="password" autocomplete="off" placeholder="Pegar clave secreta de Webhooks de Mercado Pago" />
+          </div>
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;">
+            <div style="font-size:11px;color:var(--muted);font-weight:600;">URL de Webhook para pegar en Mercado Pago Developers → Webhooks (evento: Pagos)</div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input id="tblMpWebhookUrl" type="text" readonly style="flex:1;font-size:11.5px;font-family:ui-monospace,monospace;" />
+              <button type="button" class="btn-sm" id="btnTblMpCopyWh">Copiar</button>
+            </div>
+          </div>
+          <div id="tblMpDiagBox" class="hidden" style="font-size:11.5px;padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface);"></div>
+          <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-ghost btn-sm" id="btnTblMpCancel">Cerrar</button>
+            <button type="button" class="btn-sm" id="btnTblMpTest">Probar conexión</button>
+            <button type="submit" class="btn-primary btn-sm" id="btnTblMpSave">Guardar Mercado Pago</button>
+          </div>
+        </form>
+
         <!-- Filtro rápido de comandas -->
         <div style="display:flex;gap:5px;flex-wrap:wrap;" id="tblFilterBar">
           <button type="button" class="btn-sm tbl-flt-btn btn-primary" data-flt="all">Todas</button>
@@ -1664,7 +1701,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=41"
+    src="/arm-inbox.js?v=43"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>
