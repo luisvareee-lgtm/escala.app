@@ -1554,7 +1554,7 @@
     <div class="modal-card modal-sheet-card">
       <div class="modal-sheet-head">
         <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;">
-          <h3 id="tablesModalTitle" style="margin:0;font-size:15px;">Mesas QR · Antifraude</h3>
+          <h3 id="tablesModalTitle" style="margin:0;font-size:15px;">Comandas · Mesas QR</h3>
           <span id="tblStatsBadge" class="badge badge-emerald">0 activos</span>
         </div>
         <div style="display:flex;align-items:center;gap:4px;">
@@ -1634,6 +1634,10 @@
             <input id="tblCfgPrepay" type="checkbox" />
             Modo pago previo (ideal patios cerveceros: queda pendiente hasta confirmar pago)
           </label>
+          <label class="checkbox-row" style="grid-column:1/-1;">
+            <input id="tblCfgReqPayWa" type="checkbox" />
+            Retener TODOS los pedidos de WhatsApp en "Por validar pago" antes de pasar a cocina (incluso efectivo)
+          </label>
           <input id="tblCfgAlertWa" type="text" placeholder="WhatsApp del encargado para alertas antifraude (ej: 54911...)" style="grid-column:1/-1;" />
           <input id="tblCfgPayUrl" type="url" placeholder="Link de cobro Mercado Pago (opcional)" style="grid-column:1/-1;" />
           <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
@@ -1642,14 +1646,22 @@
           </div>
         </form>
 
-        <!-- Cuerpo de alertas antifraude + pedidos de mesas de hoy -->
+        <!-- Filtro rápido de comandas -->
+        <div style="display:flex;gap:5px;flex-wrap:wrap;" id="tblFilterBar">
+          <button type="button" class="btn-sm tbl-flt-btn btn-primary" data-flt="all">Todas</button>
+          <button type="button" class="btn-sm tbl-flt-btn" data-flt="pending_payment">Por validar pago</button>
+          <button type="button" class="btn-sm tbl-flt-btn" data-flt="delivery">Delivery / Retiro</button>
+          <button type="button" class="btn-sm tbl-flt-btn" data-flt="table">Mesas QR</button>
+        </div>
+
+        <!-- Cuerpo de alertas antifraude + comandas de hoy (Validar / Descartar / Eliminar) -->
         <div id="tblListBody" style="display:flex;flex-direction:column;gap:9px;padding-bottom:6px;"></div>
       </div>
     </div>
   </div>
 
   <script
-    src="/arm-inbox.js?v=38"
+    src="/arm-inbox.js?v=39"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

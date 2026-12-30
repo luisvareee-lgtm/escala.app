@@ -257,7 +257,7 @@
 
   function buildCardHtml(order) {
     const elapsed = fmtElapsed(order.created_at);
-    const isOpen = ['pending_payment', 'kitchen', 'ready', 'out_for_delivery'].includes(order.order_status);
+    const isOpen = ['pending_payment', 'fraud_review', 'kitchen', 'ready', 'out_for_delivery'].includes(order.order_status);
     const isPickup = order.fulfillment_type === 'pickup';
     const pay = paymentLabel(order);
 
@@ -283,10 +283,17 @@
     const hasReviewUrl = Boolean(String(state.tenantMeta?.review_config?.google_review_url || '').trim());
 
     let actionsHtml = '';
-    if (order.order_status === 'pending_payment') {
+    if (order.order_status === 'fraud_review') {
+      actionsHtml = `
+        <button type="button" class="btn-emerald btn-sm grow act-btn" data-act="approve_payment_and_kitchen" data-id="${esc(order.id)}">✓ Aprobar → Cocina</button>
+        <button type="button" class="btn-rose btn-sm act-btn" data-act="discard_order" data-id="${esc(order.id)}" title="Rechazar y cancelar sin mandar a cocina">Descartar</button>
+        <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda definitivamente">Eliminar</button>
+      `;
+    } else if (order.order_status === 'pending_payment') {
       actionsHtml = `
         <button type="button" class="btn-emerald btn-sm grow act-btn" data-act="approve_payment_and_kitchen" data-id="${esc(order.id)}">Aprobar pago → Cocina</button>
-        <button type="button" class="btn-rose btn-sm act-btn" data-act="cancel" data-id="${esc(order.id)}">Cancelar</button>
+        <button type="button" class="btn-rose btn-sm act-btn" data-act="discard_order" data-id="${esc(order.id)}" title="Descartar pedido impago para que no entre a cocina">Descartar</button>
+        <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda definitivamente">Eliminar</button>
       `;
     } else if (order.order_status === 'kitchen') {
       const nextAct = isPickup ? 'ready' : 'out_for_delivery';
@@ -294,6 +301,8 @@
       actionsHtml = `
         <button type="button" class="btn-blue btn-sm grow act-btn" data-act="${nextAct}" data-id="${esc(order.id)}">${nextLabel}</button>
         <button type="button" class="btn-sm print-btn" data-id="${esc(order.id)}" title="Imprimir ticket térmico">Imprimir</button>
+        <button type="button" class="btn-rose btn-sm act-btn" data-act="discard_order" data-id="${esc(order.id)}" title="Descartar / cancelar comanda">Descartar</button>
+        <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda (ej. duplicada)">Eliminar</button>
       `;
     } else if (order.order_status === 'ready' || order.order_status === 'out_for_delivery') {
       actionsHtml = `
@@ -302,16 +311,18 @@
           ? `<button type="button" class="btn-amber btn-sm act-btn" data-act="delivered_review" data-id="${esc(order.id)}" title="Marcar entregado y pedir reseña en Google">+ ★ Reseña</button>`
           : ''}
         <button type="button" class="btn-sm print-btn" data-id="${esc(order.id)}">Ticket</button>
+        <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda">Eliminar</button>
       `;
     } else {
       actionsHtml = `
         <button type="button" class="btn-ghost btn-sm print-btn" data-id="${esc(order.id)}">Reimprimir ticket</button>
+        <button type="button" class="btn-rose btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda definitivamente">Eliminar</button>
       `;
     }
 
     const cardClasses = [
       'order-card',
-      order.payment_status === 'proof_sent' && order.order_status === 'pending_payment' ? 'proof-alert' : '',
+      (order.order_status === 'fraud_review' || (order.payment_status === 'proof_sent' && order.order_status === 'pending_payment')) ? 'proof-alert' : '',
       isOpen && elapsed.cls === 'late' ? 'delayed' : '',
     ].filter(Boolean).join(' ');
 
@@ -326,10 +337,14 @@
         </div>
 
         <div class="badges-row">
-          <span class="badge ${isPickup ? 'badge-blue' : ''}">${isPickup ? 'Retira en local' : (order.fulfillment_type === 'table' ? 'Mesa' : 'Delivery')}</span>
+          <span class="badge ${isPickup ? 'badge-blue' : ''}">${isPickup ? 'Retira en local' : (order.fulfillment_type === 'table' ? `Mesa ${esc(order.table_number || '')}`.trim() : 'Delivery')}</span>
           <span class="badge ${pay.cls}">${esc(pay.text)}</span>
-          ${order.order_status === 'cancelled' ? '<span class="badge badge-rose">Cancelado</span>' : ''}
+          ${order.order_status === 'fraud_review' ? '<span class="badge badge-rose">🔐 Retenido Antifraude</span>' : ''}
+          ${order.order_status === 'cancelled' ? '<span class="badge badge-rose">Descartado</span>' : ''}
         </div>
+        ${order.order_status === 'fraud_review' && Array.isArray(order.fraud_reasons) && order.fraud_reasons.length
+          ? `<div class="cash-change" style="color:var(--rose-ink);">🔐 ${esc(order.fraud_reasons.join(' · '))}</div>`
+          : ''}
 
         <div class="items-box">
           ${itemsHtml}
@@ -356,7 +371,7 @@
   }
 
   function renderBoard(stats) {
-    const pending = state.orders.filter((o) => o.order_status === 'pending_payment');
+    const pending = state.orders.filter((o) => o.order_status === 'pending_payment' || o.order_status === 'fraud_review');
     const kitchen = state.orders.filter((o) => o.order_status === 'kitchen');
     const out = state.orders.filter((o) => o.order_status === 'ready' || o.order_status === 'out_for_delivery');
     const done = state.orders.filter((o) => o.order_status === 'delivered' || o.order_status === 'cancelled');
@@ -405,6 +420,8 @@
 
   async function handleOrderAction(btn, orderId, act) {
     if (act === 'cancel' && !window.confirm('¿Cancelar este pedido y avisar al cliente?')) return;
+    if (act === 'discard_order' && !window.confirm('¿Descartar esta comanda para que no se prepare en cocina?')) return;
+    if (act === 'delete_order' && !window.confirm('¿Eliminar definitivamente esta comanda de la base de datos?')) return;
 
     const origText = btn.textContent;
     btn.disabled = true;
@@ -414,6 +431,10 @@
       let payload = null;
       if (act === 'approve_payment_and_kitchen') {
         payload = { action: 'approve_payment_and_kitchen', orderId, notifyCustomer: true };
+      } else if (act === 'discard_order') {
+        payload = { action: 'discard_order', orderId, notifyCustomer: false };
+      } else if (act === 'delete_order') {
+        payload = { action: 'delete_order', orderId };
       } else if (act === 'delivered_review') {
         payload = { action: 'update_status', orderId, order_status: 'delivered', notifyCustomer: true, includeReview: true };
       } else if (act === 'cancel') {
@@ -423,10 +444,14 @@
       }
 
       const res = await apiPost('/api/arm/orders', payload);
-      if (res.notifyError) {
+      if (act === 'delete_order') {
+        showToast('Comanda eliminada definitivamente.', 'info');
+      } else if (act === 'discard_order') {
+        showToast('Comanda descartada (no se enviará a cocina).', 'info');
+      } else if (res.notifyError) {
         showToast(`Pedido actualizado (aviso WA: ${res.notifyError})`, 'info', 5000);
       } else if (act === 'approve_payment_and_kitchen') {
-        showToast(`Pago aprobado — Comanda #${res.order?.order_number || ''} enviada a cocina.`, 'success');
+        showToast(`Aprobado — Comanda #${res.order?.order_number || ''} enviada a cocina.`, 'success');
         if (state.autoPrint && res.order && !res.order.printed_at) printOrderTicket(res.order);
       } else if (act === 'delivered_review') {
         showToast('Entregado + link de reseña enviado por WhatsApp.', 'success');
@@ -456,6 +481,7 @@
       for (const o of state.orders) {
         if (!state.knownIds.has(o.id)) {
           state.knownIds.add(o.id);
+          if (o.order_status === 'fraud_review') { hasNewProof = true; }
           if (['pending_payment', 'kitchen'].includes(o.order_status)) {
             hasNewOrder = true;
             if (o.order_status === 'kitchen' && !o.printed_at && !orderToAutoPrint) {

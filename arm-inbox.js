@@ -1881,12 +1881,21 @@
         if ($('tblCfgPin')) $('tblCfgPin').value = g.daily_pin || '2026';
         if ($('tblCfgReqPin')) $('tblCfgReqPin').checked = Boolean(g.require_pin);
         if ($('tblCfgPrepay')) $('tblCfgPrepay').checked = Boolean(g.require_prepayment);
+        if ($('tblCfgReqPayWa')) $('tblCfgReqPayWa').checked = Boolean(data.require_payment_before_kitchen);
         if ($('tblCfgAlertWa')) $('tblCfgAlertWa').value = g.alert_whatsapp || '';
         if ($('tblCfgPayUrl')) $('tblCfgPayUrl').value = g.payment_url || '';
       }
 
       const flagged = data.flagged_orders || [];
-      const orders = (data.orders || []).filter((o) => o.order_status !== 'fraud_review' && o.fraud_status !== 'flagged');
+      const curFlt = state.tableOrderFilter || 'all';
+      const allNonFlagged = (data.orders || []).filter((o) => o.order_status !== 'fraud_review' && o.fraud_status !== 'flagged');
+      const pendingPay = allNonFlagged.filter((o) => o.order_status === 'pending_payment');
+      const orders = allNonFlagged.filter((o) => {
+        if (curFlt === 'pending_payment') return o.order_status === 'pending_payment';
+        if (curFlt === 'table') return o.fulfillment_type === 'table';
+        if (curFlt === 'delivery') return o.fulfillment_type !== 'table';
+        return true;
+      });
 
       const html = [];
 
@@ -1911,41 +1920,60 @@
         }
       }
 
-      html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:${flagged.length ? '4px' : '0'};">Pedidos de mesas hoy (${orders.length})</div>`);
+      if (pendingPay.length > 0 && curFlt === 'all') {
+        html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--amber-ink);">⏳ Por validar pago — Todavía NO entraron a cocina (${pendingPay.length})</div>`);
+      }
+
+      html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:${flagged.length ? '4px' : '0'};">Comandas de hoy (${orders.length})</div>`);
 
       if (orders.length === 0) {
-        html.push('<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin pedidos de mesa todavía hoy. Tocá <b>Ver carta Mesa 1</b> arriba para probar un pedido real o uno sospechoso.</div>');
+        html.push('<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin comandas en esta vista todavía hoy.</div>');
       } else {
         const statusLabels = {
-          pending_payment: 'Pend. pago',
+          pending_payment: 'Por validar pago',
           kitchen: 'En cocina',
           ready: 'Listo',
           delivered: 'Entregado',
-          cancelled: 'Cancelado',
+          cancelled: 'Descartado',
         };
-        for (const o of orders.slice(0, 30)) {
-          const badgeCls = o.order_status === 'kitchen'
+        for (const o of orders.slice(0, 40)) {
+          const isPendingPay = o.order_status === 'pending_payment';
+          const isCancelled = o.order_status === 'cancelled';
+          const badgeCls = isPendingPay
             ? 'badge-amber'
-            : (o.order_status === 'ready' || o.order_status === 'delivered' ? 'badge-emerald' : (o.order_status === 'cancelled' ? 'badge-rose' : 'badge-blue'));
+            : (o.order_status === 'kitchen' ? 'badge-blue' : (o.order_status === 'ready' || o.order_status === 'delivered' ? 'badge-emerald' : 'badge-rose'));
+          const originLabel = o.fulfillment_type === 'table'
+            ? `Mesa ${o.table_number || '?'}`
+            : (o.fulfillment_type === 'pickup' ? 'Retiro' : 'Delivery');
+          const payLabel = o.payment_method ? ` · ${o.payment_method}` : '';
           html.push(`
-            <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <div style="flex:1;min-width:180px;">
-                <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span>Mesa ${esc(o.table_number || '?')} · #${esc(o.order_number || '')}</span>
-                  <span class="badge ${badgeCls}">${esc(statusLabels[o.order_status] || o.order_status)}</span>
-                  ${o.fraud_status === 'approved' ? '<span class="badge badge-blue">Validado</span>' : ''}
+            <div style="background:var(--surface-elevated);border:1px solid ${isPendingPay ? 'rgba(245,158,11,0.45)' : 'var(--border)'};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;opacity:${isCancelled ? '0.62' : '1'};">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                <div style="flex:1;min-width:180px;">
+                  <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span>#${esc(o.order_number || '')} · ${esc(originLabel)}</span>
+                    <span class="badge ${badgeCls}">${esc(statusLabels[o.order_status] || o.order_status)}</span>
+                    ${o.payment_status === 'proof_sent' ? '<span class="badge badge-emerald">Comprobante enviado</span>' : ''}
+                    ${o.fraud_status === 'approved' ? '<span class="badge badge-blue">Validado</span>' : ''}
+                  </div>
+                  <div style="font-size:12px;color:var(--text-soft);margin-top:3px;">
+                    ${esc(o.items_summary || '')} · <b>$${esc(Math.round(Number(o.total_amount || 0)).toLocaleString('es-AR'))}</b>${esc(payLabel)}
+                  </div>
+                  ${o.delivery_address ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${esc(o.delivery_address)}${o.customer_phone ? ` · ${esc(o.customer_phone)}` : ''}</div>` : ''}
                 </div>
-                <div style="font-size:12px;color:var(--muted);margin-top:2px;">
-                  ${esc(o.items_summary || '')} · <b>$${esc(Math.round(Number(o.total_amount || 0)).toLocaleString('es-AR'))}</b>
-                </div>
+                <select class="btn-sm tbl-st-sel" data-id="${esc(o.id)}" style="padding:5px 7px;font-size:11.5px;">
+                  <option value="pending_payment" ${o.order_status === 'pending_payment' ? 'selected' : ''}>Por validar pago</option>
+                  <option value="kitchen" ${o.order_status === 'kitchen' ? 'selected' : ''}>En cocina</option>
+                  <option value="ready" ${o.order_status === 'ready' ? 'selected' : ''}>Listo</option>
+                  <option value="delivered" ${o.order_status === 'delivered' ? 'selected' : ''}>Entregado</option>
+                  <option value="cancelled" ${o.order_status === 'cancelled' ? 'selected' : ''}>Descartado</option>
+                </select>
               </div>
-              <select class="btn-sm tbl-st-sel" data-id="${esc(o.id)}" style="padding:5px 7px;font-size:11.5px;">
-                <option value="pending_payment" ${o.order_status === 'pending_payment' ? 'selected' : ''}>Pend. pago</option>
-                <option value="kitchen" ${o.order_status === 'kitchen' ? 'selected' : ''}>En cocina</option>
-                <option value="ready" ${o.order_status === 'ready' ? 'selected' : ''}>Listo</option>
-                <option value="delivered" ${o.order_status === 'delivered' ? 'selected' : ''}>Entregado</option>
-                <option value="cancelled" ${o.order_status === 'cancelled' ? 'selected' : ''}>Cancelado</option>
-              </select>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                ${isPendingPay ? `<button type="button" class="btn-emerald btn-sm tbl-btn-valpay" data-id="${esc(o.id)}">✓ Confirmar pago → Cocina</button>` : ''}
+                ${!isCancelled ? `<button type="button" class="btn-ghost btn-sm tbl-btn-discard" data-id="${esc(o.id)}" style="border:1px solid rgba(245,158,11,0.4);color:var(--amber-ink);">✕ Descartar</button>` : ''}
+                <button type="button" class="btn-ghost btn-sm tbl-btn-delete" data-id="${esc(o.id)}" style="border:1px solid rgba(244,63,94,0.35);color:var(--rose-ink);">Eliminar</button>
+              </div>
             </div>
           `);
         }
@@ -1981,6 +2009,62 @@
               body: JSON.stringify({ action: 'reject_fraud_order', id: btn.dataset.id, operator_name: state.operator }),
             });
             showToast('Pedido sospechoso rechazado y cancelado.', 'info');
+            loadEmbeddedTables(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+
+      body.querySelectorAll('.tbl-btn-valpay').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'validate_payment_to_kitchen', id: btn.dataset.id }),
+            });
+            showToast('Pago confirmado: comanda enviada a cocina.', 'success');
+            loadEmbeddedTables(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+
+      body.querySelectorAll('.tbl-btn-discard').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (!window.confirm('¿Descartar/cancelar esta comanda para que no se prepare?')) return;
+          btn.disabled = true;
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'discard_order', id: btn.dataset.id }),
+            });
+            showToast('Comanda descartada.', 'info');
+            loadEmbeddedTables(true);
+          } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+
+      body.querySelectorAll('.tbl-btn-delete').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (!window.confirm('¿Eliminar definitivamente esta comanda de la base?')) return;
+          btn.disabled = true;
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'delete_order', id: btn.dataset.id }),
+            });
+            showToast('Comanda eliminada.', 'info');
             loadEmbeddedTables(true);
           } catch (err) {
             showToast(err.message, 'error');
@@ -2044,6 +2128,15 @@
       on('btnCloseTablesModal', 'click', closeTablesModal);
       on('tablesModalBackdrop', 'click', (e) => { if (e.target === $('tablesModalBackdrop')) closeTablesModal(); });
       on('btnTblRefresh', 'click', () => loadEmbeddedTables(false));
+      document.querySelectorAll('.tbl-flt-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.tableOrderFilter = b.dataset.flt || 'all';
+          document.querySelectorAll('.tbl-flt-btn').forEach((x) => {
+            x.classList.toggle('btn-primary', (x.dataset.flt || 'all') === state.tableOrderFilter);
+          });
+          loadEmbeddedTables(true);
+        });
+      });
       const toggleTblPanel = (targetId) => {
         ['tblQrBox', 'tblCfgForm'].forEach((id) => {
           const el = $(id);
@@ -2091,6 +2184,7 @@
               daily_pin: $('tblCfgPin')?.value?.trim() || '2026',
               require_pin: Boolean($('tblCfgReqPin')?.checked),
               require_prepayment: Boolean($('tblCfgPrepay')?.checked),
+              require_payment_before_kitchen: Boolean($('tblCfgReqPayWa')?.checked),
               alert_whatsapp: $('tblCfgAlertWa')?.value?.trim() || '',
               payment_url: $('tblCfgPayUrl')?.value?.trim() || '',
             }),
