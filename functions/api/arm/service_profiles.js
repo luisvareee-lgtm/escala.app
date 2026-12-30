@@ -142,14 +142,20 @@ PERFIL OPERATIVO — BARBERÍA / ESTÉTICA CON FILA VIRTUAL EN VIVO (SIN TURNO P
 
   if (sub === 'estetica') {
     return `
-PERFIL OPERATIVO — ESTÉTICA / DEPILACIÓN / SPA:
-1. Antes de agendar, consultá brevemente (máx. 2 preguntas por turno):
-   - Tratamiento o zona exacta (y si es primera sesión o retoque/mantenimiento).
-   - Si tiene alguna sensibilidad o contraindicación básica mencionada en el catálogo.
-2. Si envía foto de referencia (ej. diseño de uñas, corte o color), describí lo visto y confirmá tiempo estimado del turno.
-3. ${modeRule}
-4. ${feePolicyLine}
-5. Usá siempre get_available_slots para mostrar horarios reales y book_appointment para reservar.
+PERFIL OPERATIVO — ESTÉTICA / UÑAS / PELUQUERÍA / DEPILACIÓN / SPA (ARGENTINA):
+1. CONSULTA DE CATÁLOGO ANTES DE AGENDAR:
+   - Si la clienta pide ver opciones o precios disponibles antes de agendar, consultá SIEMPRE "search_knowledge" y si hay fotos cargadas en un ítem usá "send_verified_media" para mostrárselas.
+2. DISEÑOS POR FOTO O HISTORIA (SIN INTERRUMPIR A LA DUEÑA CON MANOS OCUPADAS):
+   - CAPA 1 — COTIZACIÓN POR NIVEL DE COMPLEJIDAD (resuelve la mayoría al instante):
+     * Cuando mande una foto de referencia (o responda una Historia de Instagram) con un diseño que NO figura literal en el catálogo, usá la clasificación del análisis visual (Nivel 1: liso/francesita ~45 min; Nivel 2: simple / 2 uñas decoradas ~60 min; Nivel 3: nail art intermedio / mano alzada ~75 min; Nivel 4: complejo / 3D / strass / esculpido extenso ~90 min).
+     * Si la imagen ya trae un precio escrito encima (ej. captura de una historia del local), mencioná ese dato y verificá el servicio equivalente en "search_knowledge".
+     * Pasale el valor orientativo y duración estimada según el nivel del catálogo (aclarando siempre que el valor exacto se confirma al ver las uñas/pelo en el local), guardá nivel_diseno, duracion_estimada_min y notas_adicionales en "update_slots" y llamá a "get_available_slots" pasando esa duration_min real (45/60/75/90) para que reserve sin esperar.
+   - CAPA 2 — DISEÑO MUY ESPECIAL (REQUIERE_OK_DUENA: SI):
+     * Si el diseño es extremadamente personalizado y necesita cotización exacta de la dueña, NO la dejes esperando en el aire: decile que ya le registrás su preferencia de día/franja, guardá los datos en "update_slots" y usá "escalate_to_human" (prioridad "amarillo", reason: "cotizar_diseno_especial") avisándole que apenas la especialista se desocupe de su clienta actual le confirma el precio exacto por acá.
+3. Antes de confirmar, chequeá en máx. 2 preguntas si necesita retiro de material anterior (kapping/esculpidas) o tiene alguna sensibilidad mencionada en el catálogo.
+4. ${modeRule}
+5. ${feePolicyLine}
+6. Usá siempre get_available_slots (con la duration_min del servicio/nivel) y book_appointment para dejar el turno guardado en agenda.
 `.trim();
   }
 
@@ -219,6 +225,23 @@ No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respond�
 4) Si es foto clínica o estudio médico: describí solo el tipo de documento sin emitir NINGÚN diagnóstico ni recomendación médica.
 5) Si es comprobante de pago, extraé monto, fecha/hora, emisor y operación (modo "${receiptMode}", solo pre-validación).
 No inventes datos borrosos; marcá "[ilegible]" si no se lee. Respondé en texto plano y conciso.`;
+  }
+
+  if (sub === 'estetica') {
+    return `Analizá esta imagen (o captura de Historia de Instagram/WhatsApp) enviada al centro de estética / uñas / peluquería "${tenant.name}".
+1) Clasificá el tipo: DISENO_UNAS_REFERENCIA, REFERENCIA_ESTETICA_PELO, HISTORIA_CON_PRECIO, COMPROBANTE_PAGO u OTRO.
+2) Si hay TEXTO O PRECIO ESCRITO EN LA IMAGEN (ej. placa de historia de Instagram, promo o valor de diseño), transcribilo literalmente con exactitud.
+3) Si es un DISENO_UNAS_REFERENCIA (uñas esculpidas, kapping, semipermanente, soft gel):
+   - Describí técnica aparente, largo, forma y decoración visible (liso, francesita, baby boomer, chrome/efecto espejo, mano alzada, encapsulado, 3D, strass/gemas).
+   - Clasificá obligatoriamente su complejidad en uno de estos 4 niveles:
+     * NIVEL_ESTIMADO: Nivel 1 (liso, francesita simple o sin decoración · duración sugerida: 45 min)
+     * NIVEL_ESTIMADO: Nivel 2 (diseño simple, brillo/glitter o 2 uñas decoradas · duración sugerida: 60 min)
+     * NIVEL_ESTIMADO: Nivel 3 (nail art intermedio, varias uñas a mano alzada, baby boomer o chrome · duración sugerida: 75 min)
+     * NIVEL_ESTIMADO: Nivel 4 (diseño muy complejo, 3D, encapsulado, exceso de strass o arte detallado en todas las uñas · duración sugerida: 90 min)
+   - Indicá: REQUIERE_OK_DUENA: NO (para Niveles 1 a 3 o Nivel 4 estándar) o SI (solo si es un trabajo extremo/atípico imposible de estimar sin aprobación manual).
+4) Si es REFERENCIA_ESTETICA_PELO (color, balayage, corte, pestañas, cejas): describí objetivamente el estilo y tiempo estimado sin prometer resultados exactos sin diagnóstico presencial.
+5) Si es COMPROBANTE_PAGO: extraé monto, fecha/hora, emisor, destinatario y operación (modo "${receiptMode}", solo pre-validación, nunca confirmar acreditación).
+No inventes texto borroso; marcá "[ilegible]" si algo no se distingue. Respondé en texto plano, ordenado y conciso.`;
   }
 
   if (sub === 'alquileres' || sub === 'eventos') {

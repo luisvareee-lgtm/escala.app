@@ -1,4 +1,4 @@
-// Webhook Omnicanal Meta (Instagram DM + Facebook Messenger) -> ARM Core v3.4 (Fase 4 - v31)
+// Webhook Omnicanal Meta (Instagram DM + Facebook Messenger) -> ARM Core v3.8 (Fase 4 + Historias IG Visuales - v36)
 // Conecta IG DM y FB Messenger al MISMO cerebro (core.js), misma agenda (arm_appointments) y mismo /arm-inbox
 // sin mezclar rubros ni requerir plataformas externas.
 
@@ -250,9 +250,14 @@ async function processSocialEvent(env, channel, entryId, event) {
     userText = String(event.message.text).trim();
   }
 
-  // Soportar fotos y audios entrantes desde Instagram DM / Facebook Messenger
+  // Soportar fotos, audios y RESPUESTAS A HISTORIAS DE INSTAGRAM (reply_to.story.url / story_mention / share)
   const attachments = Array.isArray(event.message?.attachments) ? event.message.attachments : [];
   const firstAtt = attachments.find((a) => ['image', 'audio'].includes(a?.type) && a?.payload?.url);
+  const storyReplyUrl = String(event.message?.reply_to?.story?.url || '').trim();
+  const storyAtt = !firstAtt
+    ? attachments.find((a) => ['story_mention', 'share', 'ig_reel'].includes(a?.type) && a?.payload?.url)
+    : null;
+
   if (firstAtt) {
     mediaType = firstAtt.type;
     const dl = await downloadSocialAttachment(
@@ -266,6 +271,25 @@ async function processSocialEvent(env, channel, entryId, event) {
       caption: userText,
       error: dl.ok ? null : dl.error,
     };
+  } else if (storyReplyUrl || storyAtt?.payload?.url) {
+    const storyUrl = storyReplyUrl || storyAtt.payload.url;
+    const dl = await downloadSocialAttachment(storyUrl, 'image/jpeg');
+    const isVisualStory = dl.ok && (dl.mimeType.startsWith('image/') || dl.mimeType === 'application/octet-stream');
+    const prefix = storyReplyUrl
+      ? '[Respondió a una Historia de Instagram]'
+      : '[Compartió una Historia / Publicación de Instagram]';
+    if (isVisualStory) {
+      mediaType = 'image';
+      mediaAttachment = {
+        type: 'image',
+        mimeType: dl.mimeType.startsWith('image/') ? dl.mimeType : 'image/jpeg',
+        base64: dl.base64,
+        caption: `${prefix}${userText ? ` ${userText}` : ''}`.trim(),
+        error: null,
+      };
+    } else {
+      userText = `${prefix}${userText ? `: ${userText}` : ' (video o enlace de historia)'}`.trim();
+    }
   }
 
   if (!userText && !mediaAttachment) return;

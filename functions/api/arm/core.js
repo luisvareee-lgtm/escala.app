@@ -1,4 +1,4 @@
-// Motor ARM Core v3.7 (Fila Virtual Dual: Barberías + Bares/Bodegones + Puerta QR) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.8 (Estética Niveles 1-4 + Visión Diseños + Fila Virtual Dual) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -632,6 +632,14 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     type: 'string',
     description: 'Cualquier otro dato útil o preferencia que haya mencionado el cliente.',
   };
+  slotProperties.nivel_diseno = {
+    type: 'string',
+    description: 'En estética/uñas: nivel de diseño clasificado (Nivel 1, Nivel 2, Nivel 3 o Nivel 4) o nombre del diseño elegido.',
+  };
+  slotProperties.duracion_estimada_min = {
+    type: 'number',
+    description: 'Duración estimada en minutos del servicio/diseño (ej: 45, 60, 75 o 90).',
+  };
   slotProperties.customer_name = {
     type: 'string',
     description: 'Nombre y/o apellido del cliente si lo mencionó.',
@@ -1027,7 +1035,7 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     },
   });
 
-  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales'])] };
+  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min'])] };
 }
 
 async function supabaseRest(env, table, { method = 'GET', params = null, body = null, prefer = null } = {}) {
@@ -1668,6 +1676,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       ...ctx.collectedSlots,
       booking_state: 'awaiting_slot',
       booking_unlocked_at: new Date().toISOString(),
+      duracion_estimada_min: durationMin,
     };
     await supabaseRest(env, 'arm_conversations', {
       method: 'PATCH',
@@ -2090,7 +2099,7 @@ async function executeArmTool(env, toolName, args, ctx) {
     const summary = String(args.summary_3_lines || '');
 
     // Candado v24: si el negocio tiene Agenda Real activa, PROHIBIDO pausar el bot para "confirmar turno"
-    if (ctx.appointmentsEnabled && priority !== 'rojo' && /turno|agenda|horario|cita|peluquer/i.test(`${reason} ${summary}`)) {
+    if (ctx.appointmentsEnabled && priority !== 'rojo' && !/cotizar_diseno|dise[ñn]o_especial/i.test(reason) && /turno|agenda|horario|cita|peluquer/i.test(`${reason} ${summary}`)) {
       return JSON.stringify({
         ok: false,
         blocked: true,
@@ -3100,7 +3109,8 @@ export async function runArmOrchestrator(env, input) {
         return saveAiAndReturn('No pude leer ese horario. Escribime qué día te queda bien y te paso las opciones.');
       }
 
-      const durationMin = 60;
+      const savedDur = Number(currentSlots.duracion_estimada_min);
+      const durationMin = Number.isFinite(savedDur) && savedDur >= 20 && savedDur <= 180 ? Math.round(savedDur) : 60;
       const endMs = startMs + durationMin * 60000;
       const winFrom = new Date(startMs - 6 * 3600000).toISOString();
       const nearby = (await supabaseRest(env, 'arm_appointments', {
@@ -3132,7 +3142,11 @@ export async function runArmOrchestrator(env, input) {
         }).catch(() => {});
       }
 
-      const serviceTitle = String(currentSlots.servicio || currentSlots.pedido_actual || 'Turno').trim().slice(0, 140);
+      const baseSrv = String(currentSlots.servicio || currentSlots.pedido_actual || 'Turno').trim();
+      const nivelTag = currentSlots.nivel_diseno && !baseSrv.toLowerCase().includes(String(currentSlots.nivel_diseno).toLowerCase())
+        ? ` (${currentSlots.nivel_diseno})`
+        : '';
+      const serviceTitle = `${baseSrv}${nivelTag}`.trim().slice(0, 140);
       const apRow = {
         tenant_id: tenant.id,
         customer_name: String(contact.full_name || 'Cliente').trim().slice(0, 120),
