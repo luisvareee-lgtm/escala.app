@@ -1000,6 +1000,10 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
             <span class="hide-mobile">Mesas</span>
           </button>
+          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoResults" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(59,130,246,0.38);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--blue-ink);" title="Resultados operativos y reporte PDF">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span class="hide-mobile">Resultados</span>
+          </button>
           <a href="/arm-prospector" class="btn-ghost btn-sm hidden" id="btnGoProspector" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Prospector de Google Maps (Solo Admin)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <span class="hide-mobile">Prospector</span>
@@ -1026,6 +1030,10 @@
               <button type="button" id="btnTablesMenu" class="hidden">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
                 <span>Mesas QR &amp; Antifraude</span>
+              </button>
+              <button type="button" id="btnResultsMenu" class="hidden">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                <span>Resultados y Reporte PDF</span>
               </button>
               <button type="button" id="btnCatalogModal">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
@@ -1700,8 +1708,111 @@
     </div>
   </div>
 
+
+  <!-- Modal Embebido: Resultados Operativos y Reporte Trimestral PDF (v44) -->
+  <div id="resultsModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resultsModalTitle">
+    <div class="modal-card modal-sheet-card">
+      <div class="modal-sheet-head">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;">
+          <h3 id="resultsModalTitle" style="margin:0;font-size:15px;">Resultados del negocio</h3>
+          <span id="resVerticalBadge" class="badge badge-blue">Operación</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button type="button" class="btn-ghost btn-icon" id="btnResRefresh" title="Actualizar resultados" aria-label="Actualizar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <button type="button" class="btn-ghost btn-icon" id="btnCloseResultsModal" aria-label="Cerrar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-sheet-scroll" id="resScrollArea">
+        <!-- Control exclusivo Admin: habilitar o mantener oculto para el dueño -->
+        <div id="resAdminGateBox" class="hidden" style="background:var(--blue-soft);border:1px solid rgba(59,130,246,0.35);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:190px;">
+            <div style="font-size:12px;font-weight:700;color:var(--blue-ink);">Control Admin · Visibilidad para el dueño</div>
+            <div id="resAdminGateHint" style="font-size:11.5px;color:var(--text-soft);margin-top:2px;">Oculto para el comercio. Habilitalo cuando quieras que el dueño vea sus resultados en su propio panel.</div>
+          </div>
+          <button type="button" class="btn-primary btn-sm" id="btnResToggleOwnerVis">Habilitar al dueño</button>
+        </div>
+
+        <!-- Aviso de privacidad para el dueño -->
+        <div style="font-size:11.5px;color:var(--muted);background:var(--surface-elevated);border:1px solid var(--border);border-radius:9px;padding:8px 11px;line-height:1.45;">
+          Datos privados generados únicamente con la actividad de tu propio panel. Por defecto muestra métricas operativas; podés activar la estimación en pesos si querés ver el impacto económico.
+        </div>
+
+        <!-- Barra de período + Ficha Día 0 + Switch opt-in pesos -->
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm res-days-btn" data-days="7">7 días</button>
+            <button type="button" class="btn-sm res-days-btn" data-days="30">30 días</button>
+            <button type="button" class="btn-sm res-days-btn btn-primary" data-days="90">Trimestre · 90d</button>
+          </div>
+          <button type="button" class="btn-sm" id="btnResToggleBaseline">Ficha Día 0</button>
+        </div>
+
+        <label class="checkbox-row" style="font-weight:600;padding:2px 2px;">
+          <input id="chkResShowMoney" type="checkbox" />
+          Mostrar estimación orientativa en pesos (opcional)
+        </label>
+
+        <!-- Formulario Ficha Día 0 (Antes vs. Después) -->
+        <form id="resBaselineForm" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+          <div style="grid-column:1/-1;font-size:12px;font-weight:700;color:var(--emerald-ink);">Línea base (Día 0) para comparar Antes vs. Después</div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="resBaseRatingInit" style="font-size:11px;color:var(--muted);">Google Maps inicial (ej: 4.2)</label>
+            <input id="resBaseRatingInit" type="number" step="0.1" min="1" max="5" placeholder="4.2" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="resBaseRevInit" style="font-size:11px;color:var(--muted);">Cant. reseñas inicial</label>
+            <input id="resBaseRevInit" type="number" min="0" placeholder="85" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="resBaseRatingCur" style="font-size:11px;color:var(--muted);">Google Maps actual</label>
+            <input id="resBaseRatingCur" type="number" step="0.1" min="1" max="5" placeholder="4.6" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="resBaseRevCur" style="font-size:11px;color:var(--muted);">Cant. reseñas actual</label>
+            <input id="resBaseRevCur" type="number" min="0" placeholder="124" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="resBaseRespMin" style="font-size:11px;color:var(--muted);">Demora respuesta WA antes (min)</label>
+            <input id="resBaseRespMin" type="number" min="0" placeholder="35" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="resBaseWaitMin" style="font-size:11px;color:var(--muted);">Espera / despacho antes (min)</label>
+            <input id="resBaseWaitMin" type="number" min="0" placeholder="40" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="resBaseNoShow" style="font-size:11px;color:var(--muted);">Ausentismo previo (%)</label>
+            <input id="resBaseNoShow" type="number" min="0" max="100" placeholder="22" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label for="resBaseTicket" style="font-size:11px;color:var(--muted);">Ticket promedio $ (opcional)</label>
+            <input id="resBaseTicket" type="number" min="0" step="1000" placeholder="25000" />
+          </div>
+          <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+            <button type="button" class="btn-ghost btn-sm" id="btnResBaseCancel">Cerrar</button>
+            <button type="submit" class="btn-primary btn-sm" id="btnResBaseSave">Guardar Ficha Día 0</button>
+          </div>
+        </form>
+
+        <!-- Cuerpo de métricas -->
+        <div id="resBody" style="display:flex;flex-direction:column;gap:11px;padding-bottom:6px;"></div>
+      </div>
+
+      <div class="modal-sheet-foot">
+        <span id="resPeriodLabel" style="font-size:12px;color:var(--muted);font-weight:600;">Trimestre · 90 días</span>
+        <button type="button" class="btn-emerald" id="btnResDownloadPdf" style="padding:10px 16px;font-size:13px;">
+          Descargar reporte PDF
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script
-    src="/arm-inbox.js?v=43"
+    src="/arm-inbox.js?v=44"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

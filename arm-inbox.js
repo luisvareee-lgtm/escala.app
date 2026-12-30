@@ -317,6 +317,9 @@
     toggleHidden('btnQueueMenu', !showQueue);
     toggleHidden('btnGoTables', !showTables);
     toggleHidden('btnTablesMenu', !showTables);
+    const showResults = state.accessRole === 'admin' || Boolean(state.resultsEnabled);
+    toggleHidden('btnGoResults', !showResults);
+    toggleHidden('btnResultsMenu', !showResults);
   }
 
   function updateChatReviewButton() {
@@ -465,6 +468,8 @@
     state.reviewConfig = { google_review_url: '', message_template: '' };
     state.voiceConfig = { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' };
     state.modules = {};
+    state.resultsEnabled = false;
+    state.resultsCheckSlug = '';
     updateReviewHeaderButton();
     updateVoiceButton();
     updateModuleButtons();
@@ -984,7 +989,25 @@
     state.modules = data.tenant?.modules || {};
     state.tenantVertical = String(data.tenant?.vertical || data.tenant?.vertical_key || '').toLowerCase().trim();
     state.tenantName = data.tenant?.name || data.tenant?.slug || state.tenant;
-    updateModuleButtons();
+    if (isAdmin) {
+      updateModuleButtons();
+    } else {
+      updateModuleButtons();
+      if (state.resultsCheckSlug !== state.tenant) {
+        state.resultsCheckSlug = state.tenant;
+        fetch('/api/arm/results?check=1', {
+          headers: { 'x-arm-key': state.key, ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}) },
+        })
+          .then((r) => r.json())
+          .then((d) => {
+            if (d && d.ok) {
+              state.resultsEnabled = Boolean(d.enabled);
+              updateModuleButtons();
+            }
+          })
+          .catch(() => {});
+      }
+    }
 
     if (data.tenant?.voice_config) {
       state.voiceConfig = data.tenant.voice_config;
@@ -2146,6 +2169,188 @@
     }
   }
 
+
+  // =========================================================================
+  // MÓDULO RESULTADOS OPERATIVOS Y REPORTE PDF EMBEBIDO EN /arm-inbox (v44)
+  // =========================================================================
+  async function apiResults(path, options = {}) {
+    const headers = {
+      'x-arm-key': state.key,
+      ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+      ...(options.headers || {}),
+    };
+    const res = await fetch(path, { ...options, headers });
+    const raw = await res.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function renderResultsBody(report) {
+    const body = $('resBody');
+    if (!body || !report) return;
+    const showMoney = Boolean($('chkResShowMoney')?.checked);
+    const html = [];
+
+    // 1. Resumen general (2x2)
+    const cards = report.summary_cards || [];
+    if (cards.length) {
+      html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);">Resumen operativo</div>');
+      html.push('<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">');
+      for (const c of cards) {
+        html.push(`
+          <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 11px;">
+            <div style="font-size:11px;color:var(--muted);font-weight:600;">${esc(c.label)}</div>
+            <div style="font-size:21px;font-weight:800;color:var(--emerald-ink);line-height:1.15;margin:3px 0;">${esc(c.value)}</div>
+            <div style="font-size:11.5px;color:var(--text-soft);">${esc(c.detail)}</div>
+          </div>
+        `);
+      }
+      html.push('</div>');
+    }
+
+    // 2. Comparativo Antes vs. Después
+    const ba = report.before_after || [];
+    if (ba.length) {
+      html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:2px;">Antes vs. Después (Línea base)</div>');
+      html.push('<div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;overflow:hidden;">');
+      for (let i = 0; i < ba.length; i++) {
+        const r = ba[i];
+        html.push(`
+          <div style="padding:9px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;${i > 0 ? 'border-top:1px solid var(--border);' : ''}">
+            <span style="font-size:12.5px;font-weight:600;">${esc(r.label)}</span>
+            <span style="font-size:12px;">
+              <span style="color:var(--muted);">${esc(r.before)}</span>
+              <span style="margin:0 5px;color:var(--muted);">→</span>
+              <b style="color:var(--emerald-ink);">${esc(r.after)}</b>
+            </span>
+          </div>
+        `);
+      }
+      html.push('</div>');
+    }
+
+    // 3. Métricas del rubro
+    const vm = report.vertical_metrics || [];
+    if (vm.length) {
+      html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:2px;">Indicadores · ${esc(report.vertical_label)}</div>`);
+      html.push('<div style="display:flex;flex-direction:column;gap:7px;">');
+      for (const m of vm) {
+        html.push(`
+          <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:9px 11px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:13px;font-weight:600;">${esc(m.label)}</div>
+              ${m.detail ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${esc(m.detail)}</div>` : ''}
+            </div>
+            <div style="font-size:14.5px;font-weight:800;color:var(--text);white-space:nowrap;">${esc(m.value)}</div>
+          </div>
+        `);
+      }
+      html.push('</div>');
+    }
+
+    // 4. Reputación y satisfacción
+    const rm = report.reputation_metrics || [];
+    if (rm.length) {
+      html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:2px;">Satisfacción y reputación</div>');
+      html.push('<div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;overflow:hidden;">');
+      for (let i = 0; i < rm.length; i++) {
+        const m = rm[i];
+        html.push(`
+          <div style="padding:8px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;${i > 0 ? 'border-top:1px solid var(--border);' : ''}">
+            <span style="font-size:12.5px;color:var(--text-soft);">${esc(m.label)}</span>
+            <b style="font-size:12.5px;white-space:nowrap;">${esc(m.value)}</b>
+          </div>
+        `);
+      }
+      html.push('</div>');
+    }
+
+    // 5. Estimación en pesos (SOLO opt-in)
+    if (showMoney && report.money_estimate?.items?.length) {
+      html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--emerald-ink);margin-top:2px;">Estimación orientativa en pesos</div>');
+      html.push('<div style="background:var(--emerald-soft);border:1px solid rgba(16,185,129,0.35);border-radius:10px;overflow:hidden;">');
+      for (let i = 0; i < report.money_estimate.items.length; i++) {
+        const m = report.money_estimate.items[i];
+        html.push(`
+          <div style="padding:9px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;${i > 0 ? 'border-top:1px solid rgba(16,185,129,0.22);' : ''}">
+            <span style="font-size:12.5px;font-weight:600;">${esc(m.label)}</span>
+            <b style="font-size:14px;color:var(--emerald-ink);white-space:nowrap;">${esc(m.value)}</b>
+          </div>
+        `);
+      }
+      html.push('</div>');
+    }
+
+    body.innerHTML = html.join('');
+  }
+
+  function updateResAdminGateUi(enabled) {
+    state.resultsEnabled = Boolean(enabled);
+    const isAdmin = state.accessRole === 'admin';
+    toggleHidden('resAdminGateBox', !isAdmin);
+    if (!isAdmin) return;
+    const btn = $('btnResToggleOwnerVis');
+    const hint = $('resAdminGateHint');
+    if (btn) {
+      btn.textContent = enabled ? 'Ocultar al dueño' : 'Habilitar al dueño';
+      btn.className = enabled ? 'btn-ghost btn-sm' : 'btn-emerald btn-sm';
+      if (enabled) btn.style.border = '1px solid var(--border-strong)';
+      else btn.style.border = '';
+    }
+    if (hint) {
+      hint.textContent = enabled
+        ? 'Habilitado: el dueño ya puede ver "Resultados" y descargar su PDF desde su propio panel.'
+        : 'Oculto para el comercio. Habilitalo cuando quieras que el dueño consulte sus resultados en su panel.';
+    }
+  }
+
+  async function loadEmbeddedResults(silent = false) {
+    const body = $('resBody');
+    if (!body) return;
+    const days = Number(state.resultsDays || 90);
+    if (!silent) {
+      body.innerHTML = '<div style="padding:22px;text-align:center;color:var(--muted);font-size:13px;">Calculando métricas del período...</div>';
+    }
+    try {
+      const data = await apiResults(`/api/arm/results?days=${days}`);
+      const report = data.report;
+      state.lastResultsReport = report;
+
+      setText('resVerticalBadge', report.vertical_label || 'Operación');
+      setText('resPeriodLabel', report.period?.label || `Últimos ${days} días`);
+      updateResAdminGateUi(report.enabled_for_owner);
+
+      const b = report.baseline || {};
+      if ($('resBaselineForm') && $('resBaselineForm').classList.contains('hidden')) {
+        if ($('resBaseRatingInit')) $('resBaseRatingInit').value = b.initial_google_rating ?? '';
+        if ($('resBaseRevInit')) $('resBaseRevInit').value = b.initial_google_reviews ?? '';
+        if ($('resBaseRatingCur')) $('resBaseRatingCur').value = b.current_google_rating ?? '';
+        if ($('resBaseRevCur')) $('resBaseRevCur').value = b.current_google_reviews ?? '';
+        if ($('resBaseRespMin')) $('resBaseRespMin').value = b.before_response_min ?? '';
+        if ($('resBaseWaitMin')) $('resBaseWaitMin').value = b.before_wait_min ?? '';
+        if ($('resBaseNoShow')) $('resBaseNoShow').value = b.before_noshow_pct ?? '';
+        if ($('resBaseTicket')) $('resBaseTicket').value = b.avg_ticket_ars ?? '';
+      }
+
+      renderResultsBody(report);
+    } catch (err) {
+      body.innerHTML = `<div style="padding:16px;color:#fda4af;font-size:12.5px;">${esc(err.message)}</div>`;
+    }
+  }
+
+  function openResultsModal() {
+    toggleHidden('moreMenu', true);
+    toggleHidden('resultsModalBackdrop', false);
+    if (!state.resultsDays) state.resultsDays = 90;
+    loadEmbeddedResults(false);
+  }
+
+  function closeResultsModal() {
+    toggleHidden('resultsModalBackdrop', true);
+  }
+
   function init() {
     try {
       applyTheme(state.theme, false);
@@ -2157,6 +2362,114 @@
       on('btnGoAgenda', 'click', openAgendaModal);
       on('btnGoQueue', 'click', openQueueModal);
       on('btnGoTables', 'click', openTablesModal);
+      on('btnGoResults', 'click', openResultsModal);
+      on('btnResultsMenu', 'click', openResultsModal);
+      on('btnCloseResultsModal', 'click', closeResultsModal);
+      on('resultsModalBackdrop', 'click', (e) => { if (e.target === $('resultsModalBackdrop')) closeResultsModal(); });
+      on('btnResRefresh', 'click', () => loadEmbeddedResults(false));
+      on('btnResToggleBaseline', 'click', () => {
+        const el = $('resBaselineForm');
+        if (el) el.classList.toggle('hidden');
+      });
+      on('btnResBaseCancel', 'click', () => toggleHidden('resBaselineForm', true));
+      on('chkResShowMoney', 'change', () => {
+        if (state.lastResultsReport) renderResultsBody(state.lastResultsReport);
+      });
+      document.querySelectorAll('.res-days-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.resultsDays = Number(b.dataset.days || 90);
+          document.querySelectorAll('.res-days-btn').forEach((x) => {
+            x.classList.toggle('btn-primary', Number(x.dataset.days) === state.resultsDays);
+          });
+          loadEmbeddedResults(false);
+        });
+      });
+      on('btnResToggleOwnerVis', 'click', async () => {
+        const btn = $('btnResToggleOwnerVis');
+        const nextEnabled = !state.resultsEnabled;
+        if (btn) btn.disabled = true;
+        try {
+          const res = await apiResults('/api/arm/results', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'set_visibility', enabled: nextEnabled }),
+          });
+          updateResAdminGateUi(res.enabled);
+          showToast(
+            res.enabled
+              ? 'Módulo Resultados habilitado en el panel del dueño.'
+              : 'Módulo Resultados ocultado para el dueño.',
+            'success'
+          );
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
+      on('resBaselineForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnResBaseSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          await apiResults('/api/arm/results', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'save_baseline',
+              initial_google_rating: $('resBaseRatingInit')?.value?.trim() || '',
+              initial_google_reviews: $('resBaseRevInit')?.value?.trim() || '',
+              current_google_rating: $('resBaseRatingCur')?.value?.trim() || '',
+              current_google_reviews: $('resBaseRevCur')?.value?.trim() || '',
+              before_response_min: $('resBaseRespMin')?.value?.trim() || '',
+              before_wait_min: $('resBaseWaitMin')?.value?.trim() || '',
+              before_noshow_pct: $('resBaseNoShow')?.value?.trim() || '',
+              avg_ticket_ars: $('resBaseTicket')?.value?.trim() || '',
+            }),
+          });
+          toggleHidden('resBaselineForm', true);
+          showToast('Ficha Día 0 guardada.', 'success');
+          loadEmbeddedResults(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar Ficha Día 0'; }
+        }
+      });
+      on('btnResDownloadPdf', 'click', async () => {
+        const btn = $('btnResDownloadPdf');
+        const days = Number(state.resultsDays || 90);
+        const showMoney = $('chkResShowMoney')?.checked ? '1' : '0';
+        if (btn) { btn.disabled = true; btn.textContent = 'Generando PDF...'; }
+        try {
+          const res = await fetch(`/api/arm/results?format=pdf&days=${days}&showMoney=${showMoney}`, {
+            headers: {
+              'x-arm-key': state.key,
+              ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+            },
+          });
+          if (!res.ok) {
+            const errTxt = await res.text();
+            let errMsg = `HTTP ${res.status}`;
+            try { errMsg = JSON.parse(errTxt).error || errMsg; } catch {}
+            throw new Error(errMsg);
+          }
+          const blob = await res.blob();
+          const dlUrl = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = dlUrl;
+          a.download = `Resultados-${state.tenant || 'negocio'}-${days}d.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
+          showToast('Reporte PDF descargado.', 'success');
+        } catch (err) {
+          showToast(err.message, 'error', 5500);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Descargar reporte PDF'; }
+        }
+      });
       on('btnTablesMenu', 'click', openTablesModal);
       on('btnCloseTablesModal', 'click', closeTablesModal);
       on('tablesModalBackdrop', 'click', (e) => { if (e.target === $('tablesModalBackdrop')) closeTablesModal(); });
