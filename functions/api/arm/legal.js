@@ -230,12 +230,21 @@ async function sendWaLegalAlert(env, tenant, toPhone, bodyText) {
   return { ok: false, error: 'all_candidates_failed' };
 }
 
+function buildLegalVisionCandidates(env) {
+  const clean = (v) => String(v || '').trim().replace(/^models\//i, '').trim();
+  const candidates = [
+    clean(env.ARM_VISION_MODEL),
+    clean(env.ARM_LLM_MODEL),
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
+  ].filter((m) => m && !m.includes('/'));
+  return [...new Set(candidates)];
+}
+
 async function analyzeLegalDocumentWithGemini(env, { base64Data, mimeType, fileName, defaultJurisdiction }) {
   if (!env.GEMINI_API_KEY) throw new Error('Falta GEMINI_API_KEY en Cloudflare.');
 
-  const model = (env.ARM_VISION_MODEL && !env.ARM_VISION_MODEL.includes('/'))
-    ? env.ARM_VISION_MODEL.trim()
-    : 'gemini-2.5-flash';
+  const candidateModels = buildLegalVisionCandidates(env);
 
   const prompt = `Sos un prosecretario / procurador jurídico senior en Argentina (fuero Salud, Laboral, Civil y Comercial, PJN y PBA SCBA).
 Analizá el documento adjunto ("${fileName || 'documento'}") y devolvé ÚNICAMENTE un JSON válido (sin markdown ni texto extra).
@@ -270,40 +279,66 @@ Esquema JSON exacto requerido:
   }
 }`;
 
-  const res = await fetchWithTimeout(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: 'POST',
-      headers: {
-        'x-goog-api-key': env.GEMINI_API_KEY,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: mimeType || 'application/pdf', data: base64Data } },
-            ],
+  let lastError = 'No se pudo analizar el documento con Gemini.';
+
+  for (const model of candidateModels) {
+    try {
+      const genConfig = {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+      };
+      if (/2\.5/.test(model)) {
+        genConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+
+      const res = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'x-goog-api-key': env.GEMINI_API_KEY,
+            'Content-Type': 'application/json',
           },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: mimeType || 'application/pdf', data: base64Data } },
+                ],
+              },
+            ],
+            generationConfig: genConfig,
+          }),
         },
-      }),
-    },
-    24000
-  );
+        24000
+      );
 
-  const txt = await res.text();
-  if (!res.ok) throw new Error(`Gemini Vision ${res.status}: ${txt.slice(0, 220)}`);
+      const txt = await res.text();
+      if (!res.ok) {
+        lastError = `Gemini Vision ${res.status} (${model}): ${txt.slice(0, 220)}`;
+        if ([400, 404, 429, 503].includes(res.status)) continue;
+        throw new Error(lastError);
+      }
 
-  const parsedResp = JSON.parse(txt);
-  const rawOut = (parsedResp.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
-  const cleanJson = rawOut.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-  return JSON.parse(cleanJson);
+      const parsedResp = JSON.parse(txt);
+      const rawOut = (parsedResp.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+      const cleanJson = rawOut.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleanJson);
+      return { ...parsed, _model_used: model };
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        lastError = `Timeout (>24s) analizando PDF con ${model}`;
+        continue;
+      }
+      lastError = err?.message || lastError;
+      if (!/Gemini Vision (?:401|403)/.test(lastError)) continue;
+      throw err;
+    }
+  }
+
+  throw new Error(lastError);
 }
 
 function diffDaysFromToday(ymd) {

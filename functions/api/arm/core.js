@@ -660,9 +660,9 @@ async function findAndLinkOrderForProof(env, {
 }
 
 function buildCandidateModels(env) {
-  const rawModel = (env.ARM_LLM_MODEL || '').trim();
-  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-2.5-flash-lite';
-  return [...new Set([primaryModel, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'])].slice(0, 2);
+  const rawModel = (env.ARM_LLM_MODEL || '').trim().replace(/^models\//i, '').trim();
+  const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.5-flash-lite';
+  return [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'])].slice(0, 3);
 }
 
 function formatMoney(amount, currency = 'ARS') {

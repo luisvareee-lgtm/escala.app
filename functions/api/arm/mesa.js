@@ -332,38 +332,47 @@ Reglas estrictas:
 2. Nunca inventes platos, precios ni opciones sin TACC o alérgenos que no estén escritos; si pregunta por eso, decile que lo confirme con el mozo antes de pedir.
 3. Hablá como un mozo real de Buenos Aires: cálido, directo y cotidiano. Evitá palabras acartonadas como "maridaje" o "degustar", no uses paréntesis aclaratorios repetitivos y respondé en 2 o 3 líneas cortas.`;
 
-  const model = (env.ARM_LLM_MODEL && !env.ARM_LLM_MODEL.includes('/'))
-    ? env.ARM_LLM_MODEL.trim()
-    : 'gemini-2.5-flash-lite';
+  const rawModel = String(env.ARM_LLM_MODEL || '').trim().replace(/^models\//i, '').trim();
+  const candidates = [...new Set([
+    rawModel && !rawModel.includes('/') ? rawModel : '',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
+  ].filter(Boolean))];
 
-  try {
-    const genConfig = { temperature: 0.35 };
-    if (/2\.5/.test(model)) genConfig.thinkingConfig = { thinkingBudget: 0 };
-    const res = await fetchWithTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'x-goog-api-key': env.GEMINI_API_KEY,
-          'Content-Type': 'application/json',
+  for (const model of candidates) {
+    try {
+      const genConfig = { temperature: 0.35 };
+      if (/2\.5/.test(model)) genConfig.thinkingConfig = { thinkingBudget: 0 };
+      const res = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'x-goog-api-key': env.GEMINI_API_KEY,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: genConfig,
+          }),
         },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: genConfig,
-        }),
-      },
-      8000
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const txt = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
-    return txt || 'Te recomiendo revisar las opciones destacadas de la carta y sumarlas con el botón "+".';
-  } catch {
-    const top = menuItems.slice(0, 3).map((m) => `${m.title} (${fmtMoney(m.price, m.currency)})`).join(', ');
-    return top
-      ? `Algunas opciones muy pedidas hoy: ${top}.`
-      : 'Explorá la carta y sumá tus platos con el botón "+".';
+        8000
+      );
+      if (!res.ok) {
+        if ([400, 404, 429, 503].includes(res.status)) continue;
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      const txt = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+      if (txt) return txt;
+    } catch {
+      continue;
+    }
   }
+  const top = menuItems.slice(0, 3).map((m) => `${m.title} (${fmtMoney(m.price, m.currency)})`).join(', ');
+  return top
+    ? `Algunas opciones muy pedidas hoy: ${top}.`
+    : 'Explorá la carta y sumá tus platos con el botón "+".';
 }
 
 export async function onRequestOptions() {
