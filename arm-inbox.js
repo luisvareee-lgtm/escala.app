@@ -741,6 +741,23 @@
     if (tplEl) tplEl.value = state.reviewConfig?.message_template || '';
     renderReviewPreview();
     toggleHidden('reviewModalBackdrop', false);
+
+    fetch('/api/arm/review-gate', {
+      headers: { 'x-arm-key': state.key, ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}) },
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d || !d.ok || !d.auto_review) return;
+        const p = d.auto_review;
+        if ($('chkAutoReviewEnabled')) $('chkAutoReviewEnabled').checked = Boolean(p.enabled);
+        if ($('inpReviewCooldownDays')) $('inpReviewCooldownDays').value = String(p.cooldown_days || 60);
+        if ($('autoReviewPolicyHint')) {
+          $('autoReviewPolicyHint').textContent = p.is_clinical
+            ? 'En rubros clínicos/veterinarios viene apagado por defecto para evitar envíos tras consultas sensibles. Podés activarlo si trabajás turnos de rutina.'
+            : 'Siempre usa el filtro de 2 botones (Excelente / Se puede mejorar). Se bloquea automáticamente si hubo un reclamo o alerta roja.';
+        }
+      })
+      .catch(() => {});
   }
 
   function closeReviewModal() {
@@ -1579,12 +1596,17 @@
       body.querySelectorAll('.ag-st-sel').forEach((sel) => {
         sel.addEventListener('change', async () => {
           try {
-            await apiAgenda('/api/arm/agenda', {
+            const upRes = await apiAgenda('/api/arm/agenda', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ action: 'update_appointment', id: sel.dataset.id, status: sel.value }),
             });
-            showToast('Turno actualizado.', 'success');
+            showToast(
+              upRes?.review_sent
+                ? 'Turno completado y encuesta de reseña enviada por WhatsApp.'
+                : 'Turno actualizado.',
+              'success'
+            );
             loadEmbeddedAgenda();
           } catch (err) {
             showToast(err.message, 'error');
@@ -3292,9 +3314,21 @@
             messageTemplate: $('inpReviewTemplate') ? $('inpReviewTemplate').value.trim() : '',
           });
           state.reviewConfig = res.review_config;
+          await fetch('/api/arm/review-gate', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-arm-key': state.key,
+              ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+            },
+            body: JSON.stringify({
+              enabled: Boolean($('chkAutoReviewEnabled')?.checked),
+              cooldown_days: Number($('inpReviewCooldownDays')?.value || 60),
+            }),
+          }).catch(() => {});
           updateReviewHeaderButton();
           closeReviewModal();
-          showToast('Reseñas configuradas.', 'success');
+          showToast('Reseñas y envío automático guardados.', 'success');
         } catch (err) {
           showToast(err.message, 'error', 6500);
         } finally {

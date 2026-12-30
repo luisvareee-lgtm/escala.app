@@ -1314,6 +1314,20 @@
         <label>Vista previa</label>
         <div id="reviewPreviewBox" class="review-preview-bubble"></div>
       </div>
+      <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;">
+        <label class="checkbox-row" style="font-weight:600;">
+          <input id="chkAutoReviewEnabled" type="checkbox" />
+          Enviar encuesta automática al finalizar atención
+        </label>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <label for="inpReviewCooldownDays" style="font-size:12px;color:var(--muted);">No volver a pedir al mismo cliente durante</label>
+          <input id="inpReviewCooldownDays" type="number" min="1" max="365" value="60" style="width:74px;padding:5px 8px;font-size:12.5px;" />
+          <span style="font-size:12px;color:var(--muted);">días</span>
+        </div>
+        <div id="autoReviewPolicyHint" class="field-hint">
+          Usa siempre el filtro de 2 botones (Excelente / Se puede mejorar). Si hubo una alerta o reclamo reciente, se bloquea automáticamente.
+        </div>
+      </div>
       <div class="modal-actions">
         <button type="button" class="btn-ghost" id="btnCancelReviewModal">Cancelar</button>
         <button type="submit" class="btn-primary" id="btnSaveReview">Guardar</button>
@@ -1810,7 +1824,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=46"
+    src="/arm-inbox.js?v=48"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>
