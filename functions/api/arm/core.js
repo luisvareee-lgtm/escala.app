@@ -1,4 +1,4 @@
-// Motor ARM Core v3.17 (Reseñas Automáticas + Contención Privada de Malas Experiencias) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.18 (Blindaje Anti-IDOR + Anti-Spoofing + Anti-Inyección PostgREST) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -21,6 +21,7 @@ import {
 } from './service_profiles.js';
 import { buildQuotePdfBuffer } from './quote-pdf.js';
 import { computeTableToken } from './mesa.js';
+import { isValidUuid, phonesMatch, sanitizePostgrestToken } from './security.js';
 import { pushCalendarWebhook } from './calendar-feed.js';
 import {
   isVirtualQueueEnabled,
@@ -610,7 +611,7 @@ async function findAndLinkOrderForProof(env, {
       params: {
         select: 'id,order_number,table_number,order_status,payment_status,conversation_id,customer_phone,total_amount,currency',
         tenant_id: `eq.${tenantId}`,
-        table_number: `eq.${String(tableNumber).trim()}`,
+        table_number: `eq.${sanitizePostgrestToken(tableNumber, 20)}`,
         order_status: 'in.(pending_payment,fraud_review,kitchen)',
         created_at: `gte.${sinceIso}`,
         order: 'created_at.desc',
@@ -1450,7 +1451,7 @@ async function executeArmTool(env, toolName, args, ctx) {
     const words = rawQuery
       .toLowerCase()
       .split(/\s+/)
-      .map((w) => w.replace(/[^a-z0-9áéíóúñ_-]/gi, ''))
+      .map((w) => sanitizePostgrestToken(w.replace(/[^a-z0-9áéíóúñ_-]/gi, ''), 40))
       .filter((w) => w.length >= 3)
       .slice(0, 4);
 
@@ -1622,7 +1623,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       params: {
         select: 'title,media_urls',
         tenant_id: `eq.${ctx.tenantId}`,
-        external_sku_id: `eq.${sku}`,
+        external_sku_id: `eq.${sanitizePostgrestToken(sku, 60)}`,
         limit: '1',
       },
     });
@@ -3184,14 +3185,28 @@ export async function runArmOrchestrator(env, input) {
       const qDate = getTodayArgentinaDate();
       const qCfg = getQueueConfig(tenant);
 
-      // Q1) Botón "Voy en camino" ([q_way:<id>])
+      const isCallerTicketOwner = (tRow) => {
+        if (!tRow) return false;
+        if (tRow.conversation_id && tRow.conversation_id === conversation.id) return true;
+        if (tRow.customer_phone && phonesMatch(tRow.customer_phone, input.externalUserId)) return true;
+        return false;
+      };
+
+      // Q1) Botón "Voy en camino" ([q_way:<id>]) — con verificación de titularidad anti-IDOR (v49)
       const qWayMatch = effectiveMessage.match(/\[q_way:([0-9a-f-]+)\]/i);
-      if (qWayMatch) {
+      if (qWayMatch && isValidUuid(qWayMatch[1])) {
         const tId = qWayMatch[1];
+        const tRows = (await supabaseRest(env, 'arm_queue_tickets', {
+          params: { select: 'id,customer_phone,conversation_id,status', id: `eq.${tId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+        }).catch(() => [])) || [];
+        const owned = tRows[0];
+        if (!isCallerTicketOwner(owned)) {
+          return saveAiAndReturn('No encontré un turno activo tuyo con ese código. Escribime si querés revisar tu lugar en la fila.');
+        }
         const nowIso = new Date().toISOString();
         await supabaseRest(env, 'arm_queue_tickets', {
           method: 'PATCH',
-          params: { id: `eq.${tId}`, tenant_id: `eq.${tenant.id}` },
+          params: { id: `eq.${owned.id}`, tenant_id: `eq.${tenant.id}` },
           body: { on_the_way_at: nowIso, updated_at: nowIso },
         }).catch(() => {});
         const wayTxt = qCfg.profile === 'restaurant_waitlist'
@@ -3200,34 +3215,42 @@ export async function runArmOrchestrator(env, input) {
         return saveAiAndReturn(wayTxt);
       }
 
-      // Q2) Botón "Salir de la fila" / "Ya no puedo ir" ([q_cancel:<id>])
+      // Q2) Botón "Salir de la fila" / "Ya no puedo ir" ([q_cancel:<id>]) — con verificación de titularidad anti-IDOR (v49)
       const qCancelMatch = effectiveMessage.match(/\[q_cancel:([0-9a-f-]+)\]/i);
-      if (qCancelMatch) {
+      if (qCancelMatch && isValidUuid(qCancelMatch[1])) {
         const tId = qCancelMatch[1];
+        const tRows = (await supabaseRest(env, 'arm_queue_tickets', {
+          params: { select: 'id,customer_phone,conversation_id,status', id: `eq.${tId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+        }).catch(() => [])) || [];
+        const owned = tRows[0];
+        if (!isCallerTicketOwner(owned)) {
+          return saveAiAndReturn('No encontré un turno activo tuyo para cancelar. Si querés revisar tu lugar, escribime por acá.');
+        }
         const nowIso = new Date().toISOString();
         await supabaseRest(env, 'arm_queue_tickets', {
           method: 'PATCH',
-          params: { id: `eq.${tId}`, tenant_id: `eq.${tenant.id}` },
+          params: { id: `eq.${owned.id}`, tenant_id: `eq.${tenant.id}` },
           body: { status: 'cancelled', updated_at: nowIso },
         }).catch(() => {});
         await notifyUpcomingInQueue(env, tenant, qDate).catch(() => {});
         return saveAiAndReturn('¡Listo! Liberé tu lugar en la fila. Gracias por avisar; cuando quieras volver a anotarte, escribime por acá.');
       }
 
-      // Q3) Botón "Ver mi posición" ([q_status:<id>])
+      // Q3) Botón "Ver mi posición" ([q_status:<id>]) — con verificación de titularidad anti-IDOR (v49)
       const qStatusMatch = effectiveMessage.match(/\[q_status:([0-9a-f-]+)\]/i);
-      if (qStatusMatch) {
+      if (qStatusMatch && isValidUuid(qStatusMatch[1])) {
         const tId = qStatusMatch[1];
         const allToday = (await supabaseRest(env, 'arm_queue_tickets', {
           params: {
-            select: 'id,ticket_number,customer_name,barber_preference,assigned_barber,status',
+            select: 'id,ticket_number,customer_name,customer_phone,conversation_id,barber_preference,assigned_barber,status',
             tenant_id: `eq.${tenant.id}`,
             queue_date: `eq.${qDate}`,
             order: 'ticket_number.asc',
             limit: '120',
           },
         }).catch(() => [])) || [];
-        const mine = allToday.find((x) => x.id === tId);
+        const found = allToday.find((x) => x.id === tId);
+        const mine = isCallerTicketOwner(found) ? found : null;
         if (!mine || mine.status === 'cancelled' || mine.status === 'no_show') {
           return saveAiAndReturn('Ese número ya no figura activo en la fila de hoy. Si querés sacar uno nuevo, escribime *"anotame en la fila"*.');
         }
@@ -3504,14 +3527,27 @@ export async function runArmOrchestrator(env, input) {
       return saveAiAndReturn(`¡Gracias${firstName}, ya tengo todos tus datos! Ahora tocá el botón para elegir día y horario:`, picker);
     }
 
-    // 00T) Botones post-servicio en mesa: Todo bien / Pedir algo más / Necesito al mozo (v42)
+    const isCallerRecordOwner = (row) => {
+      if (!row) return false;
+      if (row.conversation_id && row.conversation_id === conversation.id) return true;
+      if (row.customer_phone && phonesMatch(row.customer_phone, input.externalUserId)) return true;
+      return false;
+    };
+
+    // 00T) Botones post-servicio en mesa con validación anti-IDOR (v49)
     const tblOkMatch = effectiveMessage.match(/\[tbl_ok:([0-9a-f-]+)\]/i);
-    if (tblOkMatch) {
+    if (tblOkMatch && isValidUuid(tblOkMatch[1])) {
       const oId = tblOkMatch[1];
+      const oRows = (await supabaseRest(env, 'arm_orders', {
+        params: { select: 'id,customer_phone,conversation_id', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      }).catch(() => [])) || [];
+      if (!isCallerRecordOwner(oRows[0])) {
+        return saveAiAndReturn('No pude asociar esa acción a un pedido tuyo. Escribime si necesitás algo en tu mesa.');
+      }
       const nowIso = new Date().toISOString();
       await supabaseRest(env, 'arm_orders', {
         method: 'PATCH',
-        params: { id: `eq.${oId}`, tenant_id: `eq.${tenant.id}` },
+        params: { id: `eq.${oRows[0].id}`, tenant_id: `eq.${tenant.id}` },
         body: { notified_status: 'review_sent', updated_at: nowIso },
       }).catch(() => {});
 
@@ -3530,13 +3566,14 @@ export async function runArmOrchestrator(env, input) {
     }
 
     const tblMoreMatch = effectiveMessage.match(/\[tbl_more:([0-9a-f-]+)\]/i);
-    if (tblMoreMatch) {
+    if (tblMoreMatch && isValidUuid(tblMoreMatch[1])) {
       const oId = tblMoreMatch[1];
       const rows = (await supabaseRest(env, 'arm_orders', {
-        params: { select: 'table_number', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+        params: { select: 'id,table_number,customer_phone,conversation_id', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
       }).catch(() => [])) || [];
-      const mesaNum = String(rows[0]?.table_number || currentSlots.pending_table_number || '').trim();
-      if (mesaNum) {
+      const ownedOrd = isCallerRecordOwner(rows[0]) ? rows[0] : null;
+      const mesaNum = String(ownedOrd?.table_number || currentSlots.pending_table_number || '').trim();
+      if (mesaNum && ownedOrd) {
         const tok = await computeTableToken(tenant, mesaNum, env);
         const siteBase = String(env.APP_BASE_URL || 'https://eskalapp.com').replace(/\/$/, '');
         const menuUrl = `${siteBase}/arm-mesa?slug=${encodeURIComponent(tenant.slug)}&mesa=${encodeURIComponent(mesaNum)}&token=${tok}`;
@@ -3553,12 +3590,16 @@ export async function runArmOrchestrator(env, input) {
     }
 
     const tblHelpMatch = effectiveMessage.match(/\[tbl_help:([0-9a-f-]+)\]/i);
-    if (tblHelpMatch) {
+    if (tblHelpMatch && isValidUuid(tblHelpMatch[1])) {
       const oId = tblHelpMatch[1];
       const rows = (await supabaseRest(env, 'arm_orders', {
-        params: { select: 'table_number,order_number', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+        params: { select: 'id,table_number,order_number,customer_phone,conversation_id', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
       }).catch(() => [])) || [];
-      const mesaNum = rows[0]?.table_number || currentSlots.pending_table_number || '?';
+      const ownedOrd = isCallerRecordOwner(rows[0]) ? rows[0] : null;
+      if (!ownedOrd) {
+        return saveAiAndReturn('Avisame en qué número de mesa estás y ya le aviso al encargado.');
+      }
+      const mesaNum = ownedOrd.table_number || currentSlots.pending_table_number || '?';
       await supabaseRest(env, 'arm_handoff_events', {
         method: 'POST',
         body: {
@@ -3710,15 +3751,15 @@ export async function runArmOrchestrator(env, input) {
       return saveAiAndReturn(`Estos son los horarios disponibles para *${chosenResource}*:`, picker, { skipBubble: true });
     }
 
-    // 0A) Botón de Recordatorio: "Confirmo asistencia" ([rem_ok:<id>])
+    // 0A) Botón de Recordatorio: "Confirmo asistencia" ([rem_ok:<id>]) — anti-IDOR (v49)
     const remOkMatch = effectiveMessage.match(/\[rem_ok:([0-9a-f-]+)\]/i);
-    if (remOkMatch) {
+    if (remOkMatch && isValidUuid(remOkMatch[1])) {
       const apId = remOkMatch[1];
       const nowIso = new Date().toISOString();
       const rows = (await supabaseRest(env, 'arm_appointments', {
         params: { select: '*', id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
       })) || [];
-      const ap = rows[0];
+      const ap = isCallerRecordOwner(rows[0]) ? rows[0] : null;
       if (!ap || ap.status === 'cancelled') {
         return saveAiAndReturn('Ese turno figura cancelado. Si querés agendar uno nuevo, escribime y te paso los horarios libres.');
       }
@@ -3759,14 +3800,14 @@ export async function runArmOrchestrator(env, input) {
     }
 
     if (appointmentsEnabledNow) {
-    // A) Botón "Confirmar turno" ([confirm_ap:<id>])
+    // A) Botón "Confirmar turno" ([confirm_ap:<id>]) — anti-IDOR (v49)
     const confirmMatch = effectiveMessage.match(/\[confirm_ap:([0-9a-f-]+)\]/i);
-    if (confirmMatch) {
+    if (confirmMatch && isValidUuid(confirmMatch[1])) {
       const apId = confirmMatch[1];
       const rows = (await supabaseRest(env, 'arm_appointments', {
         params: { select: '*', id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
       })) || [];
-      const ap = rows[0];
+      const ap = isCallerRecordOwner(rows[0]) ? rows[0] : null;
       if (!ap || ap.status === 'cancelled') {
         return saveAiAndReturn(
           'Esa reserva temporal venció porque pasaron más de 10 minutos sin confirmar y el horario se liberó. Escribime si querés que te pase los horarios disponibles de nuevo.'
@@ -3848,16 +3889,21 @@ export async function runArmOrchestrator(env, input) {
       );
     }
 
-    // B) Botón "Cambiar horario" ([change_ap:<id>])
+    // B) Botón "Cambiar horario" ([change_ap:<id>]) — anti-IDOR (v49)
     const changeMatch = effectiveMessage.match(/\[change_ap:([0-9a-f-]+)\]/i);
-    if (changeMatch) {
+    if (changeMatch && isValidUuid(changeMatch[1])) {
       const apId = changeMatch[1];
       const nowIso = new Date().toISOString();
-      await supabaseRest(env, 'arm_appointments', {
-        method: 'PATCH',
-        params: { id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, status: 'eq.pending' },
-        body: { status: 'cancelled', updated_at: nowIso },
-      }).catch(() => {});
+      const chRows = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,customer_phone,conversation_id,status', id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      }).catch(() => [])) || [];
+      if (isCallerRecordOwner(chRows[0]) && chRows[0].status === 'pending') {
+        await supabaseRest(env, 'arm_appointments', {
+          method: 'PATCH',
+          params: { id: `eq.${chRows[0].id}`, tenant_id: `eq.${tenant.id}`, status: 'eq.pending' },
+          body: { status: 'cancelled', updated_at: nowIso },
+        }).catch(() => {});
+      }
 
       const booked = (await supabaseRest(env, 'arm_appointments', {
         params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },

@@ -1,3 +1,4 @@
+import { timingSafeEqualStr, isValidUuid, isValidSlug } from './security.js';
 import { getEnabledModules } from './vertical-profiles.js';
 import { sendAutoReviewGate, getAutoReviewPolicy } from './review-gate.js';
 // API del Módulo de Comandas & Pedidos (/arm-cocina)
@@ -53,8 +54,8 @@ function checkTenantAuth(request, env, rawTenant) {
       error: 'Falta configurar ARM_PANEL_KEY en Cloudflare o panel_key en arm_tenants.',
     };
   }
-  if (adminKey && provided === adminKey) return { ok: true, role: 'admin' };
-  if (tenantKey && provided === tenantKey) return { ok: true, role: 'tenant' };
+  if (adminKey && timingSafeEqualStr(provided, adminKey)) return { ok: true, role: 'admin' };
+  if (tenantKey && timingSafeEqualStr(provided, tenantKey)) return { ok: true, role: 'tenant' };
 
   return { ok: false, status: 401, error: 'Clave inválida para este negocio.' };
 }
@@ -426,7 +427,7 @@ export async function onRequestPost({ request, env }) {
     if (!action) return json({ ok: false, error: 'Falta action' }, 400);
 
     const requestedSlug = String(tenantSlug || env.WA_DEFAULT_TENANT_SLUG || '').trim();
-    if (!requestedSlug) return json({ ok: false, error: 'Falta tenantSlug' }, 400);
+    if (!isValidSlug(requestedSlug)) return json({ ok: false, error: 'tenantSlug inválido' }, 400);
 
     const tenants = await sbReq(
       env,
@@ -592,7 +593,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     // Acciones sobre un pedido existente
-    if (!orderId) return json({ ok: false, error: 'Falta orderId' }, 400);
+    if (!isValidUuid(orderId)) return json({ ok: false, error: 'orderId inválido' }, 400);
 
     const rows = await sbReq(
       env,
@@ -738,12 +739,12 @@ export async function onRequestPost({ request, env }) {
                 const convRows = await sbReq(
                   env,
                   'GET',
-                  `arm_conversations?select=collected_slots&id=eq.${order.conversation_id}&limit=1`
+                  `arm_conversations?select=collected_slots&id=eq.${encodeURIComponent(order.conversation_id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&limit=1`
                 ).catch(() => null);
                 const prevSlots = convRows?.[0]?.collected_slots && typeof convRows[0].collected_slots === 'object'
                   ? convRows[0].collected_slots
                   : {};
-                await sbReq(env, 'PATCH', `arm_conversations?id=eq.${order.conversation_id}`, {
+                await sbReq(env, 'PATCH', `arm_conversations?id=eq.${encodeURIComponent(order.conversation_id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`, {
                   collected_slots: { ...prevSlots, review_requested_at: nowIso },
                   updated_at: nowIso,
                 }).catch(() => {});
@@ -758,12 +759,12 @@ export async function onRequestPost({ request, env }) {
         await sbReq(
           env,
           'PATCH',
-          `arm_handoff_events?conversation_id=eq.${order.conversation_id}&resolved_at=is.null&priority=neq.rojo`,
+          `arm_handoff_events?conversation_id=eq.${encodeURIComponent(order.conversation_id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&resolved_at=is.null&priority=neq.rojo`,
           { resolved_at: nowIso }
         ).catch(() => {});
 
         if (nextStatus === 'delivered') {
-          await sbReq(env, 'PATCH', `arm_conversations?id=eq.${order.conversation_id}`, {
+          await sbReq(env, 'PATCH', `arm_conversations?id=eq.${encodeURIComponent(order.conversation_id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`, {
             status: 'ai_active',
             updated_at: nowIso,
           }).catch(() => {});

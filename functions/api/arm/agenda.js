@@ -1,3 +1,4 @@
+import { timingSafeEqualStr, isValidUuid } from './security.js';
 // API del Módulo Aislado de Agenda (/arm-agenda) — v22
 // Aislamiento estricto por rubro: SOLO habilitado para tenants con modules.appointments === true
 // (rubros: veterinaria, estetica, servicios). Bloquea 403 en gastronomia, corralon o bazar.
@@ -95,7 +96,7 @@ async function resolveAuthAndTenant(request, env) {
     return { ok: false, status: 401, error: 'Falta clave de acceso (x-arm-key).' };
   }
 
-  const isAdmin = Boolean(adminKey && providedKey === adminKey);
+  const isAdmin = Boolean(adminKey && timingSafeEqualStr(providedKey, adminKey));
   let tenant = null;
 
   if (isAdmin) {
@@ -326,7 +327,7 @@ export async function onRequestPost({ request, env }) {
     // 2. Actualizar estado o reprogramar
     if (action === 'update_appointment') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id del turno.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID de turno inválido.' }, 400);
 
       const patch = { updated_at: new Date().toISOString() };
       if (body.status !== undefined) {
@@ -372,7 +373,7 @@ export async function onRequestPost({ request, env }) {
     // 3. Eliminar turno
     if (action === 'delete_appointment') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id del turno.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID de turno inválido.' }, 400);
       await sbReq(
         env,
         'DELETE',

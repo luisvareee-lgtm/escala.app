@@ -1,3 +1,4 @@
+import { timingSafeEqualStr, stripInjectedControlTags } from './security.js';
 // Webhook Omnicanal Meta (Instagram DM + Facebook Messenger) -> ARM Core v3.8 (Fase 4 + Historias IG Visuales - v36)
 // Conecta IG DM y FB Messenger al MISMO cerebro (core.js), misma agenda (arm_appointments) y mismo /arm-inbox
 // sin mezclar rubros ni requerir plataformas externas.
@@ -20,11 +21,15 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
   }
 }
 
-async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
-  if (!appSecret) return true;
+async function verifyMetaSignature(rawBody, signatureHeader, appSecret, requireSecret = false) {
+  if (!appSecret) {
+    if (requireSecret) return false;
+    console.warn('[SECURITY] WA_APP_SECRET no configurado en Cloudflare Pages: activalo para validar firmas de Meta.');
+    return true;
+  }
   if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
 
-  const expectedHex = signatureHeader.slice(7);
+  const expectedHex = signatureHeader.slice(7).trim().toLowerCase();
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
@@ -38,7 +43,7 @@ async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 
-  return actualHex === expectedHex;
+  return timingSafeEqualStr(actualHex, expectedHex);
 }
 
 async function sbGet(env, path) {
@@ -247,7 +252,7 @@ async function processSocialEvent(env, channel, entryId, event) {
   } else if (event.message?.quick_reply?.payload) {
     userText = translateSocialReplyPayload(event.message.quick_reply.payload, event.message.text || '');
   } else if (event.message?.text) {
-    userText = String(event.message.text).trim();
+    userText = stripInjectedControlTags(String(event.message.text).trim());
   }
 
   // Soportar fotos, audios y RESPUESTAS A HISTORIAS DE INSTAGRAM (reply_to.story.url / story_mention / share)
@@ -370,7 +375,7 @@ export async function onRequestPost(context) {
   const sig = request.headers.get('x-hub-signature-256');
   const appSecret = env.META_SOCIAL_APP_SECRET || env.WA_APP_SECRET;
 
-  const isValid = await verifyMetaSignature(rawBody, sig, appSecret);
+  const isValid = await verifyMetaSignature(rawBody, sig, appSecret, env.WA_REQUIRE_SIGNATURE === 'true');
   if (!isValid) return new Response('Invalid signature', { status: 401 });
 
   let payload;

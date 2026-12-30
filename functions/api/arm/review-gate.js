@@ -1,3 +1,4 @@
+import { timingSafeEqualStr } from './security.js';
 // Motor Unificado de Reseñas Automáticas con Filtro de 2 Botones + Cooldown Anti-Spam (/api/arm/review-gate) — v48
 // - Cero migración SQL: guarda configuración en arm_tenants.agent_config.auto_review
 // - Candados integrados:
@@ -310,7 +311,7 @@ export async function sendAutoReviewGate(env, tenant, {
     const prevSlots = check.latestConv?.collected_slots && typeof check.latestConv.collected_slots === 'object'
       ? check.latestConv.collected_slots
       : {};
-    await sbReq(env, 'PATCH', `arm_conversations?id=eq.${encodeURIComponent(convIdToMark)}`, {
+    await sbReq(env, 'PATCH', `arm_conversations?id=eq.${encodeURIComponent(convIdToMark)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`, {
       collected_slots: { ...prevSlots, review_requested_at: nowIso },
       updated_at: nowIso,
     }).catch(() => {});
@@ -325,7 +326,7 @@ async function resolvePanelAuth(request, env) {
   const adminKey = String(env.ARM_PANEL_KEY || '').trim();
   if (!providedKey) return { ok: false, status: 401, error: 'Falta clave de acceso.' };
 
-  const isAdmin = Boolean(adminKey && providedKey === adminKey);
+  const isAdmin = Boolean(adminKey && timingSafeEqualStr(providedKey, adminKey));
   let tenant = null;
 
   if (isAdmin) {

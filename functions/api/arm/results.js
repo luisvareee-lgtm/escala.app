@@ -1,3 +1,4 @@
+import { timingSafeEqualStr } from './security.js';
 // Módulo de Resultados Operativos y Reporte Trimestral (/api/arm/results) — v44
 // - Activable por negocio desde el panel Admin (apagado por defecto en cada alta nueva).
 // - Visible para el dueño dentro de su propio /arm-inbox una vez habilitado.
@@ -68,7 +69,7 @@ async function resolveAuthAndTenant(request, env) {
   const adminKey = String(env.ARM_PANEL_KEY || '').trim();
   if (!providedKey) return { ok: false, status: 401, error: 'Falta clave de acceso (x-arm-key).' };
 
-  const isAdmin = Boolean(adminKey && providedKey === adminKey);
+  const isAdmin = Boolean(adminKey && timingSafeEqualStr(providedKey, adminKey));
   let tenant = null;
 
   if (isAdmin) {

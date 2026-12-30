@@ -14,6 +14,16 @@ import {
   fetchMpPayment,
   applyVerifiedMpPayment,
 } from './mp-checkout.js';
+import {
+  timingSafeEqualStr,
+  isValidUuid,
+  isValidSlug,
+  getClientIp,
+  checkRateLimit,
+  recordRateLimitHit,
+  clearRateLimit,
+  sanitizePublicTableOrder,
+} from './security.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 const AR_OFFSET_MS = -3 * 60 * 60 * 1000;
@@ -194,7 +204,7 @@ async function resolvePublicTableAccess(env, slug, mesa, token) {
   const cleanSlug = String(slug || '').trim();
   const cleanMesa = String(mesa || '').trim().slice(0, 20);
   const cleanToken = String(token || '').trim();
-  if (!cleanSlug || !cleanMesa || !cleanToken) {
+  if (!cleanSlug || !isValidSlug(cleanSlug) || !cleanMesa || !/^[a-z0-9_-]{1,20}$/i.test(cleanMesa) || !cleanToken) {
     return { ok: false, status: 400, error: 'Escaneá el código QR oficial de tu mesa.' };
   }
 
@@ -203,7 +213,7 @@ async function resolvePublicTableAccess(env, slug, mesa, token) {
   if (!tenant) return { ok: false, status: 404, error: 'Local no encontrado.' };
 
   const expected = await computeTableToken(tenant, cleanMesa, env);
-  if (cleanToken !== expected) {
+  if (!timingSafeEqualStr(cleanToken, expected)) {
     return { ok: false, status: 403, error: 'Código QR inválido o adulterado. Pedí asistencia al mozo.' };
   }
 
@@ -221,7 +231,7 @@ async function resolvePanelAuth(request, env) {
   const adminKey = String(env.ARM_PANEL_KEY || '').trim();
   if (!providedKey) return { ok: false, status: 401, error: 'Falta clave de acceso (x-arm-key).' };
 
-  const isAdmin = Boolean(adminKey && providedKey === adminKey);
+  const isAdmin = Boolean(adminKey && timingSafeEqualStr(providedKey, adminKey));
   let tenant = null;
   if (isAdmin) {
     if (requestedSlug) {
@@ -378,16 +388,17 @@ export async function onRequestGet({ request, env }) {
       const { tenant, mesa, guardrails } = access;
       const orderId = String(url.searchParams.get('order_id') || '').trim();
 
-      // Polling liviano de estado de un pedido ya enviado
+      // Polling liviano de estado de un pedido ya enviado (anti-IDOR: estrictamente atado a ESTA mesa)
       if (orderId) {
+        if (!isValidUuid(orderId)) return json({ ok: false, error: 'ID de pedido inválido.' }, 400);
         const rows = (await sbReq(
           env,
           'GET',
-          `arm_orders?select=id,order_number,order_status,payment_status,fraud_status,total_amount,currency,items_summary,created_at&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&limit=1`
+          `arm_orders?select=id,order_number,order_status,payment_status,fraud_status,total_amount,currency,items_summary,created_at&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&fulfillment_type=eq.table&table_number=eq.${encodeURIComponent(mesa)}&limit=1`
         )) || [];
         const ord = rows[0];
-        if (!ord) return json({ ok: false, error: 'Pedido no encontrado.' }, 404);
-        return json({ ok: true, order: ord });
+        if (!ord) return json({ ok: false, error: 'Pedido no encontrado en esta mesa.' }, 404);
+        return json({ ok: true, order: sanitizePublicTableOrder(ord) });
       }
 
       const menu = await fetchActiveMenuItems(env, tenant.id);
@@ -520,16 +531,27 @@ export async function onRequestPost({ request, env }) {
 
       const { tenant, mesa, guardrails } = access;
 
-      // CANDADO 1: PIN diario de mesa (si el local lo activó)
+      // CANDADO 1: PIN diario de mesa con límite anti fuerza bruta y comparación en tiempo constante
       if (guardrails.require_pin) {
+        const pinBucket = `pin:${tenant.id}:${mesa}:${getClientIp(request)}`;
+        const rl = checkRateLimit(pinBucket, 8, 10 * 60 * 1000);
+        if (!rl.allowed) {
+          return json({
+            ok: false,
+            pin_error: true,
+            error: `Demasiados intentos de PIN incorrectos. Probá de nuevo en ${Math.ceil(rl.retryAfterSec / 60)} min o avisale al mozo.`,
+          }, 429);
+        }
         const providedPin = String(body.pin || '').replace(/\D/g, '').trim();
-        if (!providedPin || providedPin !== guardrails.daily_pin) {
+        if (!providedPin || !timingSafeEqualStr(providedPin, guardrails.daily_pin)) {
+          recordRateLimitHit(pinBucket, 10 * 60 * 1000);
           return json({
             ok: false,
             pin_error: true,
             error: 'El código PIN del día es incorrecto. Pedíselo al mozo o miralo en el pizarrón.',
           }, 403);
         }
+        clearRateLimit(pinBucket);
       }
 
       // CANDADO 2: Recálculo 100% en servidor desde arm_knowledge_items
@@ -719,31 +741,32 @@ export async function onRequestPost({ request, env }) {
       const access = await resolvePublicTableAccess(env, body.slug, body.mesa, body.token);
       if (!access.ok) return json({ ok: false, error: access.error }, access.status);
 
-      const { tenant } = access;
+      const { tenant, mesa } = access;
       const orderId = String(body.order_id || '').trim();
       const paymentId = String(body.payment_id || '').replace(/\D/g, '').trim();
-      if (!orderId) return json({ ok: false, error: 'Falta order_id.' }, 400);
+      if (!isValidUuid(orderId)) return json({ ok: false, error: 'ID de pedido inválido.' }, 400);
 
+      // Seguridad v49 (anti-IDOR): exigir que el pedido pertenezca a ESTA mesa y jamás devolver campos privados (select=*)
       const rows = (await sbReq(
         env,
         'GET',
-        `arm_orders?select=*&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&limit=1`
+        `arm_orders?select=*&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&fulfillment_type=eq.table&table_number=eq.${encodeURIComponent(mesa)}&limit=1`
       )) || [];
       const order = rows[0];
-      if (!order) return json({ ok: false, error: 'Pedido no encontrado.' }, 404);
+      if (!order) return json({ ok: false, error: 'Pedido no encontrado en esta mesa.' }, 404);
 
       if (order.payment_status === 'paid') {
-        return json({ ok: true, approved: true, already_paid: true, order });
+        return json({ ok: true, approved: true, already_paid: true, order: sanitizePublicTableOrder(order) });
       }
 
       const secrets = getMpSecrets(tenant);
       if (!secrets.enabled || !secrets.access_token || !paymentId) {
-        return json({ ok: true, approved: false, order });
+        return json({ ok: true, approved: false, order: sanitizePublicTableOrder(order) });
       }
 
       const mpRes = await fetchMpPayment(secrets.access_token, paymentId);
       if (!mpRes.ok || !mpRes.payment) {
-        return json({ ok: true, approved: false, order, note: mpRes.error || '' });
+        return json({ ok: true, approved: false, order: sanitizePublicTableOrder(order), note: mpRes.error || '' });
       }
 
       const applied = await applyVerifiedMpPayment(env, tenant, order, mpRes.payment);
@@ -755,7 +778,7 @@ export async function onRequestPost({ request, env }) {
         ok: true,
         approved: Boolean(applied.approved),
         mp_status: mpRes.payment.status,
-        order: applied.order || order,
+        order: sanitizePublicTableOrder(applied.order || order),
       });
     }
 
@@ -771,7 +794,7 @@ export async function onRequestPost({ request, env }) {
 
     if (action === 'approve_fraud_order') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id del pedido.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID de pedido inválido.' }, 400);
       const nextStatus = guardrails.require_prepayment ? 'pending_payment' : 'kitchen';
       const updated = await sbReq(
         env,
@@ -790,7 +813,7 @@ export async function onRequestPost({ request, env }) {
 
     if (action === 'reject_fraud_order') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id del pedido.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID de pedido inválido.' }, 400);
       const updated = await sbReq(
         env,
         'PATCH',
@@ -808,7 +831,7 @@ export async function onRequestPost({ request, env }) {
 
     if (action === 'validate_payment_to_kitchen') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id del pedido.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID de pedido inválido.' }, 400);
       const updated = await sbReq(
         env,
         'PATCH',
@@ -824,7 +847,7 @@ export async function onRequestPost({ request, env }) {
 
     if (action === 'discard_order') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id del pedido.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID de pedido inválido.' }, 400);
       const updated = await sbReq(
         env,
         'PATCH',
@@ -839,7 +862,7 @@ export async function onRequestPost({ request, env }) {
 
     if (action === 'delete_order') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id del pedido.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID de pedido inválido.' }, 400);
       await sbReq(
         env,
         'DELETE',
@@ -851,7 +874,7 @@ export async function onRequestPost({ request, env }) {
     if (action === 'update_table_order_status') {
       const id = String(body.id || '').trim();
       const status = String(body.status || '').trim();
-      if (!id || !['pending_payment', 'kitchen', 'ready', 'delivered', 'cancelled'].includes(status)) {
+      if (!isValidUuid(id) || !['pending_payment', 'kitchen', 'ready', 'delivered', 'cancelled'].includes(status)) {
         return json({ ok: false, error: 'Parámetros inválidos.' }, 400);
       }
       const updated = await sbReq(

@@ -5,6 +5,7 @@
 // Incluye página pública instantánea (/arm-fila) para que el cliente vea la espera antes de anotarse y pantalla TV opcional (/arm-fila-tv).
 
 import { sendAutoReviewGate } from './review-gate.js';
+import { timingSafeEqualStr, isValidUuid, isValidSlug } from './security.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 const AR_OFFSET_MS = -3 * 60 * 60 * 1000;
@@ -288,7 +289,7 @@ export async function notifyUpcomingInQueue(env, tenant, qDate) {
       });
       if (sent.ok) {
         const nowIso = new Date().toISOString();
-        await sbReq(env, 'PATCH', `arm_queue_tickets?id=eq.${encodeURIComponent(t.id)}`, {
+        await sbReq(env, 'PATCH', `arm_queue_tickets?id=eq.${encodeURIComponent(t.id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`, {
           notified_near_at: nowIso,
           updated_at: nowIso,
         }).catch(() => {});
@@ -383,7 +384,7 @@ async function resolveAuthAndTenant(request, env) {
 
   if (!providedKey) return { ok: false, status: 401, error: 'Falta clave de acceso (x-arm-key).' };
 
-  const isAdmin = Boolean(adminKey && providedKey === adminKey);
+  const isAdmin = Boolean(adminKey && timingSafeEqualStr(providedKey, adminKey));
   let tenant = null;
 
   if (isAdmin) {
@@ -419,14 +420,14 @@ export async function onRequestGet({ request, env }) {
     if (isPublic) {
       const slug = String(url.searchParams.get('slug') || '').trim();
       const token = String(url.searchParams.get('token') || '').trim();
-      if (!slug || !token) return json({ ok: false, error: 'Falta slug o token.' }, 400);
+      if (!slug || !token || !isValidSlug(slug)) return json({ ok: false, error: 'Parámetros inválidos.' }, 400);
 
       const tenants = (await sbReq(env, 'GET', `arm_tenants?slug=eq.${encodeURIComponent(slug)}&limit=1`)) || [];
       const tenant = tenants[0];
       if (!tenant) return json({ ok: false, error: 'Negocio no encontrado.' }, 404);
 
       const expected = await computeQueueFeedToken(tenant, env);
-      if (token !== expected) return json({ ok: false, error: 'Token inválido.' }, 403);
+      if (!timingSafeEqualStr(token, expected)) return json({ ok: false, error: 'Token inválido.' }, 403);
 
       const qDate = getTodayArgentinaDate();
       const qCfg = getQueueConfig(tenant);
@@ -436,8 +437,8 @@ export async function onRequestGet({ request, env }) {
         `arm_queue_tickets?select=id,ticket_number,customer_name,barber_preference,assigned_barber,service_title,status,on_the_way_at,called_at,created_at&tenant_id=eq.${encodeURIComponent(tenant.id)}&queue_date=eq.${encodeURIComponent(qDate)}&status=in.(waiting,called,in_chair)&order=ticket_number.asc&limit=80`
       )) || [];
 
+      // Seguridad v49 (anti-IDOR): nunca exponer UUID internos en el feed público de puerta/TV
       const safeTickets = tickets.map((t) => ({
-        id: t.id,
         ticket_number: t.ticket_number,
         first_name: String(t.customer_name || 'Cliente').split(' ')[0],
         barber_preference: t.barber_preference,
@@ -550,7 +551,7 @@ export async function onRequestPost({ request, env }) {
 
       if (action === 'call_ticket') {
         const id = String(body.id || '').trim();
-        if (!id) return json({ ok: false, error: 'Falta id del turno.' }, 400);
+        if (!isValidUuid(id)) return json({ ok: false, error: 'ID de turno inválido.' }, 400);
         const rows = (await sbReq(
           env,
           'GET',
@@ -589,7 +590,7 @@ export async function onRequestPost({ request, env }) {
       const updated = await sbReq(
         env,
         'PATCH',
-        `arm_queue_tickets?id=eq.${encodeURIComponent(target.id)}`,
+        `arm_queue_tickets?id=eq.${encodeURIComponent(target.id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`,
         {
           status: 'called',
           assigned_barber: assigned,
@@ -629,7 +630,7 @@ export async function onRequestPost({ request, env }) {
 
     if (action === 'complete_ticket') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID inválido.' }, 400);
 
       const rows = (await sbReq(
         env,
@@ -652,7 +653,7 @@ export async function onRequestPost({ request, env }) {
         reviewReason = revRes.reason || null;
       }
 
-      await sbReq(env, 'PATCH', `arm_queue_tickets?id=eq.${encodeURIComponent(id)}`, {
+      await sbReq(env, 'PATCH', `arm_queue_tickets?id=eq.${encodeURIComponent(id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`, {
         status: 'completed',
         completed_at: nowIso,
         ...(reviewSent ? { review_sent_at: nowIso } : {}),
@@ -664,7 +665,7 @@ export async function onRequestPost({ request, env }) {
 
     if (action === 'no_show_ticket' || action === 'cancel_ticket') {
       const id = String(body.id || '').trim();
-      if (!id) return json({ ok: false, error: 'Falta id.' }, 400);
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID inválido.' }, 400);
 
       const rows = (await sbReq(
         env,
@@ -675,7 +676,7 @@ export async function onRequestPost({ request, env }) {
       if (!ticket) return json({ ok: false, error: 'Turno no encontrado.' }, 404);
 
       const nextStatus = action === 'no_show_ticket' ? 'no_show' : 'cancelled';
-      await sbReq(env, 'PATCH', `arm_queue_tickets?id=eq.${encodeURIComponent(id)}`, {
+      await sbReq(env, 'PATCH', `arm_queue_tickets?id=eq.${encodeURIComponent(id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`, {
         status: nextStatus,
         updated_at: nowIso,
       });

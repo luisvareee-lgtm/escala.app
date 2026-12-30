@@ -1,3 +1,4 @@
+import { timingSafeEqualStr } from './security.js';
 // Módulo Opcional Mercado Pago Checkout Pro + Verificación de Pagos (v43)
 // Aislado exclusivamente para rubros gastronómicos (Mesas QR / Bares / Bodegones / Restaurantes).
 // Cada negocio usa su propio Access Token (APP_USR-...) en agent_config.mp_checkout;
@@ -235,7 +236,7 @@ export async function verifyMpWebhookSignature(request, webhookSecret, dataId) {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
 
-    return { ok: expectedHex === parts.v1.toLowerCase(), expectedHex };
+    return { ok: timingSafeEqualStr(expectedHex, parts.v1.toLowerCase()) };
   } catch (err) {
     return { ok: false, error: err.message };
   }

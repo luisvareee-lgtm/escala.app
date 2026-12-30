@@ -1,4 +1,15 @@
 import { getEnabledModules } from './vertical-profiles.js';
+import {
+  timingSafeEqualStr,
+  isValidUuid,
+  isValidSlug,
+  getClientIp,
+  checkRateLimit,
+  recordRateLimitHit,
+  clearRateLimit,
+  generateSecurePanelKey,
+  sanitizeHttpsUrlList,
+} from './security.js';
 // Acciones del Panel + Admin Demo Switcher (list_tenants, activate_demo_tenant, reset_demo_chats, create_quick_demo)
 const GRAPH_API_VERSION = 'v22.0';
 
@@ -8,7 +19,10 @@ const DEFAULT_REVIEW_TEMPLATE =
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, x-arm-key',
+  'Access-Control-Allow-Headers': 'Content-Type, x-arm-key, x-arm-tenant',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'same-origin',
 };
 
 const DEMO_VERTICAL_PRESETS = {
@@ -185,8 +199,8 @@ function checkTenantAuth(request, env, rawTenant) {
     };
   }
 
-  if (adminKey && provided === adminKey) return { ok: true, role: 'admin' };
-  if (tenantKey && provided === tenantKey) return { ok: true, role: 'tenant' };
+  if (adminKey && timingSafeEqualStr(provided, adminKey)) return { ok: true, role: 'admin' };
+  if (tenantKey && timingSafeEqualStr(provided, tenantKey)) return { ok: true, role: 'tenant' };
 
   return { ok: false, status: 401, error: 'Clave inválida para este negocio.' };
 }
@@ -222,7 +236,7 @@ async function sbReq(env, method, path, body = null) {
     body: body !== null ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`Supabase ${method} ${res.status}: ${text}`);
+  if (!res.ok) throw new Error(`Supabase ${method} ${res.status}: ${text.slice(0, 180)}`);
   return text ? JSON.parse(text) : null;
 }
 
@@ -359,6 +373,15 @@ export async function onRequestOptions() {
 
 export async function onRequestPost({ request, env }) {
   try {
+    const authBucket = `panel_auth:${getClientIp(request)}`;
+    const rl = checkRateLimit(authBucket, 15, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return json({
+        ok: false,
+        error: `Demasiados intentos de acceso fallidos. Esperá ${Math.ceil(rl.retryAfterSec / 60)} min.`,
+      }, 429);
+    }
+
     const body = await request.json();
     const { action, conversationId, text, operatorId } = body || {};
 
@@ -370,9 +393,11 @@ export async function onRequestPost({ request, env }) {
     if (adminActions.includes(action)) {
       const adminKey = String(env.ARM_PANEL_KEY || '').trim();
       const provided = String(request.headers.get('x-arm-key') || '').trim();
-      if (!adminKey || provided !== adminKey) {
+      if (!adminKey || !timingSafeEqualStr(provided, adminKey)) {
+        recordRateLimitHit(authBucket, 10 * 60 * 1000);
         return json({ ok: false, error: 'Esta función es exclusiva del administrador.' }, 403);
       }
+      clearRateLimit(authBucket);
 
       if (action === 'list_tenants') {
         const tenants = await sbReq(
@@ -395,7 +420,7 @@ export async function onRequestPost({ request, env }) {
 
       if (action === 'activate_demo_tenant') {
         const targetSlug = String(body.targetSlug || '').trim();
-        if (!targetSlug) return json({ ok: false, error: 'Falta targetSlug' }, 400);
+        if (!isValidSlug(targetSlug)) return json({ ok: false, error: 'targetSlug inválido' }, 400);
 
         const rows = await sbReq(
           env,
@@ -424,7 +449,7 @@ export async function onRequestPost({ request, env }) {
 
       if (action === 'reset_demo_chats') {
         const targetSlug = String(body.targetSlug || body.tenantSlug || '').trim();
-        if (!targetSlug) return json({ ok: false, error: 'Falta targetSlug' }, 400);
+        if (!isValidSlug(targetSlug)) return json({ ok: false, error: 'targetSlug inválido' }, 400);
 
         const rows = await sbReq(
           env,
@@ -462,7 +487,7 @@ export async function onRequestPost({ request, env }) {
         const preset = DEMO_VERTICAL_PRESETS[presetKey];
         const voiceMode = ['off', 'mirror', 'always'].includes(body.voiceMode) ? body.voiceMode : 'mirror';
         const googleReviewUrl = String(body.googleReviewUrl || '').trim();
-        if (googleReviewUrl && !/^https?:\/\/\S+$/i.test(googleReviewUrl)) {
+        if (googleReviewUrl && !/^https:\/\/\S+$/i.test(googleReviewUrl)) {
           return json({ ok: false, error: 'El link de Google Reviews debe empezar con https://' }, 400);
         }
 
@@ -520,7 +545,7 @@ export async function onRequestPost({ request, env }) {
           reviews: googleReviewUrl ? { google_review_url: googleReviewUrl } : {},
         };
 
-        const randomKey = `demo_${Math.random().toString(36).slice(2, 10)}`;
+        const randomKey = generateSecurePanelKey('pk');
         const createdRows = await sbReq(env, 'POST', 'arm_tenants', {
           slug,
           name,
@@ -614,42 +639,47 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
-    const requestedSlug = String(body.tenantSlug || env.WA_DEFAULT_TENANT_SLUG || '').trim();
+    const requestedSlug = String(body.tenantSlug || request.headers.get('x-arm-tenant') || env.WA_DEFAULT_TENANT_SLUG || '').trim();
     const isConvAction = ['pause_bot', 'resume_bot', 'send_reply', 'send_review_request'].includes(action);
 
-    let conv = null;
-    let tenant = null;
+    if (!isValidSlug(requestedSlug)) {
+      return json({ ok: false, error: 'Clave o negocio inválido.' }, 401);
+    }
 
-    if (isConvAction) {
-      if (!conversationId) return json({ ok: false, error: 'Falta conversationId' }, 400);
-      const convs = await sbReq(
-        env,
-        'GET',
-        `arm_conversations?select=*&id=eq.${encodeURIComponent(conversationId)}&limit=1`
-      );
-      conv = convs?.[0];
-      if (!conv) return json({ ok: false, error: 'Conversación no encontrada' }, 404);
-
-      const tenants = await sbReq(env, 'GET', `arm_tenants?select=*&id=eq.${conv.tenant_id}&limit=1`);
-      tenant = tenants?.[0];
-      if (!tenant) return json({ ok: false, error: 'Tenant de la conversación no encontrado' }, 404);
-
-      if (requestedSlug && requestedSlug !== tenant.slug) {
-        return json({ ok: false, error: 'La conversación no pertenece a este negocio.' }, 403);
-      }
-    } else {
-      if (!requestedSlug) return json({ ok: false, error: 'Falta tenantSlug' }, 400);
-      const tenants = await sbReq(
-        env,
-        'GET',
-        `arm_tenants?select=*&slug=eq.${encodeURIComponent(requestedSlug)}&limit=1`
-      );
-      tenant = tenants?.[0];
-      if (!tenant) return json({ ok: false, error: 'Clave o negocio inválido.' }, 401);
+    // Seguridad v49.1 (anti-IDOR / anti-enumeración): resolver el tenant y autenticar SIEMPRE ANTES de buscar conversationId
+    const tenants = await sbReq(
+      env,
+      'GET',
+      `arm_tenants?select=*&slug=eq.${encodeURIComponent(requestedSlug)}&limit=1`
+    );
+    const tenant = tenants?.[0];
+    if (!tenant) {
+      recordRateLimitHit(authBucket, 10 * 60 * 1000);
+      return json({ ok: false, error: 'Clave o negocio inválido.' }, 401);
     }
 
     const auth = checkTenantAuth(request, env, tenant);
-    if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
+    if (!auth.ok) {
+      if (auth.status === 401 || auth.status === 403) recordRateLimitHit(authBucket, 10 * 60 * 1000);
+      return json({ ok: false, error: auth.error }, auth.status);
+    }
+    clearRateLimit(authBucket);
+
+    let conv = null;
+    if (isConvAction) {
+      if (!isValidUuid(conversationId)) {
+        return json({ ok: false, error: 'conversationId inválido.' }, 400);
+      }
+      const convs = await sbReq(
+        env,
+        'GET',
+        `arm_conversations?select=*&id=eq.${encodeURIComponent(conversationId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&limit=1`
+      );
+      conv = convs?.[0];
+      if (!conv) {
+        return json({ ok: false, error: 'Conversación no encontrada en este negocio.' }, 404);
+      }
+    }
 
     // 1. Listar voces guardadas en ElevenLabs
     if (action === 'list_voices') {
@@ -732,7 +762,7 @@ export async function onRequestPost({ request, env }) {
       const cleanUrl = String(body.googleReviewUrl || '').trim();
       const cleanTemplate = String(body.messageTemplate || '').trim();
 
-      if (cleanUrl && !/^https?:\/\/\S+$/i.test(cleanUrl)) {
+      if (cleanUrl && !/^https:\/\/\S+$/i.test(cleanUrl)) {
         return json({ ok: false, error: 'El link de Google Reviews debe empezar con https://' }, 400);
       }
 
@@ -825,6 +855,7 @@ export async function onRequestPost({ request, env }) {
           nextMetadata.categoria = String(it.category).trim();
         }
 
+        const safeMedia = sanitizeHttpsUrlList(it.media_urls, 4);
         const payload = {
           external_sku_id: sku,
           item_type: String(it.item_type || 'product').trim().toLowerCase() || 'product',
@@ -834,17 +865,18 @@ export async function onRequestPost({ request, env }) {
           currency: String(it.currency || 'ARS').trim().toUpperCase() || 'ARS',
           stock_qty: stockQty !== null ? Math.round(stockQty) : null,
           metadata: nextMetadata,
+          ...(safeMedia.length > 0 ? { media_urls: safeMedia } : {}),
           is_active: isActive,
         };
 
         if (match) {
-          await sbReq(env, 'PATCH', `arm_knowledge_items?id=eq.${match.id}&tenant_id=eq.${tenant.id}`, payload);
+          await sbReq(env, 'PATCH', `arm_knowledge_items?id=eq.${encodeURIComponent(match.id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`, payload);
           touchedIds.add(match.id);
           updated++;
         } else {
           toInsert.push({
             tenant_id: tenant.id,
-            media_urls: [],
+            media_urls: safeMedia,
             ...payload,
           });
         }
@@ -884,8 +916,11 @@ export async function onRequestPost({ request, env }) {
     // 6. Acciones de conversación
     const nowIso = new Date().toISOString();
 
+    const tid = encodeURIComponent(tenant.id);
+    const cid = conv ? encodeURIComponent(conv.id) : '';
+
     if (action === 'pause_bot') {
-      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${conv.id}`, {
+      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${cid}&tenant_id=eq.${tid}`, {
         status: 'human_paused',
         updated_at: nowIso,
       });
@@ -899,14 +934,14 @@ export async function onRequestPost({ request, env }) {
       }
 
       await Promise.all([
-        sbReq(env, 'PATCH', `arm_conversations?id=eq.${conv.id}`, {
+        sbReq(env, 'PATCH', `arm_conversations?id=eq.${cid}&tenant_id=eq.${tid}`, {
           status: 'ai_active',
           updated_at: nowIso,
         }),
         sbReq(
           env,
           'PATCH',
-          `arm_handoff_events?conversation_id=eq.${conv.id}&resolved_at=is.null`,
+          `arm_handoff_events?conversation_id=eq.${cid}&tenant_id=eq.${tid}&resolved_at=is.null`,
           handoffPatch
         ),
       ]);
@@ -917,7 +952,7 @@ export async function onRequestPost({ request, env }) {
       const cfg = tenant.agent_config && typeof tenant.agent_config === 'object'
         ? tenant.agent_config
         : {};
-      const reviewUrl = String(cfg.reviews?.google_review_url || '').trim();
+      const reviewUrl = String(cfg.review_config?.google_review_url || cfg.reviews?.google_review_url || '').trim();
       if (!reviewUrl) {
         return json(
           { ok: false, error: 'Primero configurá el link de reseñas de Google en el botón ⭐ Reseñas.' },
@@ -928,7 +963,7 @@ export async function onRequestPost({ request, env }) {
       const contacts = await sbReq(
         env,
         'GET',
-        `arm_contacts?select=id,external_id,full_name&id=eq.${conv.contact_id}&limit=1`
+        `arm_contacts?select=id,external_id,full_name&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`
       );
       const contact = contacts?.[0];
       if (!contact) {
@@ -941,14 +976,18 @@ export async function onRequestPost({ request, env }) {
         return json({ ok: false, error: 'Falta wa_phone_number_id en arm_tenants o WA_ACCESS_TOKEN en Cloudflare.' }, 500);
       }
 
-      const reviewText = buildReviewMessage(cfg.reviews?.message_template, contact.full_name, reviewUrl);
+      const reviewText = buildReviewMessage(
+        cfg.review_config?.message_template || cfg.reviews?.message_template,
+        contact.full_name,
+        reviewUrl
+      );
       const sent = await sendWaText(phoneNumberId, accessToken, contact.external_id, reviewText);
       if (!sent.ok) {
         return json({ ok: false, error: sent.error }, 502);
       }
 
       await sbReq(env, 'POST', 'arm_messages', {
-        tenant_id: conv.tenant_id,
+        tenant_id: tenant.id,
         conversation_id: conv.id,
         wa_message_id: sent.waMessageId,
         sender_type: 'human',
@@ -961,7 +1000,7 @@ export async function onRequestPost({ request, env }) {
         review_requested_at: nowIso,
       };
 
-      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${conv.id}`, {
+      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${cid}&tenant_id=eq.${tid}`, {
         collected_slots: nextSlots,
         updated_at: nowIso,
       });
@@ -970,13 +1009,13 @@ export async function onRequestPost({ request, env }) {
     }
 
     if (action === 'send_reply') {
-      const cleanText = String(text || '').trim();
+      const cleanText = String(text || '').trim().slice(0, 4096);
       if (!cleanText) return json({ ok: false, error: 'El mensaje no puede estar vacío' }, 400);
 
       const contacts = await sbReq(
         env,
         'GET',
-        `arm_contacts?select=id,external_id,full_name&id=eq.${conv.contact_id}&limit=1`
+        `arm_contacts?select=id,external_id,full_name&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`
       );
       const contact = contacts?.[0];
       if (!contact) {
@@ -995,7 +1034,7 @@ export async function onRequestPost({ request, env }) {
       }
 
       await sbReq(env, 'POST', 'arm_messages', {
-        tenant_id: conv.tenant_id,
+        tenant_id: tenant.id,
         conversation_id: conv.id,
         wa_message_id: sent.waMessageId,
         sender_type: 'human',
@@ -1003,7 +1042,7 @@ export async function onRequestPost({ request, env }) {
         media_type: 'text',
       });
 
-      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${conv.id}`, {
+      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${cid}&tenant_id=eq.${tid}`, {
         status: 'human_paused',
         updated_at: nowIso,
       });

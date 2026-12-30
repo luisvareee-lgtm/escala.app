@@ -1,3 +1,4 @@
+import { timingSafeEqualStr, stripInjectedControlTags } from './security.js';
 // Webhook oficial de Meta WhatsApp Cloud API -> ARM Core v2.10 (Documentos PDF Presupuestos + Fila Virtual) (Multi-Rubro + Multimodal + Debounce + Timeouts estrictos + Fallback rápido a texto)
 import { runArmOrchestrator } from './core.js';
 import { cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia } from './tts.js';
@@ -84,11 +85,15 @@ async function sbGet(env, path) {
   }
 }
 
-async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
-  if (!appSecret) return true;
+async function verifyMetaSignature(rawBody, signatureHeader, appSecret, requireSecret = false) {
+  if (!appSecret) {
+    if (requireSecret) return false;
+    console.warn('[SECURITY] WA_APP_SECRET no configurado en Cloudflare Pages: activalo para validar firmas de Meta.');
+    return true;
+  }
   if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
 
-  const expectedHex = signatureHeader.slice(7);
+  const expectedHex = signatureHeader.slice(7).trim().toLowerCase();
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
@@ -102,7 +107,7 @@ async function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 
-  return actualHex === expectedHex;
+  return timingSafeEqualStr(actualHex, expectedHex);
 }
 
 async function resolveTenantByPhoneId(env, phoneNumberId) {
@@ -341,10 +346,10 @@ async function notifyOwnerIfNewHandoff(env, { tenant, phoneNumberId, accessToken
 
 function extractIncomingPayload(msg) {
   if (msg.type === 'text') {
-    return { text: msg.text?.body?.trim() || '', mediaMeta: null };
+    return { text: stripInjectedControlTags(msg.text?.body?.trim() || ''), mediaMeta: null };
   }
   if (msg.type === 'button') {
-    return { text: msg.button?.text?.trim() || '', mediaMeta: null };
+    return { text: stripInjectedControlTags(msg.button?.text?.trim() || ''), mediaMeta: null };
   }
   if (msg.type === 'interactive') {
     // Fase 4: Respuesta de formulario nativo WhatsApp Flows (nfm_reply)
@@ -842,7 +847,7 @@ export async function onRequestPost(context) {
   const appOrigin = new URL(request.url).origin;
 
   const sig = request.headers.get('x-hub-signature-256');
-  const isValid = await verifyMetaSignature(rawBody, sig, env.WA_APP_SECRET);
+  const isValid = await verifyMetaSignature(rawBody, sig, env.WA_APP_SECRET, env.WA_REQUIRE_SIGNATURE === 'true');
   if (!isValid) {
     return new Response('Invalid signature', { status: 401 });
   }
