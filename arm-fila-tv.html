@@ -146,7 +146,9 @@
           if (!data.ok) throw new Error(data.error || 'Error');
 
           document.getElementById('tvTitle').textContent = data.tenant?.name || 'Fila en vivo';
-          document.getElementById('tvSub').textContent = `${data.stats?.waiting_count || 0} esperando · Espera aprox. ${data.stats?.est_wait_min || 0} min`;
+          const isRest = data.tenant?.profile === 'restaurant_waitlist';
+          document.getElementById('tvSub').textContent = `${data.stats?.waiting_count || 0} ${isRest ? 'grupos' : ''} esperando · Espera aprox. ${data.stats?.est_wait_min || 0} min`;
+          const doorUrl = `${location.origin}/arm-fila?slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`;
 
           const list = data.tickets || [];
           const active = list.filter((t) => t.status === 'called' || t.status === 'in_chair');
@@ -174,8 +176,8 @@
               `).join('')
             : '<div style="color:var(--muted);font-size:17px;">Sin espera en este momento.</div>';
 
-          if (data.wa_qr_link) {
-            document.getElementById('tvQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(data.wa_qr_link)}`;
+          if (doorUrl) {
+            document.getElementById('tvQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(doorUrl)}`;
             document.getElementById('tvQrWrap').style.display = 'flex';
           }
         } catch (err) {

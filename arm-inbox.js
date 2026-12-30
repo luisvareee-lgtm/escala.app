@@ -193,7 +193,10 @@
   }
 
   function formatMsgHtml(rawText) {
-    let text = String(rawText || '');
+    let text = String(rawText || '')
+      .replace(/\s*\[(?:q_way|q_cancel|q_status|q_barber|slot_iso|confirm_ap|change_ap|rem_ok|rem_resched|res_pick|wa_flow_submit):[^\]]+\]/gi, '')
+      .replace(/\s*\[(?:rev_good|rev_bad)\]/gi, '')
+      .trim();
     let tagHtml = '';
 
     if (/^🎤\s*\[Audio transcrito\]:\s*/i.test(text)) {
@@ -280,13 +283,14 @@
     return AGENDA_HINT_RE.test(label);
   }
 
-  const QUEUE_HINT_RE = /barber|peluquer[ií]a(?!\s*canina)|estet|manicur|u[ñn]as|depil|sal[oó]n|spa/i;
+  const NON_QUEUE_RE = /corral|ferret|bazar|hogar|mayorist/i;
+  const QUEUE_HINT_RE = /barber|peluquer[ií]a(?!\s*canina)|estet|manicur|u[ñn]as|depil|sal[oó]n|spa|gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|cantin/i;
 
   function isQueueTenant() {
     const mods = state.modules || {};
     const v = String(state.tenantVertical || '').toLowerCase().trim();
     const label = `${v} ${state.tenantName || ''} ${state.tenant || ''}`;
-    if (mods.kitchen_kds === true || NON_AGENDA_RE.test(v)) return false;
+    if (NON_QUEUE_RE.test(v)) return false;
     if (mods.virtual_queue === true) return true;
     return QUEUE_HINT_RE.test(label);
   }
@@ -1380,9 +1384,9 @@
         <p class="sub">Sacá tu número desde WhatsApp y esperá donde quieras</p>
         <img src="${qrSrc}" alt="QR WhatsApp" />
         <div class="steps">
-          <strong>1.</strong> Escaneá este QR con tu cámara.<br/>
-          <strong>2.</strong> Tocá <em>Enviar</em> en WhatsApp y elegí tu barbero (o el primero libre).<br/>
-          <strong>3.</strong> Te avisamos por WhatsApp cuando falten 2 turnos y cuando sea tu turno.
+          <strong>1.</strong> Escaneá este QR con tu cámara para ver en vivo cuánta espera hay.<br/>
+          <strong>2.</strong> Si te sirve el tiempo, tocá <em>Anotarme por WhatsApp</em> y dale <em>Enviar</em>.<br/>
+          <strong>3.</strong> Esperá donde quieras: te avisamos por WhatsApp cuando falten 2 turnos y cuando te toque pasar.
         </div>
         <div class="foot">Sin bajar aplicaciones · Seguí tu lugar en vivo desde tu celular</div>
         <button onclick="window.print()" style="margin-top:20px;padding:10px 22px;font-size:15px;font-weight:700;border-radius:10px;border:none;background:#111;color:#fff;cursor:pointer;">Imprimir cartel</button>
@@ -1400,42 +1404,54 @@
     try {
       const data = await apiQueue('/api/arm/queue');
       const cfg = data.queue_config || {};
+      const isRest = cfg.profile === 'restaurant_waitlist';
       const stats = data.stats || {};
       const tickets = data.tickets || [];
-      state.queueQrLink = data.wa_qr_link || '';
+      state.queueProfile = cfg.profile || 'barber';
+      state.queueDoorUrl = data.door_url || '';
+      state.queueQrLink = data.door_url || data.wa_qr_link || '';
       state.queueTvUrl = data.tv_url || '';
 
+      setText('queueModalTitle', isRest ? 'Lista de espera · Mesas' : 'Fila virtual');
       setText(
         'qStatsBadge',
-        `${stats.waiting_count || 0} esp. · ~${stats.est_wait_min || 0} min · ${stats.completed_count || 0} aten.`
+        `${stats.waiting_count || 0} ${isRest ? 'grupos' : 'esp.'} · ~${stats.est_wait_min || 0}m`
       );
+      const callBtn = $('btnQCallNext');
+      if (callBtn && !callBtn.disabled) {
+        callBtn.textContent = isRest ? '▶ Llamar siguiente mesa' : '▶ Llamar siguiente';
+      }
 
-      // Poblar selector de sillas / barberos
+      // Poblar selector de sillas / tamaños de mesa
       const barbers = Array.isArray(cfg.barbers) ? cfg.barbers : [];
       const bSel = $('qBarberSel');
       const wSel = $('qWalkinBarber');
       if (bSel) {
         const prev = bSel.value || 'Todos';
-        bSel.innerHTML = '<option value="Todos">Todas las sillas</option>' +
+        bSel.innerHTML = `<option value="Todos">${isRest ? 'Todas las mesas' : 'Todas las sillas'}</option>` +
           barbers.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
         bSel.value = barbers.includes(prev) ? prev : 'Todos';
       }
       if (wSel) {
-        wSel.innerHTML = '<option value="Cualquiera">El primero libre</option>' +
+        wSel.innerHTML = `<option value="Cualquiera">${isRest ? 'Cualquier mesa' : 'El primero libre'}</option>` +
           barbers.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
+      }
+      if ($('qWalkinService') && ! $('qWalkinService').value.trim()) {
+        $('qWalkinService').value = isRest ? 'Mesa' : 'Corte';
       }
 
       // Poblar form de config (si no está abierto editándose)
       if ($('qCfgForm') && $('qCfgForm').classList.contains('hidden')) {
         if ($('qCfgEnabled')) $('qCfgEnabled').checked = cfg.enabled !== false;
+        if ($('qCfgProfile')) $('qCfgProfile').value = isRest ? 'restaurant_waitlist' : 'barber';
         if ($('qCfgBarbers')) $('qCfgBarbers').value = barbers.join(', ');
-        if ($('qCfgAvgMin')) $('qCfgAvgMin').value = String(cfg.avg_service_min || 25);
+        if ($('qCfgAvgMin')) $('qCfgAvgMin').value = String(cfg.avg_service_min || (isRest ? 12 : 25));
         if ($('qCfgNotifyAhead')) $('qCfgNotifyAhead').value = String(cfg.notify_when_ahead || 2);
         if ($('qCfgWaNum')) $('qCfgWaNum').value = cfg.public_wa_number || '';
         if ($('qCfgAutoReview')) $('qCfgAutoReview').checked = cfg.auto_review_on_complete !== false;
       }
 
-      // TV opcional
+      // TV opcional + vista previa puerta
       const tvLnk = $('lnkQTvScreen');
       if (tvLnk) {
         if (state.queueTvUrl) {
@@ -1445,17 +1461,30 @@
           tvLnk.classList.add('hidden');
         }
       }
+      const doorLnk = $('lnkQDoorPreview');
+      if (doorLnk) {
+        if (state.queueDoorUrl) {
+          doorLnk.href = state.queueDoorUrl;
+          doorLnk.classList.remove('hidden');
+        } else {
+          doorLnk.classList.add('hidden');
+        }
+      }
 
-      // QR puerta
+      // QR puerta (apunta a /arm-fila en vivo para que el cliente vea la espera antes de anotarse!)
       const qrImg = $('qQrImg');
       if (qrImg) {
         if (state.queueQrLink) {
           qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(state.queueQrLink)}`;
           qrImg.classList.remove('hidden');
-          setText('qQrHint', `Link listo (${cfg.public_wa_number}). Pegá este QR en la puerta para que se anoten solos por WhatsApp.`);
+          setText(
+            'qQrHint',
+            cfg.public_wa_number
+              ? `Listo (WA ${cfg.public_wa_number}). Al escanear en la puerta ven la espera en vivo y se anotan en 1 toque por WhatsApp.`
+              : 'QR de espera en vivo listo. Cargá tu número de WhatsApp en "Configurar" para activar el botón de anotarse.'
+          );
         } else {
           qrImg.classList.add('hidden');
-          setText('qQrHint', 'Cargá tu número de WhatsApp en "Configurar fila" para generar el QR automático de la puerta.');
         }
       }
 
@@ -1652,10 +1681,20 @@
       on('queueModalBackdrop', 'click', (e) => { if (e.target === $('queueModalBackdrop')) closeQueueModal(); });
       on('qBarberSel', 'change', () => loadEmbeddedQueue(true));
       on('btnQRefresh', 'click', () => loadEmbeddedQueue(false));
-      on('btnQToggleWalkin', 'click', () => { const el = $('qWalkinForm'); if (el) el.classList.toggle('hidden'); });
+      const toggleQueuePanel = (targetId) => {
+        ['qWalkinForm', 'qQrBox', 'qCfgForm'].forEach((id) => {
+          const el = $(id);
+          if (!el) return;
+          if (id === targetId) el.classList.toggle('hidden');
+          else el.classList.add('hidden');
+        });
+        const sc = $('qScrollArea');
+        if (sc) sc.scrollTop = 0;
+      };
+      on('btnQToggleWalkin', 'click', () => toggleQueuePanel('qWalkinForm'));
       on('btnQWalkinCancel', 'click', () => toggleHidden('qWalkinForm', true));
-      on('btnQToggleQr', 'click', () => { const el = $('qQrBox'); if (el) el.classList.toggle('hidden'); });
-      on('btnQToggleCfg', 'click', () => { const el = $('qCfgForm'); if (el) el.classList.toggle('hidden'); });
+      on('btnQToggleQr', 'click', () => toggleQueuePanel('qQrBox'));
+      on('btnQToggleCfg', 'click', () => toggleQueuePanel('qCfgForm'));
       on('btnQCfgCancel', 'click', () => toggleHidden('qCfgForm', true));
 
       on('btnQCallNext', 'click', async () => {
@@ -1723,6 +1762,7 @@
             body: JSON.stringify({
               action: 'save_queue_config',
               enabled: Boolean($('qCfgEnabled')?.checked),
+              profile: $('qCfgProfile')?.value || 'barber',
               barbers_text: $('qCfgBarbers')?.value || '',
               avg_service_min: Number($('qCfgAvgMin')?.value || 25),
               notify_when_ahead: Number($('qCfgNotifyAhead')?.value || 2),

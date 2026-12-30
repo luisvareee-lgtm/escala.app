@@ -787,6 +787,57 @@
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
+    
+    .modal-sheet-card {
+      width: min(740px, 96vw);
+      max-height: 92dvh;
+      display: flex;
+      flex-direction: column;
+      padding: 0 !important;
+      gap: 0 !important;
+      overflow: hidden !important;
+    }
+    .modal-sheet-head {
+      padding: 13px 16px 11px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      background: var(--surface);
+    }
+    .modal-sheet-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 12px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-sheet-foot {
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    @media (max-width: 860px) {
+      .modal-sheet-card {
+        width: 100% !important;
+        max-height: 92dvh !important;
+        padding: 0 !important;
+      }
+      .modal-sheet-foot .btn-emerald {
+        flex: 1;
+      }
+    }
+
     .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .modal-head h3 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
     .field { display: flex; flex-direction: column; gap: 5px; }
@@ -1295,8 +1346,8 @@
 
   <!-- Modal Embebido: Agenda de Turnos y Visitas (sin salir de /arm-inbox) -->
   <div id="agendaModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="agendaModalTitle">
-    <div class="modal-card" style="width:min(760px,95vw);max-height:90dvh;display:flex;flex-direction:column;gap:12px;overflow:hidden;">
-      <div class="modal-head">
+    <div class="modal-card modal-sheet-card">
+      <div class="modal-sheet-head">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <h3 id="agendaModalTitle" style="margin:0;">Agenda de turnos</h3>
           <span id="agStatsBadge" style="font-size:11px;padding:2px 8px;border-radius:999px;background:var(--surface-elevated);border:1px solid var(--border);color:var(--muted);">0 turnos</span>
@@ -1306,6 +1357,7 @@
         </button>
       </div>
 
+      <div class="modal-sheet-scroll">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <select id="agRangeSel" class="btn-sm">
@@ -1380,105 +1432,113 @@
         </div>
       </form>
 
-      <div id="agListBody" style="overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px;min-height:120px;"></div>
+      <div id="agListBody" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
     </div>
   </div>
 
 
-  <!-- Modal Embebido: Fila Virtual en Vivo (100% desde el celular, sin TV obligatoria) -->
+  <!-- Modal Embebido: Fila Virtual en Vivo (v35 — Scroll fluido retráctil + Barberías y Bares/Bodegones) -->
   <div id="queueModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="queueModalTitle">
-    <div class="modal-card" style="width:min(740px,96vw);max-height:92dvh;display:flex;flex-direction:column;gap:11px;overflow:hidden;">
-      <div class="modal-head">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h3 id="queueModalTitle" style="margin:0;">Fila virtual en vivo</h3>
+    <div class="modal-card modal-sheet-card">
+      <div class="modal-sheet-head">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;">
+          <h3 id="queueModalTitle" style="margin:0;font-size:15px;">Fila virtual</h3>
           <span id="qStatsBadge" class="badge badge-emerald">0 esperando</span>
         </div>
-        <button type="button" class="btn-ghost btn-icon" id="btnCloseQueueModal" aria-label="Cerrar">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button type="button" class="btn-ghost btn-icon" id="btnQRefresh" title="Actualizar fila" aria-label="Actualizar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <button type="button" class="btn-ghost btn-icon" id="btnCloseQueueModal" aria-label="Cerrar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
       </div>
 
-      <!-- Barra principal del barbero: selector de silla + botón gigante LLAMAR SIGUIENTE -->
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:var(--surface-elevated);border:1px solid var(--border);border-radius:11px;padding:10px;">
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <label for="qBarberSel" style="font-size:12px;color:var(--muted);font-weight:600;">Mi silla:</label>
-          <select id="qBarberSel" class="btn-sm" style="min-width:130px;">
-            <option value="Todos">Todas las sillas</option>
-          </select>
-          <button type="button" class="btn-sm" id="btnQRefresh">Actualizar</button>
+      <!-- Área única con scroll natural: al deslizar hacia abajo los controles superiores se retraen solos -->
+      <div class="modal-sheet-scroll" id="qScrollArea">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm" id="btnQToggleWalkin">+ Anotar</button>
+            <button type="button" class="btn-sm" id="btnQToggleQr">QR puerta</button>
+            <button type="button" class="btn-sm" id="btnQToggleCfg">Configurar</button>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <a href="#" target="_blank" rel="noopener" id="lnkQTvScreen" class="btn-ghost btn-sm hidden" style="text-decoration:none;font-size:11.5px;border:1px solid var(--border);border-radius:7px;padding:5px 8px;" title="Pantalla TV/Tablet opcional">TV</a>
+            <button type="button" class="btn-ghost btn-sm" id="btnQResetToday" style="font-size:11.5px;color:var(--muted);" title="Limpiar fila de hoy">Reiniciar</button>
+          </div>
         </div>
-        <button type="button" class="btn-emerald" id="btnQCallNext" style="padding:10px 18px;font-size:13.5px;">
+
+        <!-- Form rápido: Walk-in (cliente sin WhatsApp) -->
+        <form id="qWalkinForm" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+          <input id="qWalkinName" type="text" placeholder="Nombre del cliente *" required />
+          <input id="qWalkinPhone" type="text" placeholder="WhatsApp (opcional)" />
+          <select id="qWalkinBarber">
+            <option value="Cualquiera">El primero libre</option>
+          </select>
+          <input id="qWalkinService" type="text" placeholder="Servicio / detalle" value="Corte" />
+          <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+            <button type="button" class="btn-ghost btn-sm" id="btnQWalkinCancel">Cancelar</button>
+            <button type="submit" class="btn-primary btn-sm" id="btnQWalkinSave">Sumar a la fila</button>
+          </div>
+        </form>
+
+        <!-- Panel QR puerta (apunta a /arm-fila en vivo + link directo WA) -->
+        <div id="qQrBox" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+          <img id="qQrImg" alt="QR fila virtual" style="width:116px;height:116px;border-radius:8px;background:#fff;padding:5px;border:1px solid var(--border);" />
+          <div style="flex:1;min-width:190px;display:flex;flex-direction:column;gap:6px;">
+            <div style="font-size:13px;font-weight:700;">Cartel QR para la puerta</div>
+            <div id="qQrHint" style="font-size:12px;color:var(--muted);line-height:1.4;">Al escanear, el cliente ve en vivo cuánta espera hay y se anota en 1 toque por WhatsApp (aunque cambies de número no hace falta reimprimirlo).</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <a href="#" target="_blank" rel="noopener" id="lnkQDoorPreview" class="btn-ghost btn-sm hidden" style="text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:5px 9px;">Ver pantalla cliente</a>
+              <button type="button" class="btn-sm" id="btnQCopyQrLink">Copiar enlace</button>
+              <button type="button" class="btn-primary btn-sm" id="btnQPrintQr">Imprimir A4</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Form configuración de Fila Virtual -->
+        <form id="qCfgForm" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+          <label class="checkbox-row" style="grid-column:1/-1;font-weight:600;">
+            <input id="qCfgEnabled" type="checkbox" checked />
+            Activar Fila Virtual en WhatsApp
+          </label>
+          <select id="qCfgProfile" style="grid-column:1/-1;">
+            <option value="barber">Modo Barbería / Estética (sillas / profesionales)</option>
+            <option value="restaurant_waitlist">Modo Bar / Bodegón (lista de espera de mesas)</option>
+          </select>
+          <input id="qCfgBarbers" type="text" placeholder="Barberos (Rubén, Leo) o Mesas (2 pers, 4 pers)" style="grid-column:1/-1;" />
+          <input id="qCfgAvgMin" type="number" min="5" max="120" value="25" placeholder="Minutos promedio (25)" />
+          <input id="qCfgNotifyAhead" type="number" min="1" max="5" value="2" placeholder="Avisar faltando (2)" />
+          <input id="qCfgWaNum" type="text" placeholder="WhatsApp oficial del comercio (ej: 54911...)" style="grid-column:1/-1;" />
+          <label class="checkbox-row" style="grid-column:1/-1;">
+            <input id="qCfgAutoReview" type="checkbox" checked />
+            Al marcar "Terminar", enviar filtro de reseñas Google automáticamente
+          </label>
+          <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+            <button type="button" class="btn-ghost btn-sm" id="btnQCfgCancel">Cerrar</button>
+            <button type="submit" class="btn-primary btn-sm" id="btnQCfgSave">Guardar</button>
+          </div>
+        </form>
+
+        <!-- Lista principal (fluye naturalmente con todo el modal, sin cajita apretada) -->
+        <div id="qListBody" style="display:flex;flex-direction:column;gap:9px;padding-bottom:6px;"></div>
+      </div>
+
+      <!-- Barra inferior fija al alcance del pulgar: selector de silla/mesa + LLAMAR SIGUIENTE -->
+      <div class="modal-sheet-foot">
+        <select id="qBarberSel" class="btn-sm" style="max-width:46%;min-width:115px;">
+          <option value="Todos">Todas las sillas</option>
+        </select>
+        <button type="button" class="btn-emerald" id="btnQCallNext" style="padding:10px 16px;font-size:13.5px;">
           ▶ Llamar siguiente
         </button>
       </div>
-
-      <!-- Acciones secundarias (Walk-in sin WA, QR Puerta, Config, TV opcional) -->
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn-sm" id="btnQToggleWalkin">+ Anotar walk-in</button>
-          <button type="button" class="btn-sm" id="btnQToggleQr">QR puerta</button>
-          <button type="button" class="btn-sm" id="btnQToggleCfg">Configurar fila</button>
-        </div>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <a href="#" target="_blank" rel="noopener" id="lnkQTvScreen" class="btn-ghost btn-sm hidden" style="text-decoration:none;font-size:11.5px;border:1px solid var(--border);border-radius:7px;padding:5px 8px;" title="Pantalla TV/Tablet opcional si el local tiene monitor">TV (opcional)</a>
-          <button type="button" class="btn-ghost btn-sm" id="btnQResetToday" style="font-size:11.5px;color:var(--muted);" title="Limpiar fila de hoy">Reiniciar hoy</button>
-        </div>
-      </div>
-
-      <!-- Form rápido: Walk-in (cliente sin WhatsApp) -->
-      <form id="qWalkinForm" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
-        <input id="qWalkinName" type="text" placeholder="Nombre del cliente *" required />
-        <input id="qWalkinPhone" type="text" placeholder="WhatsApp (opcional para avisarle)" />
-        <select id="qWalkinBarber">
-          <option value="Cualquiera">El primero libre</option>
-        </select>
-        <input id="qWalkinService" type="text" placeholder="Servicio (ej: Corte y barba)" value="Corte" />
-        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
-          <button type="button" class="btn-ghost btn-sm" id="btnQWalkinCancel">Cancelar</button>
-          <button type="submit" class="btn-primary btn-sm" id="btnQWalkinSave">Sumar a la fila</button>
-        </div>
-      </form>
-
-      <!-- Panel QR para imprimir y pegar en la puerta (abre directo WhatsApp) -->
-      <div id="qQrBox" class="hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
-        <img id="qQrImg" alt="QR fila virtual" style="width:124px;height:124px;border-radius:8px;background:#fff;padding:6px;border:1px solid var(--border);" />
-        <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:6px;">
-          <div style="font-size:13px;font-weight:700;">Cartel QR para la puerta (100% WhatsApp)</div>
-          <div id="qQrHint" style="font-size:12px;color:var(--muted);line-height:1.4;">El cliente escanea con su cámara, se abre WhatsApp con el mensaje listo y saca número solo sin bajar ninguna app.</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn-sm" id="btnQCopyQrLink">Copiar enlace</button>
-            <button type="button" class="btn-primary btn-sm" id="btnQPrintQr">Imprimir cartel A4</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Form configuración de Fila Virtual -->
-      <form id="qCfgForm" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
-        <label class="checkbox-row" style="grid-column:1/-1;font-weight:600;">
-          <input id="qCfgEnabled" type="checkbox" checked />
-          Activar modo Fila Virtual en WhatsApp (sin turno previo)
-        </label>
-        <input id="qCfgBarbers" type="text" placeholder="Barberos / sillas (ej: Rubén, Leo, Iván)" style="grid-column:1/-1;" />
-        <input id="qCfgAvgMin" type="number" min="10" max="120" value="25" placeholder="Minutos promedio por corte (25)" />
-        <input id="qCfgNotifyAhead" type="number" min="1" max="5" value="2" placeholder="Avisar cuando falten (2)" />
-        <input id="qCfgWaNum" type="text" placeholder="WhatsApp del local para QR (ej: 54911...)" style="grid-column:1/-1;" />
-        <label class="checkbox-row" style="grid-column:1/-1;">
-          <input id="qCfgAutoReview" type="checkbox" checked />
-          Al marcar "Terminar", enviar filtro de reseñas Google automáticamente por WhatsApp
-        </label>
-        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
-          <button type="button" class="btn-ghost btn-sm" id="btnQCfgCancel">Cerrar</button>
-          <button type="submit" class="btn-primary btn-sm" id="btnQCfgSave">Guardar configuración</button>
-        </div>
-      </form>
-
-      <!-- Cuerpo scrollable: En silla ahora + Esperando en fila -->
-      <div id="qListBody" style="overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px;min-height:140px;"></div>
     </div>
   </div>
-
   <script
-    src="/arm-inbox.js?v=34"
+    src="/arm-inbox.js?v=35"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

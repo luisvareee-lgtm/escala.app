@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e1116" />
+  <title>Fila en vivo — EskalApp</title>
+  <style>
+    :root {
+      --bg: #0e1116;
+      --card: #161a22;
+      --elev: #1d222d;
+      --border: rgba(255,255,255,0.1);
+      --text: #f4f4f5;
+      --muted: #9ca3af;
+      --green: #10b981;
+      --green-dark: #059669;
+      --green-soft: rgba(16,185,129,0.14);
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      justify-content: center;
+      padding: 18px 14px 28px;
+    }
+    .wrap {
+      width: min(440px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .head h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; line-height: 1.15; }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #6ee7b7;
+      background: var(--green-soft);
+      border: 1px solid rgba(16,185,129,0.35);
+      padding: 4px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .stat-val { font-size: 32px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+    .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .box-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .opts {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .opt-btn {
+      font: inherit;
+      text-align: left;
+      background: var(--elev);
+      color: var(--text);
+      border: 1.5px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 11px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .opt-btn.active {
+      border-color: var(--green);
+      background: var(--green-soft);
+    }
+    .opt-name { font-size: 13.5px; font-weight: 700; }
+    .opt-sub { font-size: 11.5px; color: var(--muted); }
+    .cta-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 15px 16px;
+      border-radius: 13px;
+      background: var(--green);
+      color: #ffffff;
+      font-size: 15.5px;
+      font-weight: 700;
+      text-decoration: none;
+      text-align: center;
+      border: none;
+      cursor: pointer;
+    }
+    .cta-btn:active { transform: scale(0.98); }
+    .cta-btn.disabled { opacity: 0.45; pointer-events: none; }
+    .hint {
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.45;
+      text-align: center;
+    }
+    .chair-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--elev);
+      border-radius: 9px;
+      padding: 8px 11px;
+      font-size: 13px;
+    }
+    .foot {
+      margin-top: auto;
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      padding-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="head">
+      <div>
+        <h1 id="shopName">Cargando fila...</h1>
+        <div id="shopSub" style="font-size:12.5px;color:var(--muted);margin-top:3px;">Consultando espera en tiempo real</div>
+      </div>
+      <span class="live-pill"><span class="dot"></span>En vivo</span>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-val" id="valWaiting">-</div>
+        <div class="stat-lbl" id="lblWaiting">Esperando ahora</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="valEta" style="color:#6ee7b7;">-</div>
+        <div class="stat-lbl">Espera estimada</div>
+      </div>
+    </div>
+
+    <section class="box" id="optsBox" style="display:none;">
+      <div class="box-title" id="optsTitle">Elegí tu opción (opcional)</div>
+      <div class="opts" id="optsGrid"></div>
+    </section>
+
+    <a href="#" id="btnJoinWa" class="cta-btn disabled">
+      Anotarme por WhatsApp
+    </a>
+    <div class="hint" id="joinHint">
+      No hace falta esperar en la puerta: al anotarte te avisamos por WhatsApp cuando falten 2 turnos y cuando sea tu turno.
+    </div>
+
+    <section class="box" id="activeBox" style="display:none;">
+      <div class="box-title" id="activeTitle">Pasando ahora</div>
+      <div id="activeList" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </section>
+
+    <div class="foot">Se actualiza automáticamente · Sin bajar apps</div>
+  </main>
+
+  <script>
+    (function () {
+      const qs = new URLSearchParams(location.search);
+      const slug = qs.get('slug') || '';
+      const token = qs.get('token') || '';
+      let selectedOption = '';
+      let currentTenant = null;
+
+      function updateWaButton() {
+        const btn = document.getElementById('btnJoinWa');
+        if (!currentTenant || !currentTenant.public_wa_number) {
+          btn.classList.add('disabled');
+          btn.textContent = 'WhatsApp del local no configurado aún';
+          return;
+        }
+        const isRest = currentTenant.profile === 'restaurant_waitlist';
+        const baseMsg = isRest
+          ? 'Hola, quiero anotarme en la lista de espera para mesa'
+          : 'Hola, quiero sacar número para la fila';
+        const fullMsg = selectedOption ? `${baseMsg} (Opción: ${selectedOption})` : baseMsg;
+        btn.href = `https://wa.me/${currentTenant.public_wa_number}?text=${encodeURIComponent(fullMsg)}`;
+        btn.classList.remove('disabled');
+        btn.textContent = selectedOption
+          ? `Anotarme por WhatsApp (${selectedOption})`
+          : (isRest ? 'Anotarme para mesa por WhatsApp' : 'Sacar número por WhatsApp');
+      }
+
+      function renderOptions(tenant, stats) {
+        const box = document.getElementById('optsBox');
+        const grid = document.getElementById('optsGrid');
+        const opts = Array.isArray(tenant.barbers) ? tenant.barbers : [];
+        if (opts.length < 2) {
+          box.style.display = 'none';
+          return;
+        }
+        const isRest = tenant.profile === 'restaurant_waitlist';
+        document.getElementById('optsTitle').textContent = isRest
+          ? '¿Para cuántas personas? (tocá para agilizar)'
+          : '¿Con quién preferís atenderte?';
+
+        const list = isRest
+          ? opts.map((o) => ({ id: o, name: o, cnt: Number(stats.per_barber?.[o] || 0) }))
+          : [
+              { id: 'Cualquiera', name: 'El primero libre', cnt: Number(stats.waiting_count || 0) },
+              ...opts.map((o) => ({ id: o, name: o, cnt: Number(stats.per_barber?.[o] || 0) })),
+            ];
+
+        if (!selectedOption && list.length > 0) {
+          selectedOption = list[0].id;
+        }
+
+        box.style.display = 'flex';
+        grid.innerHTML = list.map((item) => `
+          <button type="button" class="opt-btn ${selectedOption === item.id ? 'active' : ''}" data-opt="${item.id.replace(/"/g, '&quot;')}">
+            <span class="opt-name">${item.name}</span>
+            <span class="opt-sub">${item.cnt === 0 ? 'Sin espera' : `${item.cnt} esperando`}</span>
+          </button>
+        `).join('');
+
+        grid.querySelectorAll('.opt-btn').forEach((b) => {
+          b.addEventListener('click', () => {
+            selectedOption = b.dataset.opt || '';
+            grid.querySelectorAll('.opt-btn').forEach((x) => x.classList.toggle('active', x.dataset.opt === selectedOption));
+            updateWaButton();
+          });
+        });
+      }
+
+      async function poll() {
+        if (!slug || !token) {
+          document.getElementById('shopName').textContent = 'Enlace incompleto';
+          document.getElementById('shopSub').textContent = 'Escaneá el QR de la puerta del local.';
+          return;
+        }
+        try {
+          const res = await fetch(`/api/arm/queue?public=1&slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`);
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || 'No se pudo cargar la fila');
+
+          currentTenant = data.tenant || {};
+          const stats = data.stats || {};
+          const isRest = currentTenant.profile === 'restaurant_waitlist';
+          const notifyN = currentTenant.notify_when_ahead || 2;
+
+          document.title = `Fila en vivo — ${currentTenant.name || 'EskalApp'}`;
+          document.getElementById('shopName').textContent = currentTenant.name || 'Fila en vivo';
+          document.getElementById('shopSub').textContent = isRest
+            ? 'Lista de espera de mesas en vivo'
+            : 'Fila virtual por orden de llegada';
+
+          document.getElementById('valWaiting').textContent = String(stats.waiting_count || 0);
+          document.getElementById('lblWaiting').textContent = isRest
+            ? (stats.waiting_count === 1 ? 'Grupo esperando' : 'Grupos esperando')
+            : (stats.waiting_count === 1 ? 'Persona esperando' : 'Personas esperando');
+          document.getElementById('valEta').textContent = stats.waiting_count === 0 ? 'Libre' : `~${stats.est_wait_min || 5} min`;
+          document.getElementById('joinHint').textContent = isRest
+            ? `No hace falta hacer fila en la vereda: anotate y te avisamos por WhatsApp cuando falten ${notifyN} grupos y cuando tu mesa esté lista.`
+            : `No hace falta esperar sentado: anotate y te avisamos por WhatsApp cuando falten ${notifyN} turnos y cuando te toque pasar.`;
+
+          renderOptions(currentTenant, stats);
+          updateWaButton();
+
+          const active = (data.tickets || []).filter((t) => t.status === 'called' || t.status === 'in_chair');
+          const activeBox = document.getElementById('activeBox');
+          if (active.length > 0) {
+            activeBox.style.display = 'flex';
+            document.getElementById('activeTitle').textContent = isRest ? 'Mesas llamadas ahora' : 'En silla ahora';
+            document.getElementById('activeList').innerHTML = active.map((t) => `
+              <div class="chair-line">
+                <span><strong>#${t.ticket_number}</strong> · ${t.first_name}</span>
+                <span style="color:#6ee7b7;font-size:12px;">${t.assigned_barber || ''}</span>
+              </div>
+            `).join('');
+          } else {
+            activeBox.style.display = 'none';
+          }
+        } catch (err) {
+          document.getElementById('shopSub').textContent = err.message;
+        }
+      }
+
+      poll();
+      setInterval(poll, 8000);
+    })();
+  </script>
+</body>
+</html>
