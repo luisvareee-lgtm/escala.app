@@ -646,7 +646,7 @@
     const knownKeys = new Set([
       'sku', 'codigo', 'external_sku_id', 'titulo', 'title', 'nombre', 'producto',
       'precio', 'price', 'precio_mayorista', 'mayorista', 'stock', 'stock_qty',
-      'descripcion', 'description', 'tipo', 'item_type', 'moneda', 'currency', 'categoria',
+      'descripcion', 'description', 'tipo', 'item_type', 'moneda', 'currency', 'categoria', 'imagen', 'foto', 'media_url', 'image_url',
     ]);
     const hasHeader = headerCols.some((h) => knownKeys.has(h));
     const startIdx = hasHeader ? 1 : 0;
@@ -670,6 +670,7 @@
     const idxCurr = findIdx(['moneda', 'currency'], -1);
     const idxCat = findIdx(['categoria', 'category', 'rubro'], -1);
     const idxMin = findIdx(['minimo_mayorista', 'wholesale_min_qty', 'minimo'], -1);
+    const idxImg = findIdx(['imagen', 'foto', 'media_url', 'image_url'], -1);
 
     const parsed = [];
     for (let i = startIdx; i < lines.length; i++) {
@@ -688,6 +689,7 @@
         currency: idxCurr >= 0 && cols[idxCurr] ? cols[idxCurr].trim().toUpperCase() : 'ARS',
         category: idxCat >= 0 ? (cols[idxCat] || '').trim() : '',
         wholesale_min_qty: idxMin >= 0 ? (cols[idxMin] || '').trim() : '',
+        ...(idxImg >= 0 && /^https?:\/\//i.test((cols[idxImg] || '').trim()) ? { media_urls: [(cols[idxImg] || '').trim()] } : {}),
         is_active: true,
       });
     }
@@ -724,6 +726,7 @@
 
   async function openCatalogModal() {
     closeMoreMenu();
+    toggleHidden('catalogOcrStatus', true);
     toggleHidden('catalogModalBackdrop', false);
     setText('catalogCurrentCount', 'Consultando...');
     renderCatalogPreview();
@@ -741,13 +744,70 @@
     toggleHidden('catalogModalBackdrop', true);
   }
 
+  function compressImageToBase64(file, maxSide = 1400, quality = 0.85) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('No se pudo leer el archivo de imagen.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Formato de imagen no soportado.'));
+        img.onload = () => {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxSide || h > maxSide) {
+            if (w >= h) { h = Math.round((h * maxSide) / w); w = maxSide; }
+            else { w = Math.round((w * maxSide) / h); h = maxSide; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          resolve({
+            base64: dataUrl.replace(/^data:[^;]+;base64,/i, ''),
+            mimeType: 'image/jpeg',
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function downloadCsvTemplate() {
-    const csv = [
-      'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda',
-      'CEM-50KG;Cemento Loma Negra 50kg;11500;10200;120;Bolsa 50kg uso general;product;ARS',
-      'ARE-BOL;Arena fina bolson 1m3;38000;34500;40;Bolson 1 metro cubico;product;ARS',
-      'POL-FLETE;Politica de fletes;0;0;999;Envio gratis zona sur desde $250000;policy;ARS',
-    ].join('\n');
+    const vFull = `${state.tenantVertical || ''} ${state.tenantName || ''} ${state.tenant || ''}`.toLowerCase();
+    let rows = [
+      'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
+      'CEM-50KG;Cemento Loma Negra 50kg;11500;10200;120;Bolsa 50kg uso general;product;ARS;',
+      'ARE-BOL;Arena fina bolson 1m3;38000;34500;40;Bolson 1 metro cubico;product;ARS;',
+      'POL-FLETE;Politica de fletes;0;0;999;Envio gratis zona sur desde $250000;policy;ARS;',
+    ];
+    if (/estet|u[ñn]as|manicur|peluquer|barber|depil|spa/.test(vFull) && !/canin|mascota|veterin/.test(vFull)) {
+      rows = [
+        'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
+        'UNAS-N1;Esmaltado / Kapping Nivel 1 (Liso o Francesita);18000;;999;Duracion 45 min. Color liso o francesita clasica;service;ARS;',
+        'UNAS-N2;Nail Art Nivel 2 (Diseno simple / 2 unas);22000;;999;Duracion 60 min. Incluye brillo o 2 unas decoradas;service;ARS;',
+        'UNAS-N3;Nail Art Nivel 3 (Intermedio / Mano alzada);27000;;999;Duracion 75 min. Mano alzada, chrome o baby boomer;service;ARS;',
+        'UNAS-N4;Nail Art Nivel 4 (Complejo / 3D / Strass);34000;;999;Duracion 90 min. Diseno complejo 3D, encapsulado o strass;service;ARS;',
+        'RET-MAT;Retiro de material anterior;5000;;999;Adicional 15 min si trae kapping o esculpidas de otro salon;service;ARS;',
+        'POL-SENA;Politica de sena y tolerancia;0;;999;Tolerancia 15 min. Valor de disenos por foto orientativo, se confirma en mesa;policy;ARS;',
+      ];
+    } else if (/veterin|canin|mascota|pet/.test(vFull)) {
+      rows = [
+        'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
+        'BANO-CH;Bano y corte perro chico (hasta 10kg);25000;;999;Duracion 60 min. Incluye corte de unas y oidos;service;ARS;',
+        'BANO-MED;Bano y corte perro mediano (10 a 25kg);35000;;999;Duracion 60 min. Incluye desenredado basico;service;ARS;',
+        'CONS-VET;Consulta veterinaria clinica;22000;;999;Duracion 30 min. Atencion clinica general;service;ARS;',
+      ];
+    } else if (/tecnic|aire|helader|plomer|electr|reparac|servic/.test(vFull)) {
+      rows = [
+        'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
+        'VIS-DIAG;Visita tecnica y diagnostico a domicilio;20000;;999;Visita en zona. Revisar politica fija o descontable;service;ARS;',
+        'CARGA-GAS;Carga de gas refrigerante orientativa;65000;;999;Valor orientativo, presupuesto final revisando el equipo;service;ARS;',
+      ];
+    }
+    const csv = rows.join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2259,6 +2319,58 @@
       on('btnPickCsvFile', 'click', () => {
         const inp = $('inpCsvFile');
         if (inp) inp.click();
+      });
+      on('btnScanCatalogPhoto', 'click', () => {
+        const inp = $('inpCatalogPhoto');
+        if (inp) inp.click();
+      });
+      on('inpCatalogPhoto', 'change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        const btn = $('btnScanCatalogPhoto');
+        const stEl = $('catalogOcrStatus');
+        if (btn) { btn.disabled = true; btn.textContent = 'Leyendo foto...'; }
+        if (stEl) {
+          stEl.classList.remove('hidden');
+          stEl.textContent = 'Analizando imagen con Gemini Vision para extraer servicios y precios...';
+        }
+        try {
+          const { base64, mimeType } = await compressImageToBase64(file);
+          const res = await fetch('/api/arm/catalog-ocr', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-arm-key': state.key,
+              ...(state.tenant ? { 'x-arm-tenant': state.tenant } : {}),
+            },
+            body: JSON.stringify({ imageBase64: base64, mimeType }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+          const ta = $('txtCatalogRaw');
+          if (ta) {
+            const existing = ta.value.trim();
+            if (!existing) {
+              ta.value = data.csvText;
+            } else {
+              const extraLines = String(data.csvText || '').split('\n').slice(1).filter(Boolean);
+              ta.value = `${existing}\n${extraLines.join('\n')}`;
+            }
+          }
+          renderCatalogPreview();
+          const noteSuffix = data.notes ? ` · ${data.notes}` : '';
+          if (stEl) {
+            stEl.textContent = `Listo: se leyeron ${data.count} ítems de la foto${noteSuffix}. Revisalos abajo y tocá "Importar catálogo".`;
+          }
+          showToast(`Se leyeron ${data.count} ítems de la foto. Revisá y tocá Importar catálogo.`, 'success', 5500);
+        } catch (err) {
+          if (stEl) stEl.textContent = `Error: ${err.message}`;
+          showToast(err.message, 'error', 6500);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Leer foto de lista'; }
+        }
       });
       on('inpCsvFile', 'change', async (e) => {
         const file = e.target.files && e.target.files[0];

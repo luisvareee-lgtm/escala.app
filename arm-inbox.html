@@ -1318,14 +1318,17 @@
       </div>
       <div class="catalog-toolbar">
         <span id="catalogCurrentCount" class="badge badge-blue">Cargando...</span>
-        <div class="controls">
+        <div class="controls" style="flex-wrap:wrap;">
+          <button type="button" class="btn-emerald btn-sm" id="btnScanCatalogPhoto" title="Sacar o subir foto de una lista de precios o placa de Instagram para pasarla a CSV automáticamente">Leer foto de lista</button>
+          <input id="inpCatalogPhoto" type="file" accept="image/*" class="hidden" />
           <button type="button" class="btn-ghost btn-sm" id="btnDownloadCsvTpl">Plantilla CSV</button>
           <button type="button" class="btn-ghost btn-sm" id="btnPickCsvFile">Subir archivo</button>
           <input id="inpCsvFile" type="file" accept=".csv,.tsv,.txt" class="hidden" />
         </div>
       </div>
+      <div id="catalogOcrStatus" class="hidden" style="font-size:12px;padding:8px 10px;border-radius:9px;background:var(--blue-soft);border:1px solid rgba(59,130,246,0.3);color:var(--blue-ink);"></div>
       <div class="field">
-        <label for="txtCatalogRaw">Pegá desde Excel / Google Sheets o cargá un CSV</label>
+        <label for="txtCatalogRaw">Pegá desde Excel / Google Sheets, cargá un CSV o leé una foto de lista</label>
         <textarea id="txtCatalogRaw" class="catalog-textarea" placeholder="sku;titulo;precio;precio_mayorista;stock;descripcion;tipo"></textarea>
       </div>
       <div class="field">
@@ -1538,7 +1541,7 @@
     </div>
   </div>
   <script
-    src="/arm-inbox.js?v=35"
+    src="/arm-inbox.js?v=36"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>
