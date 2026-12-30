@@ -1,4 +1,4 @@
-// Motor ARM Core v3.11 (Comprobante Mesa QR -> Comanda /arm-cocina + Pago WA) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.12 (Candado Comprobante Sin Foto + Tono Argentino Natural) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -518,7 +518,7 @@ function buildQueueBarberPickerInteractive(tenantName, qCfg, stats) {
 
   return {
     type: 'list',
-    header: { type: 'text', text: isRest ? 'Lista de espera de mesas' : 'Fila virtual en vivo' },
+    header: { type: 'text', text: isRest ? 'Lista de espera' : 'Fila virtual' },
     body: {
       text: isRest
         ? `Hoy en ${tenantName} hay ${stats.waiting_count || 0} ${stats.waiting_count === 1 ? 'grupo' : 'grupos'} esperando (~${stats.est_wait_min || 0} min aprox.). Tocá el botón y elegí para cuántas personas es tu mesa:`
@@ -2540,6 +2540,7 @@ TONO, CRITERIO Y NATURALIDAD HUMANA:
 - Dialecto: ${config?.tone?.dialect || 'es-AR'} (voseo: ${config?.tone?.voseo ? 'SÍ' : 'NO'}).
 - Estilo base: ${config?.tone?.style || 'cercano, claro y resolutivo'}.
 - Prohibido sonar repetitivo o robótico: NO empieces todos los mensajes con "¡Excelente!", "¡Buenísimo!", "¡Perfecto!" o "¡Anotado!". Variá los arranques o andá directo al grano como una persona real del lugar.
+- Escritura natural rioplatense: NO metas aclaraciones entre paréntesis todo el tiempo (ej. evitá "(decime calle y altura)" o "(y empanadas o hamburguesas)"); escribilo fluido con comas o puntos. Evitá la frase "en vivo" y términos rebuscados que no se usan en un comercio de barrio argentino.
 - Si llegan varios mensajes seguidos del cliente en el historial reciente, respondé TODO junto en una sola respuesta coherente sin repetir saludos ni preguntas que ya contestó.
 - Aplicá criterio antes de preguntar: hacé como máximo UNA o DOS preguntas concretas por turno.
 - Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige cantidades, REEMPLAZÁ las anteriores (no las sumes). Solo sumá si dice "agregame", "sumame" o "más".
@@ -2896,6 +2897,85 @@ export async function runArmOrchestrator(env, input) {
         body: { collected_slots: prevSlots, updated_at: new Date().toISOString() },
       }).catch(() => {});
     }
+
+    // CANDADO COMPROBANTE v41:
+    // 1) Si manda texto prellenado "envío comprobante del Pedido #N" SIN adjuntar foto/PDF -> pedir la captura y NUNCA confirmar cocina
+    const mentionsSendingProofText =
+      effectiveMediaType === 'text' &&
+      /(?:env[ií]o|mando|te\s+paso|adjunto|ac[aá]\s+(?:va|est[aá]))\s+(?:el\s+)?comprobante/i.test(effectiveMessage);
+
+    if (mentionsSendingProofText) {
+      const orderTag = parsedOrderNum ? ` del Pedido #${parsedOrderNum}` : '';
+      const replyAskImg = `Recibí el aviso${orderTag}. Mandame por acá la captura o foto del comprobante así el encargado lo revisa y lo pasa a cocina.`;
+      const nowIso = new Date().toISOString();
+      await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        body: { tenant_id: tenant.id, conversation_id: conversation.id, sender_type: 'ai', content: replyAskImg, media_type: 'text' },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { last_ai_msg_at: nowIso, updated_at: nowIso },
+      }).catch(() => {});
+      return {
+        skipped: false,
+        conversationId: conversation.id,
+        status: 'ai_active',
+        bubbles: [replyAskImg],
+        mediaUrls: [],
+        interactivePayload: null,
+        secondaryInteractivePayload: null,
+        locationPayload: null,
+        documentPayload: null,
+        collectedSlots: prevSlots,
+        voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
+        debug: { fastPath: 'awaiting_receipt_image' },
+      };
+    }
+
+    // 2) Si SÍ adjuntó foto/PDF de comprobante vinculado a una comanda -> pausar para control humano, disparar alerta y NO decir que ya está cocinando
+    if (hasReceiptVisual && (parsedOrderNum || parsedMesaNum || prevSlots.comprobante_vinculado)) {
+      const nowIso = new Date().toISOString();
+      const orderTag = prevSlots.pending_table_order_number
+        ? ` del Pedido #${prevSlots.pending_table_order_number}`
+        : '';
+      const mesaTag = prevSlots.pending_table_number ? ` · Mesa ${prevSlots.pending_table_number}` : '';
+      const replyProofOk = `Recibí la captura del comprobante${orderTag}. Ya se la pasé al encargado para verificar la acreditación; apenas la confirme entra a cocina.`;
+
+      await supabaseRest(env, 'arm_handoff_events', {
+        method: 'POST',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          priority: 'amarillo',
+          reason: 'comprobante_pago_mesa',
+          summary_3_lines: `Llegó comprobante${orderTag}${mesaTag}. Verificá la acreditación y tocá "Aprobar pago → Cocina" en /arm-cocina.`,
+        },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        body: { tenant_id: tenant.id, conversation_id: conversation.id, sender_type: 'ai', content: replyProofOk, media_type: 'text' },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { status: 'human_paused', last_ai_msg_at: nowIso, updated_at: nowIso },
+      }).catch(() => {});
+      return {
+        skipped: false,
+        conversationId: conversation.id,
+        status: 'human_paused',
+        bubbles: [replyProofOk],
+        mediaUrls: [],
+        interactivePayload: null,
+        secondaryInteractivePayload: null,
+        locationPayload: null,
+        documentPayload: null,
+        collectedSlots: prevSlots,
+        voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
+        debug: { fastPath: 'receipt_proof_linked' },
+      };
+    }
   }
 
   // 5c. Cierre automático por inactividad (>30 min) y gestión determinística de botones de Agenda (v27)
@@ -3022,7 +3102,7 @@ export async function runArmOrchestrator(env, input) {
           ? `\nEn silla ahora: ${activeNow.map((a) => `#${a.ticket_number}`).join(', ')}.`
           : '';
         const card = buildQueueTicketButtonsInteractive(mine, tenant.name || 'el local', ahead, etaMin, qCfg.notify_when_ahead, qCfg.profile);
-        card.body.text = `📍 *Estado en vivo — Turno #${mine.ticket_number}*\n${ahead === 0 ? '¡Sos el próximo en pasar!' : (ahead === 1 ? 'Queda solo *1 persona* delante tuyo' : `Quedan *${ahead} personas* delante tuyo`)} (~${etaMin} min aprox.).${nowChairTxt}`;
+        card.body.text = `📍 *Turno #${mine.ticket_number}*\n${ahead === 0 ? '¡Sos el próximo en pasar!' : (ahead === 1 ? 'Queda solo *1 persona* delante tuyo' : `Quedan *${ahead} personas* delante tuyo`)} (~${etaMin} min aprox.).${nowChairTxt}`;
         return saveAiAndReturn(`Turno #${mine.ticket_number}: ${ahead} delante (~${etaMin} min).`, card, { skipBubble: true });
       }
 

@@ -263,16 +263,26 @@ async function fetchActiveMenuItems(env, tenantId) {
       if (r.stock_qty !== null && r.stock_qty !== undefined && Number(r.stock_qty) <= 0) return false;
       return true;
     })
-    .map((r) => ({
-      id: r.id,
-      sku: String(r.external_sku_id || r.id),
-      title: String(r.title || '').trim(),
-      description: String(r.description || '').trim(),
-      price: Number(r.price),
-      currency: String(r.currency || 'ARS').toUpperCase(),
-      category: inferMenuCategory(r),
-      image_url: Array.isArray(r.media_urls) && r.media_urls[0] ? String(r.media_urls[0]).trim() : '',
-    }));
+    .map((r) => {
+      const urls = Array.isArray(r.media_urls)
+        ? r.media_urls.map((u) => String(u || '').trim()).filter((u) => /^https?:\/\//i.test(u))
+        : [];
+      const videoUrl = urls.find((u) => /\.(?:mp4|webm|mov)(?:\?|$)/i.test(u)) || '';
+      const model3dUrl = urls.find((u) => /\.(?:glb|gltf|usdz)(?:\?|$)/i.test(u)) || '';
+      const imageUrl = urls.find((u) => u !== videoUrl && u !== model3dUrl) || '';
+      return {
+        id: r.id,
+        sku: String(r.external_sku_id || r.id),
+        title: String(r.title || '').trim(),
+        description: String(r.description || '').trim(),
+        price: Number(r.price),
+        currency: String(r.currency || 'ARS').toUpperCase(),
+        category: inferMenuCategory(r),
+        image_url: imageUrl,
+        video_url: videoUrl,
+        model_3d_url: model3dUrl,
+      };
+    });
 }
 
 async function askMenuSommelier(env, tenant, menuItems, question) {
@@ -292,16 +302,16 @@ async function askMenuSommelier(env, tenant, menuItems, question) {
     desc: m.description.slice(0, 110),
   }));
 
-  const prompt = `Sos el mozo/sommelier virtual de "${tenant.name}" en Argentina.
-Un comensal sentado en su mesa te pregunta: "${cleanQ}"
+  const prompt = `Atendés las consultas de la carta de "${tenant.name}" en Buenos Aires, Argentina.
+Un cliente sentado en su mesa te pregunta: "${cleanQ}"
 
-Carta REAL disponible hoy (ÚNICA fuente permitida):
+Carta disponible hoy (única fuente permitida):
 ${JSON.stringify(compactMenu)}
 
 Reglas estrictas:
-1. Recomendá ÚNICAMENTE platos o bebidas que existan exactamente en la carta de arriba, con sus precios reales.
-2. NUNCA inventes platos, precios ni certificaciones sin TACC/alérgenos que no figuren en la descripción (si pregunta por celíacos/alergias y no figura explícito, decile que lo confirme con el mozo antes de pedir).
-3. Respondé en español argentino cálido y concreto, en máximo 3 o 4 líneas cortas (sin formato Markdown pesado).`;
+1. Recomendá únicamente platos o bebidas que figuren en la carta de arriba, con sus precios reales.
+2. Nunca inventes platos, precios ni opciones sin TACC o alérgenos que no estén escritos; si pregunta por eso, decile que lo confirme con el mozo antes de pedir.
+3. Hablá como un mozo real de Buenos Aires: cálido, directo y cotidiano. Evitá palabras acartonadas como "maridaje" o "degustar", no uses paréntesis aclaratorios repetitivos y respondé en 2 o 3 líneas cortas.`;
 
   const model = (env.ARM_LLM_MODEL && !env.ARM_LLM_MODEL.includes('/'))
     ? env.ARM_LLM_MODEL.trim()
