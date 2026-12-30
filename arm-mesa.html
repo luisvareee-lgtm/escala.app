@@ -387,7 +387,26 @@
           <div id="ordTotalTxt" style="margin-top:6px;font-size:16px;font-weight:800;color:var(--accent);"></div>
         </div>
 
-        <a href="#" target="_blank" rel="noopener" id="btnPayLink" class="btn-primary hidden">Pagar desde el celular</a>
+        <!-- Bloque de pago desde la mesa (sin esperar al mozo) -->
+        <div id="payMesaBox" class="hidden" style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;">
+          <div style="font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-soft);">Pagar desde tu mesa (sin esperar al mozo)</div>
+
+          <a href="#" target="_blank" rel="noopener" id="btnPayLink" class="btn-primary hidden">Pagar con link / Mercado Pago</a>
+
+          <div id="aliasPayBox" class="hidden" style="background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:11px;color:var(--muted);">Transferencia (Alias / CBU)</div>
+              <div id="txtPayAlias" style="font-size:14px;font-weight:800;word-break:break-all;color:var(--ink);"></div>
+              <div id="txtPayHolder" class="hidden" style="font-size:11.5px;color:var(--muted);margin-top:1px;"></div>
+            </div>
+            <button type="button" id="btnCopyAlias" class="btn-sec" style="width:auto;padding:8px 12px;font-size:12.5px;flex-shrink:0;">Copiar</button>
+          </div>
+
+          <a href="#" target="_blank" rel="noopener" id="btnSendProofWa" class="btn-primary hidden" style="background:#16a34a;">Enviar comprobante por WhatsApp</a>
+          <div id="payWaHint" class="hidden" style="font-size:12px;color:var(--muted);line-height:1.4;">
+            Al enviar la captura por WhatsApp se vincula sola con tu pedido para que el encargado lo valide al instante.
+          </div>
+        </div>
         <button type="button" class="btn-sec" id="btnOrderMore">+ Pedir algo más a la mesa</button>
 
         <!-- Filtro de reseñas Google en la misma mesa -->
@@ -481,6 +500,6 @@
     </div>
   </div>
 
-  <script src="/arm-mesa.js?v=1" defer></script>
+  <script src="/arm-mesa.js?v=2" defer></script>
 </body>
 </html>

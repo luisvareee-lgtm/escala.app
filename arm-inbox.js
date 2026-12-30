@@ -1884,6 +1884,9 @@
         if ($('tblCfgReqPayWa')) $('tblCfgReqPayWa').checked = Boolean(data.require_payment_before_kitchen);
         if ($('tblCfgAlertWa')) $('tblCfgAlertWa').value = g.alert_whatsapp || '';
         if ($('tblCfgPayUrl')) $('tblCfgPayUrl').value = g.payment_url || '';
+        if ($('tblCfgAlias')) $('tblCfgAlias').value = g.payment_alias || '';
+        if ($('tblCfgHolder')) $('tblCfgHolder').value = g.payment_holder || '';
+        if ($('tblCfgPubWa')) $('tblCfgPubWa').value = g.public_wa_number || '';
       }
 
       const flagged = data.flagged_orders || [];
@@ -2187,6 +2190,9 @@
               require_payment_before_kitchen: Boolean($('tblCfgReqPayWa')?.checked),
               alert_whatsapp: $('tblCfgAlertWa')?.value?.trim() || '',
               payment_url: $('tblCfgPayUrl')?.value?.trim() || '',
+              payment_alias: $('tblCfgAlias')?.value?.trim() || '',
+              payment_holder: $('tblCfgHolder')?.value?.trim() || '',
+              public_wa_number: $('tblCfgPubWa')?.value?.trim() || '',
             }),
           });
           toggleHidden('tblCfgForm', true);

@@ -1640,6 +1640,9 @@
           </label>
           <input id="tblCfgAlertWa" type="text" placeholder="WhatsApp del encargado para alertas antifraude (ej: 54911...)" style="grid-column:1/-1;" />
           <input id="tblCfgPayUrl" type="url" placeholder="Link de cobro Mercado Pago (opcional)" style="grid-column:1/-1;" />
+          <input id="tblCfgAlias" type="text" placeholder="Alias / CBU para pagar desde mesa (ej: hnosbarros.mp)" />
+          <input id="tblCfgHolder" type="text" placeholder="Titular / Banco (opcional)" />
+          <input id="tblCfgPubWa" type="text" placeholder="WhatsApp oficial del local para recibir comprobantes (ej: 54911...)" style="grid-column:1/-1;" />
           <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
             <button type="button" class="btn-ghost btn-sm" id="btnTblCfgCancel">Cerrar</button>
             <button type="submit" class="btn-primary btn-sm" id="btnTblCfgSave">Guardar seguridad</button>
@@ -1661,7 +1664,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=39"
+    src="/arm-inbox.js?v=40"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

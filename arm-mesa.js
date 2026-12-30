@@ -39,6 +39,9 @@
       cart: new Map(), // id -> qty
       security: { require_pin: false, require_prepayment: false },
       paymentUrl: '',
+      paymentAlias: '',
+      paymentHolder: '',
+      publicWaNumber: '',
       reviewUrl: '',
       activeOrder: null,
       pollTimer: null,
@@ -183,6 +186,7 @@
       if ($('ordSummaryTxt')) $('ordSummaryTxt').textContent = order.items_summary || '';
       if ($('ordTotalTxt')) $('ordTotalTxt').textContent = `Total: ${fmtMoney(order.total_amount, order.currency)}`;
 
+      const paySt = order.payment_status || '';
       const msgEl = $('ordMessageBox');
       if (msgEl) {
         if (st === 'fraud_review') {
@@ -191,20 +195,54 @@
         } else if (st === 'cancelled') {
           msgEl.className = 'alert-box alert-err';
           msgEl.textContent = 'Este pedido fue cancelado por el local. Consultá con el mozo si necesitás ayuda.';
+        } else if (st === 'pending_payment' && paySt === 'proof_sent') {
+          msgEl.className = 'alert-box alert-ok';
+          msgEl.textContent = '¡Comprobante recibido! El encargado lo está validando para pasarlo directo a cocina.';
+          if ($('ordStatusTitle')) $('ordStatusTitle').textContent = 'Comprobante en validación';
+        } else if (st === 'pending_payment') {
+          msgEl.className = 'alert-box alert-warn';
+          msgEl.textContent = customMsg || 'Aboná abajo y enviá el comprobante por WhatsApp para que el encargado lo pase a cocina.';
         } else {
           msgEl.className = 'alert-box alert-ok';
-          msgEl.textContent = customMsg || (st === 'ready' ? '¡Tu pedido está listo y ya sale hacia tu mesa!' : 'Tu pedido está confirmado y en marcha.');
+          const paidTag = paySt === 'paid' ? 'Pago confirmado. ' : '';
+          msgEl.textContent = customMsg || (st === 'ready' ? `${paidTag}¡Tu pedido está listo y ya sale hacia tu mesa!` : `${paidTag}Tu pedido está confirmado y en marcha.`);
         }
       }
 
+      const isAlreadyPaid = paySt === 'paid';
+      const hasAnyPayOption = Boolean(state.paymentUrl || state.paymentAlias || state.publicWaNumber);
+      show('payMesaBox', hasAnyPayOption && !isAlreadyPaid && st !== 'cancelled');
+
       const payBtn = $('btnPayLink');
       if (payBtn) {
-        if (state.paymentUrl && st !== 'cancelled') {
+        if (state.paymentUrl) {
           payBtn.href = state.paymentUrl;
           show('btnPayLink', true);
         } else {
           show('btnPayLink', false);
         }
+      }
+
+      if (state.paymentAlias) {
+        if ($('txtPayAlias')) $('txtPayAlias').textContent = state.paymentAlias;
+        if ($('txtPayHolder')) {
+          $('txtPayHolder').textContent = state.paymentHolder || '';
+          show('txtPayHolder', Boolean(state.paymentHolder));
+        }
+        show('aliasPayBox', true);
+      } else {
+        show('aliasPayBox', false);
+      }
+
+      const waBtn = $('btnSendProofWa');
+      if (waBtn && state.publicWaNumber) {
+        const proofText = `Hola, envío comprobante del Pedido #${order.order_number || ''} de Mesa ${mesa} (${fmtMoney(order.total_amount, order.currency)})`;
+        waBtn.href = `https://wa.me/${state.publicWaNumber}?text=${encodeURIComponent(proofText)}`;
+        show('btnSendProofWa', true);
+        show('payWaHint', true);
+      } else {
+        show('btnSendProofWa', false);
+        show('payWaHint', false);
       }
     }
 
@@ -248,6 +286,9 @@
         state.categories = data.categories || [];
         state.security = data.security || { require_pin: false, require_prepayment: false };
         state.paymentUrl = data.payment_url || '';
+        state.paymentAlias = data.payment_alias || '';
+        state.paymentHolder = data.payment_holder || '';
+        state.publicWaNumber = data.public_wa_number || '';
         state.reviewUrl = data.google_review_url || '';
 
         document.title = `Carta — ${state.tenant?.name || 'Mesa'}`;
@@ -316,6 +357,10 @@
           state.cart.clear();
           renderMenu();
           show('checkoutBackdrop', false);
+          if (data.payment_url !== undefined) state.paymentUrl = data.payment_url || state.paymentUrl;
+          if (data.payment_alias !== undefined) state.paymentAlias = data.payment_alias || state.paymentAlias;
+          if (data.payment_holder !== undefined) state.paymentHolder = data.payment_holder || state.paymentHolder;
+          if (data.public_wa_number !== undefined) state.publicWaNumber = data.public_wa_number || state.publicWaNumber;
           applyOrderStatusView(data.order, data.message);
           if (data.order?.id) startOrderPolling(data.order.id);
         } catch (err) {
@@ -323,6 +368,31 @@
           $('checkoutErr').textContent = err.message;
         } finally {
           if (btn) { btn.disabled = false; btn.textContent = 'Enviar pedido a cocina'; }
+        }
+      });
+    }
+
+    if ($('btnCopyAlias')) {
+      $('btnCopyAlias').addEventListener('click', async () => {
+        if (!state.paymentAlias) return;
+        const btn = $('btnCopyAlias');
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(state.paymentAlias);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = state.paymentAlias;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          btn.textContent = '¡Copiado!';
+          setTimeout(() => { btn.textContent = 'Copiar'; }, 2000);
+        } catch {
+          window.prompt('Copiá el Alias / CBU:', state.paymentAlias);
         }
       });
     }
