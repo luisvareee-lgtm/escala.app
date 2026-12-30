@@ -273,11 +273,146 @@
   const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
   const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|cancha|futbol|padel|peloter|salon|alquiler|event|catering|music|show|servic|tecnic|taller|plomer|electr|aire|reparac/i;
 
+  function detectPanelVerticalProfile() {
+    const mods = state.modules || {};
+    const v = String(state.tenantVertical || '').toLowerCase().trim();
+    const label = `${v} ${state.tenantName || ''} ${state.tenant || ''}`.toLowerCase();
+
+    if (mods.kitchen_kds === true || /gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger|hamburg|empanad/.test(label)) {
+      return 'gastronomia';
+    }
+    if (mods.virtual_queue === true || /barber|barber[ií]a/.test(label)) {
+      return 'barberia';
+    }
+    if (/veterin|peluq.*canin|canin|mascota|\bpet\b/.test(label)) {
+      return 'veterinaria';
+    }
+    if (/odont|dent|clinic|medic|consultor|salud|kinesi|psico/.test(label)) {
+      return 'salud';
+    }
+    if (/estet|u[ñn]as|manicur|depil|spa|peluquer|cosmet/.test(label)) {
+      return 'estetica';
+    }
+    if (/corral|ferret|material|construc|pinturer|sanitario/.test(label)) {
+      return 'corralon';
+    }
+    if (/tecnic|t[eé]cnic|taller|plomer|electr|aire|reparac|gasist|servic/.test(label)) {
+      return 'tecnicos';
+    }
+    if (/cancha|futbol|padel|peloter|salon|event|alquiler/.test(label)) {
+      return 'alquileres';
+    }
+    return 'comercio';
+  }
+
+  const QUICK_REPLIES_BY_PROFILE = {
+    barberia: [
+      { label: 'Ya te atiendo', text: '¡Hola! Ya te respondo personalmente por acá, decime.' },
+      { label: 'Pasá ahora', text: '¡Ya se liberó un sillón! Si estás cerca podés pasar directo.' },
+      { label: 'Demora actual', text: 'Ahora estamos con un poco de espera, apenas se libere un lugar te aviso por acá.' },
+      { label: 'Pedir nombre', text: '¿Cómo es tu nombre así te anoto en la fila y te aviso cuando falten 2?' },
+    ],
+    estetica: [
+      { label: 'Ya te respondo', text: '¡Hola! Apenas me desocupo de una clienta te respondo por acá.' },
+      { label: 'Cotizar diseño', text: 'Vi la foto que mandaste, te confirmo el valor y la duración estimada del turno:' },
+      { label: 'Seña confirmada', text: '¡Recibí tu comprobante! Ya quedó firme tu turno en agenda.' },
+      { label: 'Pedir foto ref.', text: '¿Me pasás una foto de referencia del diseño o servicio que estás buscando?' },
+    ],
+    gastronomia: [
+      { label: 'Pago confirmado', text: '¡Recibí el comprobante! Tu pedido ya pasó a cocina, te avisamos apenas salga.' },
+      { label: 'Demora cocina', text: 'Estamos con bastante movimiento en cocina, la demora estimada es de unos 40 minutos.' },
+      { label: 'Pedir dirección', text: '¿Me confirmás calle, altura, entre calles y cómo vas a abonar?' },
+      { label: 'En camino', text: '¡Tu pedido ya salió con el repartidor! En unos minutos llega.' },
+    ],
+    veterinaria: [
+      { label: 'Tomo la consulta', text: '¡Hola! Ya reviso tu mensaje personalmente para ayudarte con tu mascota.' },
+      { label: 'Datos mascota', text: '¿Me pasás el nombre de tu mascota, peso aproximado y si necesita bozal?' },
+      { label: 'Turno confirmado', text: '¡Listo! Ya te dejé el turno agendado, te esperamos.' },
+      { label: 'Acercate ya', text: 'Por los síntomas que contás, lo mejor es que te acerques cuanto antes para revisarlo.' },
+    ],
+    salud: [
+      { label: 'Desde recepción', text: '¡Hola! Ya reviso tu consulta desde recepción y te respondo enseguida.' },
+      { label: 'Obra social y DNI', text: '¿Me pasás tu nombre completo, DNI y si te atendés particular o por obra social?' },
+      { label: 'Turno agendado', text: '¡Listo! Tu turno ya quedó registrado. Recordá traer DNI y credencial.' },
+    ],
+    tecnicos: [
+      { label: 'Tomo el caso', text: '¡Hola! Ya veo tu consulta personalmente para coordinar la visita.' },
+      { label: 'Foto etiqueta', text: '¿Me mandás una foto de la etiqueta del equipo o del código de error?' },
+      { label: 'Dirección y franja', text: '¿Me pasás tu dirección exacta o ubicación y qué franja horaria te queda cómoda?' },
+      { label: 'En camino', text: 'El técnico ya está saliendo hacia tu domicilio, en unos minutos llega.' },
+    ],
+    corralon: [
+      { label: 'Armo presupuesto', text: 'Estoy revisando tu lista de materiales, en unos minutos te paso el presupuesto actualizado.' },
+      { label: 'Chequeo stock', text: 'Déjame confirmar stock en depósito y te aviso enseguida.' },
+      { label: 'Coordinar flete', text: '¿Me pasás la localidad y dirección de la obra para cotizar el flete?' },
+      { label: 'Pago recibido', text: '¡Recibí el comprobante! Ya paso el pedido a depósito para preparar el envío.' },
+    ],
+    alquileres: [
+      { label: 'Ya te respondo', text: '¡Hola! Ya chequeo disponibilidad y te respondo enseguida.' },
+      { label: 'Seña confirmada', text: '¡Recibí la seña! Ya quedó bloqueada tu reserva.' },
+      { label: 'Consultar fecha', text: '¿Para qué día, horario y cantidad aproximada de personas estás buscando?' },
+    ],
+    comercio: [
+      { label: 'Ya te atiendo', text: '¡Hola! Ya tomo tu consulta personalmente por acá.' },
+      { label: 'Chequeo stock', text: 'Déjame confirmar stock en el local y te respondo en 1 minuto.' },
+      { label: 'Pago recibido', text: '¡Recibí tu comprobante! Ya estamos preparando tu pedido.' },
+    ],
+  };
+
+  const DEFAULT_REVIEW_BY_PROFILE = {
+    barberia: '¡Hola{nombre}! Gracias por pasar por el local 🙌 Si tenés 10 segundos y nos contás en Google cómo te quedó el corte y la atención, nos ayudás un montón:\n\n{url}',
+    estetica: '¡Hola{nombre}! Gracias por visitarnos 🙌 Si tenés 10 segundos y nos contás en Google cómo te fue con tu turno y la atención, nos ayudás un montón:\n\n{url}',
+    veterinaria: '¡Hola{nombre}! Gracias por confiarnos a tu mascota 🙌 Si tenés 10 segundos y nos contás en Google cómo fue la atención, nos ayudás un montón:\n\n{url}',
+    salud: '¡Hola{nombre}! Gracias por tu visita 🙌 Si tenés 10 segundos y nos dejás tu opinión en Google sobre la atención, nos ayudás un montón:\n\n{url}',
+    tecnicos: '¡Hola{nombre}! Gracias por elegirnos 🙌 Si tenés 10 segundos y nos contás en Google cómo resultó el servicio técnico, nos ayudás un montón:\n\n{url}',
+    alquileres: '¡Hola{nombre}! Gracias por venir 🙌 Si tenés 10 segundos y nos contás en Google cómo la pasaron, nos ayudás un montón:\n\n{url}',
+  };
+
+  function getDefaultReviewTemplate() {
+    const prof = detectPanelVerticalProfile();
+    return DEFAULT_REVIEW_BY_PROFILE[prof] || DEFAULT_REVIEW_TEMPLATE;
+  }
+
+  function renderQuickRepliesForVertical() {
+    const box = $('quickReplies');
+    if (!box) return;
+    const prof = detectPanelVerticalProfile();
+    const list = QUICK_REPLIES_BY_PROFILE[prof] || QUICK_REPLIES_BY_PROFILE.comercio;
+    box.innerHTML = list
+      .map((item) => `<button type="button" class="qr-chip" data-text="${esc(item.text)}">${esc(item.label)}</button>`)
+      .join('');
+    box.querySelectorAll('.qr-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const input = $('replyInput');
+        if (!input) return;
+        input.value = chip.dataset.text || '';
+        autoResizeComposer();
+        input.focus();
+      });
+    });
+
+    // Adaptar también el placeholder del modal Catálogo al rubro actual
+    const catTa = $('txtCatalogRaw');
+    if (catTa) {
+      const catHints = {
+        barberia: 'CORTE;Corte clásico;17000;;999;Corte a máquina y tijera · 25 min;service;ARS',
+        estetica: 'UNAS-N1;Kapping / Esmaltado Nivel 1;18000;;999;Color liso o francesita · 45 min;service;ARS',
+        gastronomia: 'PRI-MILA;Milanesa Napolitana;24500;;999;Con papas fritas para compartir;product;ARS',
+        veterinaria: 'BANO-CH;Baño y corte perro chico;25000;;999;Hasta 10 kg · 60 min;service;ARS',
+        tecnicos: 'VIS-DIAG;Visita técnica a domicilio;20000;;999;Diagnóstico en zona;service;ARS',
+        corralon: 'CEM-50KG;Cemento Loma Negra 50kg;11500;10500;200;Bolsa 50kg;product;ARS',
+      };
+      catTa.placeholder = catHints[prof] || 'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo';
+    }
+  }
+
   function isAgendaTenant() {
     const mods = state.modules || {};
     const v = String(state.tenantVertical || '').toLowerCase().trim();
     const label = `${v} ${state.tenantName || ''} ${state.tenant || ''}`;
     if (mods.kitchen_kds === true || NON_AGENDA_RE.test(v)) return false;
+    // Barberías y locales en modo Fila Virtual pura no muestran "Agenda" programada
+    if (mods.virtual_queue === true || /barber|barber[ií]a/i.test(label)) return false;
     if (mods.appointments === true) return true;
     if (AGENDA_VERTICALS.has(v)) return true;
     return AGENDA_HINT_RE.test(label);
@@ -320,6 +455,7 @@
     const showResults = state.accessRole === 'admin' || Boolean(state.resultsEnabled);
     toggleHidden('btnGoResults', !showResults);
     toggleHidden('btnResultsMenu', !showResults);
+    renderQuickRepliesForVertical();
   }
 
   function updateChatReviewButton() {
@@ -591,7 +727,7 @@
     const previewEl = $('reviewPreviewBox');
     if (!previewEl) return;
     const url = (urlEl ? urlEl.value.trim() : '') || 'https://g.page/r/tu-negocio/review';
-    const tpl = (tplEl ? tplEl.value.trim() : '') || DEFAULT_REVIEW_TEMPLATE;
+    const tpl = (tplEl ? tplEl.value.trim() : '') || getDefaultReviewTemplate();
     let msg = tpl.replace(/\s*\{nombre\}/gi, ' Juan');
     msg = /\{url\}/i.test(msg) ? msg.replace(/\{url\}/gi, url) : `${msg}\n\n${url}`;
     previewEl.textContent = msg;
@@ -820,7 +956,16 @@
       'PEG-30;Pegamento Klaukol Impermeable 30kg;14900;13800;90;Bolsa 30kg ceramicos y azulejos;product;ARS;',
       'POL-FLETE;Politica de fletes y validez;0;0;999;Envio gratis en zona sur desde $350000. Presupuestos validos 24 hs. Retiro en corralon sin cargo;policy;ARS;',
     ];
-    if (/estet|u[ñn]as|manicur|peluquer|barber|depil|spa/.test(vFull) && !/canin|mascota|veterin/.test(vFull)) {
+    if (/barber|barber[ií]a/.test(vFull)) {
+      rows = [
+        'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
+        'CORTE-CL;Corte de pelo;17000;;999;Corte a maquina y tijera · 25 min aprox;service;ARS;',
+        'CORTE-BARB;Corte + Barba;22000;;999;Corte completo mas perfilado y toalla caliente · 40 min;service;ARS;',
+        'BARBA-SOLA;Perfilado de barba;9500;;999;Perfilado con navaja y maquina · 15 min;service;ARS;',
+        'CORTE-NINO;Corte nino (hasta 10 anos);14000;;999;Corte infantil · 20 min;service;ARS;',
+        'POL-FILA;Modalidad de atencion;0;;999;Atencion por orden de llegada con fila virtual por WhatsApp. Efectivo y transferencia;policy;ARS;',
+      ];
+    } else if (/estet|u[ñn]as|manicur|peluquer|depil|spa/.test(vFull) && !/canin|mascota|veterin/.test(vFull)) {
       rows = [
         'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
         'UNAS-N1;Esmaltado / Kapping Nivel 1 (Liso o Francesita);18000;;999;Duracion 45 min. Color liso o francesita clasica;service;ARS;',
