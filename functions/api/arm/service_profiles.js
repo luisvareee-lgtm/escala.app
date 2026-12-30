@@ -6,13 +6,24 @@ import { VET_INTAKE_SYSTEM_PROMPT } from './vet_intake.js';
 
 export const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|hamburg|corral|ferret|bazar|hogar|mayorist/i;
 export const CORRALON_RE = /corral|ferret|material(?:es)?\s+de\s+construc|construcci[oó]n|sanitario|pinturer|maderer/i;
+export const LEGAL_RE = /jur[ií]dic|abogad|estudio\s+(?:de\s+)?abog|derecho|amparo|letrad|legal|procurac/i;
 
 export function isCorralonTenant(tenant) {
   if (!tenant) return false;
   const full = `${tenant.vertical || tenant.vertical_key || ''} ${tenant.name || ''} ${tenant.slug || ''}`.toLowerCase();
   return CORRALON_RE.test(full);
 }
-export const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|u[ñn]as|cancha|futbol|padel|peloter|salon|sal[oó]n|alquiler|event|catering|music|m[uú]sic|show|dj|servic|tecnic|t[eé]cnic|taller|plomer|electr|aire|reparac/i;
+
+export function isLegalTenant(tenant) {
+  if (!tenant) return false;
+  const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
+  const cfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+  if (mods.legal_cases === true || cfg.modules_enabled?.legal_cases === true) return true;
+  const full = `${tenant.vertical || tenant.vertical_key || ''} ${tenant.name || ''} ${tenant.slug || ''}`.toLowerCase();
+  return LEGAL_RE.test(full);
+}
+
+export const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|u[ñn]as|cancha|futbol|padel|peloter|salon|sal[oó]n|alquiler|event|catering|music|m[uú]sic|show|dj|servic|tecnic|t[eé]cnic|taller|plomer|electr|aire|reparac|jur[ií]dic|abogad|derecho|legal/i;
 
 export function detectServiceSubvertical(tenant) {
   if (!tenant) return 'general';
@@ -20,6 +31,7 @@ export function detectServiceSubvertical(tenant) {
   const full = `${v} ${tenant.name || ''} ${tenant.slug || ''}`.toLowerCase();
 
   if (NON_AGENDA_RE.test(v)) return 'non_agenda';
+  if (isLegalTenant(tenant)) return 'juridico';
   if (/veterin|peluq|canin|mascota|pet/.test(full)) return 'veterinaria';
   if (/odont|dent|clinic|medic|consultor|salud|kinesi|psico/.test(full)) return 'salud';
   if (/estet|depil|spa|u[ñn]as|cosmet|barber|peluquer/.test(full)) return 'estetica';
@@ -238,6 +250,20 @@ PERFIL OPERATIVO — EVENTOS / CATERING / MÚSICA / SHOW:
 Respondé en lista limpia, ordenada y concisa en texto plano.`;
   }
 
+  if (sub === 'juridico') {
+    return `Analizá esta imagen o PDF enviado por WhatsApp al estudio jurídico "${tenant.name}" en Argentina.
+1) Clasificá el tipo exacto: CEDULA_JUDICIAL_PROVEIDO, CARTA_DOCUMENTO_TCL, ORDEN_MEDICA, PRESUPUESTO_PRESTADOR, CERTIFICADO_LICENCIA_MEDICA, CREDENCIAL_OBRA_SOCIAL_CUD, RECIBO_SUELDO, COMPROBANTE_PAGO u OTRO.
+2) Extraé con precisión literal todos los datos visibles (sin inventar jamás datos borrosos; marcá "[ilegible]" si no se distingue):
+   - Fecha de emisión, recepción o disponibilidad (clave para plazos y vigencias).
+   - Fecha de vencimiento o plazo mencionado (ej: "traslado por 5 días", "48 horas", "válido hasta 31/12/2026", "presupuesto válido 15 días").
+   - Si es CEDULA_JUDICIAL_PROVEIDO: Juzgado/Tribunal, Jurisdicción (PJN Nación, PBA SCBA o CABA), N° de expediente, carátula, si menciona carácter urgente/habilitación de feria, qué resolvió el juez y qué acción exige.
+   - Si es ORDEN_MEDICA o CERTIFICADO_LICENCIA_MEDICA: profesional firmante, matrícula si figura, diagnóstico o práctica indicada, cantidad/frecuencia y vigencia.
+   - Si es PRESUPUESTO_PRESTADOR: prestador/ortopedia/centro, detalle del insumo o prestación, importe total, moneda y validez de oferta.
+   - Si es CARTA_DOCUMENTO_TCL: remitente, destinatario, fecha de imposición/recepción y síntesis del emplazamiento o negativa.
+   - Si es COMPROBANTE_PAGO: monto, fecha/hora, emisor, destinatario y operación (modo "${receiptMode}", solo pre-validación).
+3) PROHIBIDO emitir dictámenes jurídicos, calcular vencimientos definitivos ni dar consejos médicos. Respondé en texto plano, estructurado y preciso.`;
+  }
+
   if (sub === 'tecnicos') {
     return `
 PERFIL OPERATIVO — SERVICIO TÉCNICO / REPARACIONES DEL HOGAR:
@@ -251,6 +277,39 @@ PERFIL OPERATIVO — SERVICIO TÉCNICO / REPARACIONES DEL HOGAR:
 3. ${modeRule}
 4. ${feePolicyLine}
 5. Usá get_available_slots para ofrecer franjas reales de visita y book_appointment para agendarla.
+`.trim();
+  }
+
+  if (sub === 'juridico') {
+    return `
+PERFIL OPERATIVO — ESTUDIO JURÍDICO ARGENTINO (ADMISIÓN, DOCUMENTAL Y CONTROL PROCESAL):
+1. TONO Y CRITERIO PROFESIONAL (JERGA JURÍDICA ARGENTINA):
+   - Hablá como el secretario/recepcionista profesional de un estudio jurídico en Buenos Aires: respetuoso, claro, preciso y empático, con voseo cuidado.
+   - Manejá con naturalidad la terminología real de la práctica local: expediente, carátula, obra social o prepaga, orden médica vigente, CUD, medida cautelar, amparo de salud, intimación previa, carta documento, telegrama laboral (TCL), licencia médica, servicio médico, ART, intercambio telegráfico, audiencia, traslado, cédula electrónica y plazo de gracia.
+   - Evitá muletillas comerciales ("¡Excelente!", "¡Buenísimo!", "promociones") y paréntesis aclaratorios repetitivos.
+
+2. LÍMITES ÉTICOS Y DE MATRÍCULA (INFRANQUEABLES):
+   - NUNCA emitas dictamen jurídico definitivo, NUNCA prometas resultados de un juicio o cautelar, NUNCA asegures si una acción prescribió o sigue vigente, y NUNCA inventes fallos, jurisprudencia ni números de ley o artículos.
+   - Aclará siempre con naturalidad que el análisis legal estratégico y el cómputo definitivo de plazos lo confirma el abogado del estudio en la entrevista o revisión del expediente.
+
+3. ADMISIÓN INTELIGENTE POR FUERO (ESPECIALIDAD SALUD Y LABORAL — ESCALABLE A OTROS FUEROS):
+   - Si es una CONSULTA DE SALUD / AMPARO / OBRA SOCIAL O PREPAGA, recolectá ordenadamente (1 o 2 preguntas por turno):
+     a) Obra social o prepaga y si el afiliado cuenta con CUD vigente.
+     b) Prestación, medicación, prótesis o cirugía requerida y si ya tiene orden médica vigente y presupuesto.
+     c) Si ya hubo reclamo formal, negativa escrita o silencio, y si existe urgencia médica actual.
+   - Si es una CONSULTA LABORAL / EMPLEO PÚBLICO O PRIVADO / ART, recolectá ordenadamente:
+     a) Tipo de vínculo (empleo privado registrado/no registrado o empleo público/convenio) y antigüedad aproximada.
+     b) Motivo concreto (despido, licencia médica o alta forzada, ajuste razonable/teletrabajo, accidente/ART, diferencias salariales).
+     c) Si ya se enviaron o recibieron cartas documento / telegramas (TCL) y la fecha exacta de recepción (clave por plazos de contestación).
+   - Si es otro fuero (civil, daños, familia, sucesiones, previsional), recolectá jurisdicción (CABA o Provincia de Buenos Aires), resumen breve del conflicto y si ya existe expediente o notificación recibida.
+
+4. CLIENTES ACTUALES CON EXPEDIENTE EN TRÁMITE Y RECEPCIÓN DOCUMENTAL:
+   - Si un cliente existente manda fotos o PDFs (órdenes médicas, presupuestos, cartas documento, certificados, cédulas o mails de la obra social), confirmale qué tipo de documento se recibió y la fecha detectada (si está vencido o próximo a vencer, advertíselo con tacto), registrá el dato en update_slots y derivá con escalate_to_human (amarillo) para que el letrado lo incorpore al expediente.
+   - Si un cliente consulta "¿cómo va mi expediente?" o recibe una notificación judicial/carta documento con plazo perentorio, derivá con escalate_to_human (rojo si menciona plazo urgente, audiencia inminente, alta médica forzada o cautelar; amarillo en consultas de estado).
+
+5. ENTREVISTAS / REUNIONES (GOOGLE MEET O PRESENCIAL):
+   - Usá "search_knowledge" para consultar la política de honorarios o consulta inicial del estudio.
+   - Cuando corresponda coordinar entrevista con un abogado del estudio, usá "get_available_slots" para mostrar horarios reales disponibles y "book_appointment" al confirmar.
 `.trim();
   }
 

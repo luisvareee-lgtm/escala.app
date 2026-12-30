@@ -1,4 +1,4 @@
-// Motor ARM Core v3.18 (Blindaje Anti-IDOR + Anti-Spoofing + Anti-Inyección PostgREST) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.19 (Perfil Estudio Jurídico Argentino + Ingesta Documental + Seguridad v49.1) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -18,6 +18,7 @@ import {
   buildServiceIntakePrompt,
   buildMediaVisionPrompt,
   isCorralonTenant,
+  isLegalTenant,
 } from './service_profiles.js';
 import { buildQuotePdfBuffer } from './quote-pdf.js';
 import { computeTableToken } from './mesa.js';
@@ -35,7 +36,7 @@ import {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
-const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos']);
+const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal']);
 
 function hasRealCustomerName(name) {
   const s = String(name || '').trim();
@@ -3120,6 +3121,44 @@ export async function runArmOrchestrator(env, input) {
         voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
         debug: { fastPath: 'receipt_proof_linked' },
       };
+    }
+  }
+
+  // 5b-legal. Clasificación automática de documental recibida por WhatsApp en Estudios Jurídicos (v50)
+  if (isLegalTenant(tenant) && (effectiveMediaType === 'image' || effectiveMediaType === 'document') && effectiveMessage) {
+    const prevSlots = conversation.collected_slots && typeof conversation.collected_slots === 'object'
+      ? { ...conversation.collected_slots }
+      : {};
+    const docTagMatch = effectiveMessage.match(/\b(CEDULA_JUDICIAL_PROVEIDO|CARTA_DOCUMENTO_TCL|ORDEN_MEDICA|PRESUPUESTO_PRESTADOR|CERTIFICADO_LICENCIA_MEDICA|CREDENCIAL_OBRA_SOCIAL_CUD|RECIBO_SUELDO)\b/i);
+    if (docTagMatch) {
+      const detectedType = docTagMatch[1].toUpperCase();
+      const prevDocs = Array.isArray(prevSlots.documental_recibida) ? prevSlots.documental_recibida.slice(-14) : [];
+      prevDocs.push({
+        tipo: detectedType,
+        fecha_recepcion: new Date().toISOString().slice(0, 10),
+        extracto: effectiveMessage.slice(0, 160),
+      });
+      prevSlots.documental_recibida = prevDocs;
+      prevSlots.ultimo_documento_legal = detectedType;
+      conversation.collected_slots = prevSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: prevSlots, updated_at: new Date().toISOString() },
+      }).catch(() => {});
+
+      if (detectedType === 'CEDULA_JUDICIAL_PROVEIDO' || detectedType === 'CARTA_DOCUMENTO_TCL') {
+        await supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'rojo',
+            reason: `documento_procesal_${detectedType.toLowerCase()}`,
+            summary_3_lines: `Ingresó ${detectedType.replace(/_/g, ' ')} por WhatsApp. Revisar plazo procesal en /arm-inbox -> Expedientes.`,
+          },
+        }).catch(() => {});
+      }
     }
   }
 

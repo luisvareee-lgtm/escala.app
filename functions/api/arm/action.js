@@ -168,6 +168,30 @@ const DEMO_VERTICAL_PRESETS = {
       { sku: 'POL-PAGO', title: 'Medios de pago', price: 0, stock: 999, desc: 'Efectivo, transferencia y Mercado Pago.', type: 'policy' },
     ],
   },
+  juridico: {
+    label: 'Estudio Jurídico (Salud / Laboral / Litigios)',
+    vertical: 'estudio_juridico',
+    assistant_role: 'secretario de admisión y seguimiento documental del estudio jurídico',
+    required_slots: [
+      { key: 'fuero_consulta', label: 'Especialidad (Amparo de salud, Laboral u otro fuero)' },
+      { key: 'jurisdiccion', label: 'Jurisdicción (CABA / Nación o Provincia de Buenos Aires)' },
+      { key: 'documentacion_disponible', label: 'Documentación inicial disponible (orden médica, CD/TCL, negativa o cédula)' },
+    ],
+    handoff_triggers: [
+      { code: 'plazo_urgente', priority: 'rojo', description: 'Cédula judicial, carta documento recibida, cautelar o alta médica forzada con plazo perentorio' },
+      { code: 'documental_expediente', priority: 'amarillo', description: 'Cliente existente envía documentación (orden médica, presupuesto, escrito firmado) o consulta estado de expediente' },
+      { code: 'consulta_estrategica', priority: 'amarillo', description: 'Consulta compleja sobre prescripción, estrategia procesal o honorarios de litigio que requiere evaluación del letrado' },
+    ],
+    custom_instructions:
+      'Hablá con sobriedad, precisión jurídica argentina y empatía. Nunca emitas dictámenes legales definitivos, no asegures prescripciones ni inventes fallos o artículos. Recolectá obra social/empleador, jurisdicción y documentación disponible antes de coordinar entrevista por Meet o derivar al abogado.',
+    starter_items: [
+      { sku: 'CONS-INI', title: 'Entrevista inicial de evaluación (Google Meet / Presencial)', price: 35000, stock: 999, desc: 'Revisión de documental, encuadre jurídico y estrategia (duración 45 min).', type: 'service' },
+      { sku: 'AMP-SALUD', title: 'Amparo de salud y medida cautelar', price: 0, stock: 999, desc: 'Cobertura de prótesis, sillas especiales, medicación, hidroterapia y prestaciones ante obras sociales y prepagas. Honorarios a convenir en entrevista.', type: 'service' },
+      { sku: 'LAB-INT', title: 'Asesoramiento laboral e intercambio telegráfico', price: 0, stock: 999, desc: 'Redacción de telegramas laborales (TCL), defensa de licencias médicas, ajustes razonables/teletrabajo, ART y reclamos indemnizatorios.', type: 'service' },
+      { sku: 'POL-CONF', title: 'Confidencialidad y secreto profesional', price: 0, stock: 999, desc: 'Toda la documentación enviada por WhatsApp se resguarda bajo secreto profesional y se utiliza exclusivamente para evaluar el caso.', type: 'policy' },
+      { sku: 'POL-TURNOS', title: 'Modalidad de atención', price: 0, stock: 999, desc: 'Atención con entrevista previa por videollamada (Google Meet) o presencial en el estudio. Jurisdicción CABA (PJN) y Provincia de Buenos Aires (SCBA).', type: 'policy' },
+    ],
+  },
 };
 
 function json(data, status = 200) {
@@ -531,6 +555,8 @@ export async function onRequestPost({ request, env }) {
             vision_lists_and_receipts: true,
             voice_replies: voiceMode,
             kitchen_kds: presetKey === 'gastronomia',
+            appointments: presetKey === 'juridico' || presetKey === 'veterinaria' || presetKey === 'estetica' || presetKey === 'servicios',
+            legal_cases: presetKey === 'juridico',
           },
           qualification: {
             ask_before_price: false,
