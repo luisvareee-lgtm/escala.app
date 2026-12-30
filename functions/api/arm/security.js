@@ -134,17 +134,39 @@ export function getSecurityCorsHeaders(request, methods = 'GET, POST, OPTIONS', 
   };
 }
 
+export function extractOrderEtaInfo(notes) {
+  const m = String(notes || '').match(/\[ETA:(\d{1,3})m\|(\d{2}:\d{2})\]/);
+  if (!m) return { eta_minutes: null, eta_ready_at: '' };
+  return { eta_minutes: Number(m[1]), eta_ready_at: m[2] };
+}
+
 export function sanitizePublicTableOrder(ord) {
   if (!ord) return null;
+  const eta = extractOrderEtaInfo(ord.notes);
+  const safeItems = Array.isArray(ord.items)
+    ? ord.items.slice(0, 40).map((it) => ({
+        qty: Math.max(1, Math.round(Number(it.qty) || 1)),
+        name: String(it.name || '').slice(0, 120),
+        unit_price: Number(it.unit_price || 0),
+        line_total: Number(it.line_total || 0),
+      }))
+    : [];
+  const couponMatch = String(ord.notes || '').match(/Cupón\s+([A-Z0-9_-]{2,24})/i);
   return {
     id: ord.id,
     order_number: ord.order_number,
     order_status: ord.order_status,
     payment_status: ord.payment_status,
     fraud_status: ord.fraud_status,
+    subtotal: ord.subtotal ?? ord.total_amount,
+    discount_amount: Number(ord.discount_amount || 0),
+    coupon_code: couponMatch ? couponMatch[1].toUpperCase() : '',
     total_amount: ord.total_amount,
     currency: ord.currency,
     items_summary: ord.items_summary,
+    items: safeItems,
+    eta_minutes: eta.eta_minutes,
+    eta_ready_at: eta.eta_ready_at,
     created_at: ord.created_at,
   };
 }

@@ -78,6 +78,170 @@ export function isTableMenuAllowed(tenant) {
   return GASTRO_HINT_RE.test(full);
 }
 
+
+// ===========================================================================
+// SALÓN (MOZO/CUENTA) + CAJA POR TURNO + CUPONES + CLIENTES FRECUENTES (v51)
+// ===========================================================================
+const AR_OFFSET_MS = -3 * 60 * 60 * 1000;
+
+function getArWeekdayNow() {
+  return new Date(Date.now() + AR_OFFSET_MS).getUTCDay();
+}
+
+function getActiveSalonCalls(tenant) {
+  const cfg = tenant?.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+  const list = Array.isArray(cfg.salon_calls) ? cfg.salon_calls : [];
+  const cutoff = Date.now() - 4 * 60 * 60 * 1000;
+  return list
+    .filter((c) => c && !c.resolved_at && new Date(c.created_at || 0).getTime() >= cutoff)
+    .slice(0, 25);
+}
+
+function getTenantCoupons(tenant) {
+  const cfg = tenant?.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+  const list = Array.isArray(cfg.coupons) ? cfg.coupons : [];
+  return list.filter((c) => c && c.code).slice(0, 40);
+}
+
+function evaluateCouponForOrder(tenant, rawCode, subtotal) {
+  const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!code) return { valid: false, error: 'Ingresá un código de cupón.' };
+  const coupons = getTenantCoupons(tenant);
+  const c = coupons.find((x) => String(x.code || '').toUpperCase() === code);
+  if (!c) return { valid: false, error: 'Cupón inexistente.' };
+  if (c.active === false) return { valid: false, error: 'Este cupón ya no está activo.' };
+
+  const validDays = Array.isArray(c.valid_days) ? c.valid_days.map(Number) : [];
+  if (validDays.length > 0 && !validDays.includes(getArWeekdayNow())) {
+    const names = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+    return {
+      valid: false,
+      error: `Este cupón aplica solo los días: ${validDays.map((d) => names[d] || '').filter(Boolean).join(', ')}.`,
+    };
+  }
+
+  const maxUses = Number(c.max_uses || 0);
+  const used = Number(c.used_count || 0);
+  if (maxUses > 0 && used >= maxUses) {
+    return { valid: false, error: 'Este cupón ya alcanzó el límite de usos.' };
+  }
+
+  const minAmt = Number(c.min_amount || 0);
+  const sub = Number(subtotal || 0);
+  if (minAmt > 0 && sub < minAmt) {
+    return { valid: false, error: `Requiere un consumo mínimo de ${fmtMoney(minAmt)}.` };
+  }
+
+  const val = Number(c.value || 0);
+  let discount = 0;
+  if (c.discount_type === 'fixed') {
+    discount = Math.min(sub, Math.max(0, Math.round(val)));
+  } else {
+    const pct = Math.min(80, Math.max(1, val));
+    discount = Math.min(sub, Math.round((sub * pct) / 100));
+  }
+  const finalTotal = Math.max(0, sub - discount);
+  return {
+    valid: true,
+    coupon: c,
+    code,
+    discount_amount: discount,
+    final_total: finalTotal,
+    label: c.discount_type === 'fixed' ? `${fmtMoney(val)} off` : `${val}% off`,
+  };
+}
+
+function computeCashRegisterView(tenant, recentOrders) {
+  const cfg = tenant?.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+  const reg = cfg.cash_register && typeof cfg.cash_register === 'object' ? cfg.cash_register : {};
+  const cur = reg.current_shift && typeof reg.current_shift === 'object' ? reg.current_shift : null;
+  const history = Array.isArray(reg.history) ? reg.history.slice(0, 15) : [];
+
+  if (!cur || !cur.opened_at) {
+    return { is_open: false, current_shift: null, history };
+  }
+
+  const openedMs = new Date(cur.opened_at).getTime();
+  let cashSales = 0;
+  let transferSales = 0;
+  let mpSales = 0;
+  let cardSales = 0;
+  let ordersCount = 0;
+
+  for (const o of recentOrders || []) {
+    if (o.order_status === 'cancelled' || o.order_status === 'fraud_review') continue;
+    const ms = new Date(o.created_at || 0).getTime();
+    if (!Number.isFinite(ms) || ms < openedMs) continue;
+    const amt = Number(o.total_amount || 0);
+    if (amt <= 0) continue;
+    ordersCount++;
+    const pm = String(o.payment_method || 'efectivo').toLowerCase();
+    if (pm.includes('mercado')) mpSales += amt;
+    else if (pm.includes('transf')) transferSales += amt;
+    else if (pm.includes('tarj')) cardSales += amt;
+    else cashSales += amt;
+  }
+
+  const movements = Array.isArray(cur.movements) ? cur.movements : [];
+  const cashOut = movements.reduce((acc, m) => acc + (Number(m.amount) || 0), 0);
+  const openingCash = Number(cur.opening_cash || 0);
+  const expectedCash = Math.max(0, openingCash + cashSales - cashOut);
+  const totalSales = cashSales + transferSales + mpSales + cardSales;
+
+  return {
+    is_open: true,
+    current_shift: {
+      ...cur,
+      opening_cash: openingCash,
+      cash_sales: cashSales,
+      transfer_sales: transferSales,
+      mp_sales: mpSales,
+      card_sales: cardSales,
+      total_sales: totalSales,
+      cash_out: cashOut,
+      expected_cash: expectedCash,
+      orders_count: ordersCount,
+      movements: movements.slice(-15),
+    },
+    history,
+  };
+}
+
+function buildFrequentCustomers(orders90d) {
+  const byKey = new Map();
+  for (const o of orders90d || []) {
+    if (o.order_status === 'cancelled' || o.order_status === 'fraud_review') continue;
+    const phone = String(o.customer_phone || '').replace(/\D/g, '');
+    const name = String(o.customer_name || '').trim();
+    if (!phone && (!name || /^mesa\s*\d+$/i.test(name))) continue;
+    const key = phone || `name:${name.toLowerCase()}`;
+    const prev = byKey.get(key) || {
+      name: name || 'Cliente',
+      phone: phone || '',
+      orders_count: 0,
+      total_spent: 0,
+      last_order_at: o.created_at,
+    };
+    prev.orders_count += 1;
+    prev.total_spent += Number(o.total_amount || 0);
+    if (name && !/^mesa\s*\d+$/i.test(name) && (prev.name === 'Cliente' || /^mesa\s*\d+$/i.test(prev.name))) {
+      prev.name = name;
+    }
+    if (new Date(o.created_at || 0).getTime() > new Date(prev.last_order_at || 0).getTime()) {
+      prev.last_order_at = o.created_at;
+    }
+    byKey.set(key, prev);
+  }
+  const nowMs = Date.now();
+  return [...byKey.values()]
+    .map((c) => ({
+      ...c,
+      days_inactive: Math.max(0, Math.floor((nowMs - new Date(c.last_order_at || nowMs).getTime()) / 86400000)),
+    }))
+    .sort((a, b) => b.orders_count - a.orders_count || b.total_spent - a.total_spent)
+    .slice(0, 40);
+}
+
 export function getTableGuardrails(tenant) {
   const cfg = tenant?.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
   const tg = cfg.table_guardrails && typeof cfg.table_guardrails === 'object' ? cfg.table_guardrails : {};
@@ -403,7 +567,7 @@ export async function onRequestGet({ request, env }) {
         const rows = (await sbReq(
           env,
           'GET',
-          `arm_orders?select=id,order_number,order_status,payment_status,fraud_status,total_amount,currency,items_summary,created_at&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&fulfillment_type=eq.table&table_number=eq.${encodeURIComponent(mesa)}&limit=1`
+          `arm_orders?select=id,order_number,order_status,payment_status,fraud_status,subtotal,discount_amount,total_amount,currency,items_summary,items,notes,created_at&id=eq.${encodeURIComponent(orderId)}&tenant_id=eq.${encodeURIComponent(tenant.id)}&fulfillment_type=eq.table&table_number=eq.${encodeURIComponent(mesa)}&limit=1`
         )) || [];
         const ord = rows[0];
         if (!ord) return json({ ok: false, error: 'Pedido no encontrado en esta mesa.' }, 404);
@@ -425,6 +589,7 @@ export async function onRequestGet({ request, env }) {
           require_pin: guardrails.require_pin,
           require_prepayment: guardrails.require_prepayment,
           mp_checkout_enabled: getMpSecrets(tenant).enabled,
+          has_active_coupons: getTenantCoupons(tenant).some((c) => c.active !== false),
         },
         payment_url: guardrails.payment_url || '',
         payment_alias: guardrails.payment_alias || '',
@@ -443,12 +608,25 @@ export async function onRequestGet({ request, env }) {
     const tenant = auth.tenant;
     const guardrails = getTableGuardrails(tenant);
     const todayStart = getTodayArStartIso();
+    const since90dIso = new Date(Date.now() - 90 * 86400000).toISOString();
 
-    const orders = (await sbReq(
-      env,
-      'GET',
-      `arm_orders?select=*&tenant_id=eq.${encodeURIComponent(tenant.id)}&created_at=gte.${encodeURIComponent(todayStart)}&order=created_at.desc&limit=120`
-    )) || [];
+    const [ordersRaw, orders90dRaw] = await Promise.all([
+      sbReq(
+        env,
+        'GET',
+        `arm_orders?select=*&tenant_id=eq.${encodeURIComponent(tenant.id)}&created_at=gte.${encodeURIComponent(todayStart)}&order=created_at.desc&limit=120`
+      ).catch(() => []),
+      sbReq(
+        env,
+        'GET',
+        `arm_orders?select=customer_name,customer_phone,total_amount,order_status,created_at&tenant_id=eq.${encodeURIComponent(tenant.id)}&created_at=gte.${encodeURIComponent(since90dIso)}&order=created_at.desc&limit=500`
+      ).catch(() => []),
+    ]);
+    const orders = ordersRaw || [];
+    const salonCalls = getActiveSalonCalls(tenant);
+    const cashRegister = computeCashRegisterView(tenant, orders);
+    const coupons = getTenantCoupons(tenant);
+    const frequentCustomers = buildFrequentCustomers(orders90dRaw || []);
 
     const flaggedOrders = orders.filter((o) => o.order_status === 'fraud_review' || o.fraud_status === 'flagged');
     const pendingPaymentOrders = orders.filter((o) => o.order_status === 'pending_payment' && o.fraud_status !== 'flagged');
@@ -480,7 +658,12 @@ export async function onRequestGet({ request, env }) {
         pending_payment_count: pendingPaymentOrders.length,
         active_count: activeOrders.length,
         today_total: orders.length,
+        salon_calls_count: salonCalls.length,
       },
+      salon_calls: salonCalls,
+      cash_register: cashRegister,
+      coupons,
+      frequent_customers: frequentCustomers,
       flagged_orders: flaggedOrders,
       pending_payment_orders: pendingPaymentOrders,
       orders,
@@ -656,6 +839,20 @@ export async function onRequestPost({ request, env }) {
       const paymentStatus = (guardrails.require_prepayment || wantsMpCheckout) ? 'pending' : 'cash_on_delivery';
       const nowIso = new Date().toISOString();
 
+      let appliedCoupon = null;
+      let discountAmount = 0;
+      let finalTotal = subtotal;
+      const rawCoupon = String(body.coupon_code || '').trim();
+      if (rawCoupon) {
+        const evalC = evaluateCouponForOrder(tenant, rawCoupon, subtotal);
+        if (!evalC.valid) {
+          return json({ ok: false, error: evalC.error }, 400);
+        }
+        appliedCoupon = evalC;
+        discountAmount = evalC.discount_amount;
+        finalTotal = evalC.final_total;
+      }
+
       const createdRows = await sbReq(env, 'POST', 'arm_orders', {
         tenant_id: tenant.id,
         customer_name: customerName,
@@ -664,8 +861,8 @@ export async function onRequestPost({ request, env }) {
         items_summary: itemsSummary,
         subtotal,
         shipping_cost: 0,
-        discount_amount: 0,
-        total_amount: subtotal,
+        discount_amount: discountAmount,
+        total_amount: finalTotal,
         currency,
         fulfillment_type: 'table',
         delivery_address: `Mesa ${mesa}`,
@@ -676,9 +873,26 @@ export async function onRequestPost({ request, env }) {
         fraud_status: isFlagged ? 'flagged' : 'clean',
         fraud_reasons: fraudReasons,
         client_fingerprint: clientFp || null,
-        notes: [generalNotes ? `Nota mesa: ${generalNotes}` : '', `QR Mesa ${mesa}`].filter(Boolean).join(' · '),
+        notes: [
+          generalNotes ? `Nota mesa: ${generalNotes}` : '',
+          appliedCoupon ? `Cupón ${appliedCoupon.code} (-${fmtMoney(discountAmount, currency)})` : '',
+          `QR Mesa ${mesa}`,
+        ].filter(Boolean).join(' · '),
         updated_at: nowIso,
       });
+
+      if (appliedCoupon) {
+        const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+        const nextCoupons = getTenantCoupons(tenant).map((c) =>
+          String(c.code || '').toUpperCase() === appliedCoupon.code
+            ? { ...c, used_count: (Number(c.used_count) || 0) + 1 }
+            : c
+        );
+        await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+          agent_config: { ...prevCfg, coupons: nextCoupons },
+          updated_at: nowIso,
+        }).catch(() => {});
+      }
 
       const order = Array.isArray(createdRows) ? createdRows[0] : createdRows;
 
@@ -701,10 +915,13 @@ export async function onRequestPost({ request, env }) {
         const origin = new URL(request.url).origin;
         const backBaseUrl = `${origin}/arm-mesa?slug=${encodeURIComponent(tenant.slug)}&mesa=${encodeURIComponent(mesa)}&token=${encodeURIComponent(body.token)}`;
         const webhookUrl = `${origin}/api/arm/mp-webhook?tenant=${encodeURIComponent(tenant.slug)}`;
+        const mpItemsToSend = discountAmount > 0
+          ? [{ sku: `MESA-${mesa}`, name: `Mesa ${mesa} · Pedido #${order.order_number || ''} (desc. ${appliedCoupon?.code || ''})`, qty: 1, unit_price: finalTotal }]
+          : verifiedItems;
         const pref = await createMpPreference(mpSecrets.access_token, {
           tenant,
-          order,
-          items: verifiedItems,
+          order: { ...order, total_amount: finalTotal },
+          items: mpItemsToSend,
           mesa,
           backBaseUrl,
           webhookUrl,
@@ -720,14 +937,18 @@ export async function onRequestPost({ request, env }) {
       return json({
         ok: true,
         order: {
-          id: order?.id,
-          order_number: order?.order_number,
-          order_status: orderStatus,
-          payment_status: paymentStatus,
+          ...sanitizePublicTableOrder({
+            ...(order || {}),
+            order_status: orderStatus,
+            payment_status: paymentStatus,
+            subtotal,
+            discount_amount: discountAmount,
+            total_amount: finalTotal,
+            currency,
+            items_summary: itemsSummary,
+            items: verifiedItems,
+          }),
           fraud_flagged: isFlagged,
-          total_amount: subtotal,
-          currency,
-          items_summary: itemsSummary,
         },
         mp_checkout_url: mpCheckoutUrl,
         mp_error: mpPreferenceError || null,
@@ -788,6 +1009,72 @@ export async function onRequestPost({ request, env }) {
         approved: Boolean(applied.approved),
         mp_status: mpRes.payment.status,
         order: sanitizePublicTableOrder(applied.order || order),
+      });
+    }
+
+    if (action === 'call_waiter' || action === 'request_bill') {
+      const access = await resolvePublicTableAccess(env, body.slug, body.mesa, body.token);
+      if (!access.ok) return json({ ok: false, error: access.error }, access.status);
+
+      const { tenant, mesa, guardrails } = access;
+      const rlKey = `salon:${tenant.id}:${mesa}:${action}`;
+      const rl = checkRateLimit(rlKey, 2, 60 * 1000);
+      if (!rl.allowed) {
+        return json({ ok: true, already_sent: true, message: 'Ya enviamos tu aviso al salón, enseguida se acercan a tu mesa.' });
+      }
+      recordRateLimitHit(rlKey, 60 * 1000);
+
+      const isBill = action === 'request_bill';
+      const reason = isBill
+        ? `Pide la cuenta · ${String(body.payment_method || 'en mesa').slice(0, 40)}`
+        : String(body.reason || 'Asistencia en mesa').trim().slice(0, 120);
+      const nowIso = new Date().toISOString();
+      const callId = `sc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const existingCalls = getActiveSalonCalls(tenant);
+      const newCall = {
+        id: callId,
+        mesa: String(mesa),
+        type: isBill ? 'bill' : 'waiter',
+        reason,
+        payment_method: isBill ? String(body.payment_method || 'efectivo').slice(0, 30) : '',
+        created_at: nowIso,
+        resolved_at: null,
+      };
+      const nextCalls = [newCall, ...existingCalls].slice(0, 25);
+
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, salon_calls: nextCalls },
+        updated_at: nowIso,
+      });
+
+      if (guardrails.alert_whatsapp) {
+        const icon = isBill ? '🧾' : '🔔';
+        const txt = `${icon} *SALÓN — MESA ${mesa}* (${tenant.name})\n${reason}`;
+        await sendOwnerWhatsAppAlert(env, tenant, guardrails.alert_whatsapp, txt).catch(() => {});
+      }
+
+      return json({
+        ok: true,
+        call: newCall,
+        message: isBill
+          ? `¡Listo! Ya avisamos que Mesa ${mesa} pide la cuenta (${body.payment_method || 'en mesa'}).`
+          : `¡Listo! Ya avisamos al mozo en Mesa ${mesa}. Enseguida se acercan.`,
+      });
+    }
+
+    if (action === 'validate_coupon') {
+      const access = await resolvePublicTableAccess(env, body.slug, body.mesa, body.token);
+      if (!access.ok) return json({ ok: false, error: access.error }, access.status);
+      const evalC = evaluateCouponForOrder(access.tenant, body.code, Number(body.subtotal || 0));
+      if (!evalC.valid) return json({ ok: false, error: evalC.error }, 400);
+      return json({
+        ok: true,
+        code: evalC.code,
+        label: evalC.label,
+        discount_amount: evalC.discount_amount,
+        final_total: evalC.final_total,
       });
     }
 
@@ -970,6 +1257,169 @@ export async function onRequestPost({ request, env }) {
       const tokToTest = String(body.access_token || '').trim() || secrets.access_token;
       const result = await testMpAccessToken(tokToTest);
       return json(result, result.ok ? 200 : 200);
+    }
+
+    if (action === 'resolve_salon_call') {
+      const callId = String(body.call_id || '').trim();
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const list = Array.isArray(prevCfg.salon_calls) ? prevCfg.salon_calls : [];
+      const nextCalls = list.map((c) => (c && c.id === callId ? { ...c, resolved_at: nowIso } : c));
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, salon_calls: nextCalls },
+        updated_at: nowIso,
+      });
+      return json({ ok: true });
+    }
+
+    if (action === 'open_cash_shift') {
+      const shiftName = String(body.shift_name || 'Turno Noche').trim().slice(0, 60);
+      const openingCash = Math.max(0, Math.round(Number(body.opening_cash || 0)));
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const prevReg = prevCfg.cash_register && typeof prevCfg.cash_register === 'object' ? prevCfg.cash_register : {};
+      const nextReg = {
+        ...prevReg,
+        current_shift: {
+          id: `sh_${Date.now().toString(36)}`,
+          name: shiftName,
+          opened_at: nowIso,
+          opened_by: String(body.operator_name || 'Encargado').trim().slice(0, 60),
+          opening_cash: openingCash,
+          movements: [],
+        },
+      };
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, cash_register: nextReg },
+        updated_at: nowIso,
+      });
+      return json({ ok: true, cash_register: computeCashRegisterView({ ...tenant, agent_config: { ...prevCfg, cash_register: nextReg } }, []) });
+    }
+
+    if (action === 'add_cash_movement') {
+      const amount = Math.max(1, Math.round(Number(body.amount || 0)));
+      const reason = String(body.reason || 'Retiro / gasto de caja').trim().slice(0, 100);
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const prevReg = prevCfg.cash_register && typeof prevCfg.cash_register === 'object' ? prevCfg.cash_register : {};
+      if (!prevReg.current_shift?.opened_at) return json({ ok: false, error: 'Abrí primero un turno de caja.' }, 400);
+      const cur = prevReg.current_shift;
+      const nextMovs = [...(Array.isArray(cur.movements) ? cur.movements : []), { amount, reason, at: nowIso }].slice(-30);
+      const nextReg = { ...prevReg, current_shift: { ...cur, movements: nextMovs } };
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, cash_register: nextReg },
+        updated_at: nowIso,
+      });
+      return json({ ok: true });
+    }
+
+    if (action === 'close_cash_shift') {
+      const countedCash = Math.max(0, Math.round(Number(body.counted_cash || 0)));
+      const closeNotes = String(body.notes || '').trim().slice(0, 200);
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const prevReg = prevCfg.cash_register && typeof prevCfg.cash_register === 'object' ? prevCfg.cash_register : {};
+      if (!prevReg.current_shift?.opened_at) return json({ ok: false, error: 'No hay turno abierto para cerrar.' }, 400);
+
+      const sinceShift = prevReg.current_shift.opened_at;
+      const shiftOrders = (await sbReq(
+        env,
+        'GET',
+        `arm_orders?select=total_amount,payment_method,order_status,created_at&tenant_id=eq.${encodeURIComponent(tenant.id)}&created_at=gte.${encodeURIComponent(sinceShift)}&limit=400`
+      ).catch(() => [])) || [];
+
+      const calc = computeCashRegisterView(tenant, shiftOrders);
+      const cur = calc.current_shift;
+      const diff = countedCash - cur.expected_cash;
+      const closedRecord = {
+        id: cur.id,
+        name: cur.name,
+        opened_at: cur.opened_at,
+        closed_at: nowIso,
+        closed_by: String(body.operator_name || 'Encargado').trim().slice(0, 60),
+        opening_cash: cur.opening_cash,
+        cash_sales: cur.cash_sales,
+        transfer_sales: cur.transfer_sales,
+        mp_sales: cur.mp_sales,
+        card_sales: cur.card_sales,
+        total_sales: cur.total_sales,
+        cash_out: cur.cash_out,
+        expected_cash: cur.expected_cash,
+        counted_cash: countedCash,
+        difference: diff,
+        orders_count: cur.orders_count,
+        notes: closeNotes,
+      };
+
+      const nextHistory = [closedRecord, ...(Array.isArray(prevReg.history) ? prevReg.history : [])].slice(0, 30);
+      const nextReg = { current_shift: null, history: nextHistory };
+
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, cash_register: nextReg },
+        updated_at: nowIso,
+      });
+      return json({ ok: true, closed_shift: closedRecord });
+    }
+
+    if (action === 'save_coupon') {
+      const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
+      if (code.length < 3) return json({ ok: false, error: 'El código debe tener al menos 3 letras o números (ej: MARTES15).' }, 400);
+      const discountType = body.discount_type === 'fixed' ? 'fixed' : 'percent';
+      const val = discountType === 'fixed'
+        ? Math.min(500000, Math.max(100, Math.round(Number(body.value) || 0)))
+        : Math.min(80, Math.max(1, Math.round(Number(body.value) || 10)));
+      const minAmount = Math.max(0, Math.round(Number(body.min_amount || 0)));
+      const maxUses = Math.max(0, Math.round(Number(body.max_uses || 0)));
+      const validDays = Array.isArray(body.valid_days)
+        ? body.valid_days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        : [];
+
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const list = getTenantCoupons(tenant);
+      const existing = list.find((c) => String(c.code || '').toUpperCase() === code);
+      const nextItem = {
+        code,
+        discount_type: discountType,
+        value: val,
+        min_amount: minAmount,
+        max_uses: maxUses,
+        valid_days: validDays,
+        active: body.active !== false,
+        used_count: Number(existing?.used_count || 0),
+        updated_at: nowIso,
+      };
+      const nextList = existing
+        ? list.map((c) => (String(c.code || '').toUpperCase() === code ? nextItem : c))
+        : [nextItem, ...list].slice(0, 40);
+
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, coupons: nextList },
+        updated_at: nowIso,
+      });
+      return json({ ok: true, coupons: nextList });
+    }
+
+    if (action === 'toggle_coupon' || action === 'delete_coupon') {
+      const code = String(body.code || '').trim().toUpperCase();
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const list = getTenantCoupons(tenant);
+      const nextList = action === 'delete_coupon'
+        ? list.filter((c) => String(c.code || '').toUpperCase() !== code)
+        : list.map((c) => (String(c.code || '').toUpperCase() === code ? { ...c, active: c.active === false } : c));
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, coupons: nextList },
+        updated_at: nowIso,
+      });
+      return json({ ok: true, coupons: nextList });
+    }
+
+    if (action === 'send_coupon_wa') {
+      const toPhone = String(body.customer_phone || '').replace(/\D/g, '');
+      const custName = String(body.customer_name || '').trim().split(/\s+/)[0] || '';
+      const code = String(body.coupon_code || '').trim().toUpperCase();
+      if (!toPhone || !code) return json({ ok: false, error: 'Falta teléfono o código de cupón.' }, 400);
+      const coupon = getTenantCoupons(tenant).find((c) => String(c.code || '').toUpperCase() === code);
+      if (!coupon) return json({ ok: false, error: 'Cupón no encontrado.' }, 404);
+      const benefit = coupon.discount_type === 'fixed' ? `${fmtMoney(coupon.value)} de descuento` : `${coupon.value}% de descuento`;
+      const msg = `¡Hola${custName ? ` ${custName}` : ''}! Te extrañamos por *${tenant.name}* 🍽️ Te regalamos el cupón *${coupon.code}* con *${benefit}* para usar desde la carta en tu mesa o en tu próximo pedido por acá.${coupon.min_amount > 0 ? ` Aplica en pedidos desde ${fmtMoney(coupon.min_amount)}.` : ''}`;
+      await sendOwnerWhatsAppAlert(env, tenant, toPhone, msg);
+      return json({ ok: true });
     }
 
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);

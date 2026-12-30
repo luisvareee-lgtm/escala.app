@@ -235,6 +235,56 @@ export function buildResultsPdfBuffer(report, { showMoney = false } = {}) {
     y -= 12;
   }
 
+  // --- 4b. Mapa de Demanda y Sugerencias del Asesor IA ---
+  const pk = report?.peak_map;
+  if (pk && pk.total_events > 0) {
+    drawSectionTitle('Patrón de Demanda (Días y Franjas Pico)');
+    const daySummary = (pk.days || []).map((d) => `${d.day}: ${d.count}`).join('  |  ');
+    const peakLines = [
+      `Día más fuerte: ${pk.busiest_day}   ·   Día más tranquilo: ${pk.slowest_day}   ·   Franja pico: ${pk.peak_slot}`,
+      `Distribución: ${daySummary}`,
+    ];
+    if (Array.isArray(report?.top_items) && report.top_items.length > 0) {
+      peakLines.push(`Más pedidos: ${report.top_items.map((t) => `${t.name} (${t.qty})`).join(', ')}`);
+    }
+    for (const pl of peakLines) {
+      const wrapped = wrapText(pl, CONTENT_W - 14, 8.4, false);
+      ensureSpace(wrapped.length * 11 + 6);
+      for (const wl of wrapped) {
+        pushText(wl, ML + 8, y - 10, { size: 8.4, rgb: '0.24 0.27 0.32' });
+        y -= 11;
+      }
+    }
+    y -= 8;
+  }
+
+  const adv = report?.ai_advisor;
+  if (adv && Array.isArray(adv.recommendations) && adv.recommendations.length > 0) {
+    drawSectionTitle('Sugerencias del Asesor Comercial');
+    if (adv.headline) {
+      const hLines = wrapText(adv.headline, CONTENT_W - 16, 8.8, true);
+      ensureSpace(hLines.length * 11 + 10);
+      for (const hl of hLines) {
+        pushText(hl, ML + 8, y - 10, { size: 8.8, bold: true, rgb: '0.07 0.36 0.26' });
+        y -= 11;
+      }
+      y -= 4;
+    }
+    for (let i = 0; i < adv.recommendations.length; i++) {
+      const r = adv.recommendations[i];
+      const aLines = wrapText(r.action || '', CONTENT_W - 22, 8.2, false);
+      const boxH = 16 + aLines.length * 10 + 6;
+      ensureSpace(boxH + 4);
+      drawRect(ML, y - boxH, CONTENT_W, boxH, '0.96 0.97 0.98', '0.86 0.88 0.91', 0.5);
+      pushText(`${i + 1}. ${String(r.title || '').slice(0, 68)}`, ML + 10, y - 13, { size: 8.8, bold: true, rgb: '0.10 0.11 0.14' });
+      for (let li = 0; li < aLines.length; li++) {
+        pushText(aLines[li], ML + 10, y - 24 - li * 10, { size: 8.1, rgb: '0.32 0.35 0.40' });
+      }
+      y -= (boxH + 5);
+    }
+    y -= 6;
+  }
+
   // --- 5. Impacto Económico Estimado (OPT-IN exclusivamente) ---
   const moneyItems = showMoney && Array.isArray(report?.money_estimate?.items) ? report.money_estimate.items : [];
   if (moneyItems.length > 0) {

@@ -413,6 +413,9 @@ export async function onRequestGet({ request, env }) {
         },
       },
       orders: visibleOrders,
+      salon_calls: (Array.isArray(cfg.salon_calls) ? cfg.salon_calls : []).filter(
+        (c) => c && !c.resolved_at && new Date(c.created_at || 0).getTime() >= Date.now() - 4 * 60 * 60 * 1000
+      ).slice(0, 20),
       stats,
     });
   } catch (err) {
@@ -592,6 +595,18 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, checkins_sent: checkinsSent, reviews_sent: reviewsSent });
     }
 
+    if (action === 'resolve_salon_call') {
+      const callId = String(body.call_id || '').trim();
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const list = Array.isArray(prevCfg.salon_calls) ? prevCfg.salon_calls : [];
+      const nextCalls = list.map((c) => (c && c.id === callId ? { ...c, resolved_at: nowIso } : c));
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, salon_calls: nextCalls },
+        updated_at: nowIso,
+      });
+      return json({ ok: true });
+    }
+
     // Acciones sobre un pedido existente
     if (!isValidUuid(orderId)) return json({ ok: false, error: 'orderId inválido' }, 400);
 
@@ -671,6 +686,45 @@ export async function onRequestPost({ request, env }) {
         notified: Boolean(sent.ok),
         notifyError: sent.ok ? null : sent.error,
         order: { ...order, notified_status: sent.ok ? 'checkin_sent' : order.notified_status },
+      });
+    }
+
+    if (action === 'set_order_eta') {
+      const mins = Math.min(120, Math.max(5, Math.round(Number(body.eta_minutes) || 25)));
+      const readyMs = Date.now() + mins * 60000 - 3 * 60 * 60 * 1000;
+      const readyDt = new Date(readyMs);
+      const hh = String(readyDt.getUTCHours()).padStart(2, '0');
+      const mm = String(readyDt.getUTCMinutes()).padStart(2, '0');
+      const readyClock = `${hh}:${mm}`;
+      const etaTag = `[ETA:${mins}m|${readyClock}]`;
+      const prevNotes = String(order.notes || '').replace(/\s*·?\s*\[ETA:\d{1,3}m\|\d{2}:\d{2}\]/g, '').trim();
+      const nextNotes = [prevNotes, etaTag].filter(Boolean).join(' · ');
+
+      const updated = await sbReq(env, 'PATCH', `arm_orders?id=eq.${order.id}&tenant_id=eq.${tenant.id}`, {
+        notes: nextNotes,
+        updated_at: nowIso,
+      });
+
+      let notified = false;
+      if (body.notifyCustomer && order.customer_phone) {
+        const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
+        const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
+        if (phoneNumberId && accessToken) {
+          const isTbl = order.fulfillment_type === 'table';
+          const etaTxt = isTbl
+            ? `Tu pedido #${order.order_number || ''} en Mesa ${order.table_number || ''} ya está marchando en cocina: estará listo aprox. a las ${readyClock} (${mins} min).`
+            : `Tu pedido #${order.order_number || ''} ya está en preparación: saldrá aprox. a las ${readyClock} (${mins} min).`;
+          const sent = await sendWaText(phoneNumberId, accessToken, order.customer_phone, etaTxt);
+          notified = Boolean(sent.ok);
+        }
+      }
+
+      return json({
+        ok: true,
+        eta_minutes: mins,
+        eta_ready_at: readyClock,
+        notified,
+        order: updated?.[0] || { ...order, notes: nextNotes },
       });
     }
 

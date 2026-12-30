@@ -118,6 +118,9 @@ function getBaseline(tenant) {
 function detectReportCategory(tenant, { ordersCount, appointmentsCount, queueCount }) {
   const full = `${tenant?.vertical || ''} ${tenant?.name || ''} ${tenant?.slug || ''}`.toLowerCase();
   const cfg = tenant?.agent_config || {};
+  if (/jur[ií]dic|abogad|derecho|amparo|letrad|legal/.test(full) || cfg.modules_enabled?.legal_cases === true) {
+    return { key: 'juridico', label: 'Estudio Jurídico' };
+  }
   if (/gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger|hamburg|empanad/.test(full) || ordersCount > 0) {
     return { key: 'gastronomia', label: 'Gastronomía · Bodegón / Bar' };
   }
@@ -167,6 +170,165 @@ function median(arr) {
   return sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+
+function computePeakActivityMap(records) {
+  const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const dayCounts = [0, 0, 0, 0, 0, 0, 0];
+  const slots = [
+    { key: 'manana', label: 'Mañana (08-12)', count: 0 },
+    { key: 'mediodia', label: 'Mediodía (12-16)', count: 0 },
+    { key: 'tarde', label: 'Tarde (16-20)', count: 0 },
+    { key: 'noche', label: 'Noche (20-02)', count: 0 },
+  ];
+
+  for (const r of records || []) {
+    const ms = new Date(r?.created_at || r?.starts_at || 0).getTime();
+    if (!Number.isFinite(ms)) continue;
+    const d = new Date(ms + AR_OFFSET_MS);
+    const dow = d.getUTCDay();
+    const h = d.getUTCHours();
+    dayCounts[dow] += 1;
+    if (h >= 8 && h < 12) slots[0].count += 1;
+    else if (h >= 12 && h < 16) slots[1].count += 1;
+    else if (h >= 16 && h < 20) slots[2].count += 1;
+    else slots[3].count += 1;
+  }
+
+  const orderedIdx = [1, 2, 3, 4, 5, 6, 0];
+  const days = orderedIdx.map((i) => ({ day: dayNames[i], count: dayCounts[i] }));
+  const total = days.reduce((a, b) => a + b.count, 0);
+  const maxDay = Math.max(1, ...days.map((d) => d.count));
+  const sortedDesc = [...days].sort((a, b) => b.count - a.count);
+  const busiest = total > 0 ? sortedDesc[0] : null;
+  const slowest = total > 0 ? sortedDesc[sortedDesc.length - 1] : null;
+  const peakSlot = total > 0 ? [...slots].sort((a, b) => b.count - a.count)[0] : null;
+
+  return {
+    total_events: total,
+    days: days.map((d) => ({ ...d, pct: Math.round((d.count / maxDay) * 100) })),
+    slots,
+    busiest_day: busiest ? busiest.day : '-',
+    slowest_day: slowest ? slowest.day : '-',
+    peak_slot: peakSlot ? peakSlot.label : '-',
+  };
+}
+
+function extractTopOrderItems(orders) {
+  const counts = new Map();
+  for (const o of orders || []) {
+    if (o.order_status === 'cancelled' || o.order_status === 'fraud_review') continue;
+    const items = Array.isArray(o.items) ? o.items : [];
+    for (const it of items) {
+      const name = String(it?.name || '').trim();
+      if (!name) continue;
+      counts.set(name, (counts.get(name) || 0) + Math.max(1, Math.round(Number(it.qty) || 1)));
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([name, qty]) => ({ name, qty }));
+}
+
+async function generateVerticalAiAdvisor(env, report) {
+  if (!env.GEMINI_API_KEY) throw new Error('Falta GEMINI_API_KEY en Cloudflare.');
+
+  const rawModel = String(env.ARM_LLM_MODEL || '').trim().replace(/^models\//i, '').trim();
+  const candidates = [...new Set([
+    rawModel && !rawModel.includes('/') ? rawModel : '',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
+  ].filter(Boolean))];
+
+  const verticalFocus = {
+    gastronomia: 'bodegón/bar/restaurante argentino: rotación de mesas, promociones o cupones para días flojos, cuellos de botella en cocina en horarios pico y ticket promedio',
+    fila_virtual: 'barbería con fila virtual: refuerzo de sillones en horas pico, reducción de ausentes y fidelización en días tranquilos',
+    agenda: 'negocio de turnos y servicios (estética, veterinaria o técnico): llenado de franjas muertas, confirmaciones de recordatorios y recuperación de consultas',
+    corralon: 'corralón de materiales: velocidad de cotización, seguimiento de presupuestos fuera de horario y cierre de listas pendientes',
+    juridico: 'estudio jurídico argentino: agilidad de admisión, control de documental pendiente y atención a consultas fuera de horario',
+    comercio: 'comercio minorista/mayorista: conversión de consultas nocturnas, rapidez de respuesta y recompra',
+  }[report.vertical_key] || 'comercio de servicios en Argentina';
+
+  const aggregatedContext = {
+    negocio: report.tenant.name,
+    rubro: report.vertical_label,
+    periodo: report.period.label,
+    resumen: report.summary_cards,
+    indicadores_rubro: report.vertical_metrics,
+    reputacion: report.reputation_metrics,
+    horas_pico: {
+      dia_mas_fuerte: report.peak_map?.busiest_day,
+      dia_mas_flojo: report.peak_map?.slowest_day,
+      franja_pico: report.peak_map?.peak_slot,
+      distribucion_dias: report.peak_map?.days?.map((d) => `${d.day}:${d.count}`).join(', '),
+      top_productos: report.top_items || [],
+    },
+  };
+
+  const prompt = `Sos un asesor comercial pragmático para pymes de Buenos Aires especializado en ${verticalFocus}.
+Analizá únicamente estos totales agregados del período (${report.period.label}) y devolvé un JSON válido sin markdown:
+${JSON.stringify(aggregatedContext)}
+
+Reglas estrictas:
+1. Escribí en español argentino claro, directo y concreto (sin frases vacías de marketing ni paréntesis repetitivos).
+2. Basate únicamente en los números reales de arriba; si todavía hay poco volumen, reconocelo y sugerí acciones prácticas para generar las primeras métricas.
+3. Generá exactamente 3 o 4 recomendaciones concretas y accionables para el dueño, cada una con título corto y acción específica.
+
+Formato JSON requerido:
+{
+  "headline": "Diagnóstico general en 1 frase concreta (máx. 140 caracteres)",
+  "recommendations": [
+    { "title": "Título breve", "action": "Acción concreta en 1 o 2 oraciones basada en los números reales." }
+  ]
+}`;
+
+  let lastErr = 'No se pudo generar el análisis del asesor.';
+  for (const model of candidates) {
+    try {
+      const genConfig = { temperature: 0.35, responseMimeType: 'application/json' };
+      if (/2\.5/.test(model)) genConfig.thinkingConfig = { thinkingBudget: 0 };
+      const res = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: genConfig,
+          }),
+        },
+        14000
+      );
+      const txt = await res.text();
+      if (!res.ok) {
+        lastErr = `Gemini ${res.status} (${model})`;
+        if ([400, 404, 429, 503].includes(res.status)) continue;
+        throw new Error(lastErr);
+      }
+      const parsedResp = JSON.parse(txt);
+      const rawOut = (parsedResp.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+      const cleanJson = rawOut.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleanJson);
+      return {
+        headline: String(parsed.headline || '').trim().slice(0, 220),
+        recommendations: Array.isArray(parsed.recommendations)
+          ? parsed.recommendations.slice(0, 4).map((r) => ({
+              title: String(r?.title || 'Sugerencia').trim().slice(0, 90),
+              action: String(r?.action || '').trim().slice(0, 320),
+            }))
+          : [],
+        generated_at: new Date().toISOString(),
+        period_days: report.period.days,
+        vertical_key: report.vertical_key,
+      };
+    } catch (err) {
+      lastErr = err?.message || lastErr;
+      continue;
+    }
+  }
+  throw new Error(lastErr);
+}
+
 async function buildTenantReport(env, tenant, days = 90) {
   const safeDays = [7, 30, 90].includes(Number(days)) ? Number(days) : 90;
   const periodLabel = safeDays === 90
@@ -180,7 +342,7 @@ async function buildTenantReport(env, tenant, days = 90) {
     sbSafeGet(env, `arm_conversations?select=id,status,collected_slots,created_at,updated_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
     sbSafeGet(env, `arm_messages?select=id,conversation_id,sender_type,media_type,content,created_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&order=created_at.asc&limit=2500`),
     sbSafeGet(env, `arm_handoff_events?select=id,conversation_id,priority,reason,resolved_at,created_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=600`),
-    sbSafeGet(env, `arm_orders?select=id,order_number,fulfillment_type,table_number,order_status,payment_method,payment_status,fraud_status,total_amount,created_at,updated_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
+    sbSafeGet(env, `arm_orders?select=id,order_number,fulfillment_type,table_number,order_status,payment_method,payment_status,fraud_status,total_amount,items,created_at,updated_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
     sbSafeGet(env, `arm_appointments?select=id,status,source,reminder_confirmed_at,starts_at,created_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
     sbSafeGet(env, `arm_queue_tickets?select=id,status,source,on_the_way_at,called_at,completed_at,review_sent_at,created_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
   ]);
@@ -543,6 +705,15 @@ async function buildTenantReport(env, tenant, days = 90) {
     before_after: beforeAfter,
     vertical_metrics: verticalMetrics,
     reputation_metrics: reputationMetrics,
+    peak_map: computePeakActivityMap(
+      category.key === 'gastronomia' && orders.length > 0
+        ? orders
+        : (category.key === 'fila_virtual' && queueTickets.length > 0
+            ? queueTickets
+            : (category.key === 'agenda' && appointments.length > 0 ? appointments : convs))
+    ),
+    top_items: category.key === 'gastronomia' ? extractTopOrderItems(orders) : [],
+    ai_advisor: tenant.agent_config?.analytics_advisor || null,
     money_estimate: {
       has_data: moneyItems.length > 0,
       items: moneyItems,
@@ -682,6 +853,35 @@ export async function onRequestPost({ request, env }) {
       });
 
       return json({ ok: true, baseline: nextBaseline });
+    }
+
+    if (action === 'generate_ai_advisor') {
+      if (!auth.isAdmin && !isAnalyticsEnabled(tenant)) {
+        return json({ ok: false, error: 'El módulo Resultados no está habilitado.' }, 403);
+      }
+      const lastGenIso = prevCfg.analytics_advisor?.generated_at;
+      if (lastGenIso && !body.force) {
+        const diffSec = (Date.now() - new Date(lastGenIso).getTime()) / 1000;
+        if (Number.isFinite(diffSec) && diffSec < 90) {
+          return json({
+            ok: true,
+            cached: true,
+            advisor: prevCfg.analytics_advisor,
+            note: 'Usando análisis generado hace menos de 2 minutos.',
+          });
+        }
+      }
+
+      const days = [7, 30, 90].includes(Number(body.days)) ? Number(body.days) : 90;
+      const report = await buildTenantReport(env, tenant, days);
+      const advisor = await generateVerticalAiAdvisor(env, report);
+
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: { ...prevCfg, analytics_advisor: advisor },
+        updated_at: nowIso,
+      }).catch(() => {});
+
+      return json({ ok: true, cached: false, advisor });
     }
 
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);
