@@ -36,6 +36,7 @@
     knownProofIds: new Set(),
     initialized: false,
     timer: null,
+    lastFollowupSweepAt: 0,
     audioCtx: null,
   };
 
@@ -189,7 +190,8 @@
 
     box.className = state.paperWidth === '58' ? 'width-58' : '';
     const isPickup = order.fulfillment_type === 'pickup';
-    const banner = isPickup ? 'RETIRO EN LOCAL' : (order.fulfillment_type === 'table' ? 'MESA / SALÓN' : 'DELIVERY');
+    const isTable = order.fulfillment_type === 'table';
+    const banner = isPickup ? 'RETIRO EN LOCAL' : (order.fulfillment_type === 'table' ? `MESA ${order.table_number || 'SALÓN'}` : 'DELIVERY');
 
     const itemsArr = Array.isArray(order.items) && order.items.length > 0 ? order.items : [];
     const itemsHtml = itemsArr.length > 0
@@ -296,19 +298,26 @@
         <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda definitivamente">Eliminar</button>
       `;
     } else if (order.order_status === 'kitchen') {
-      const nextAct = isPickup ? 'ready' : 'out_for_delivery';
-      const nextLabel = isPickup ? 'Listo p/ retirar (WA)' : 'Salió delivery (WA)';
+      const nextAct = (isPickup || isTable) ? 'ready' : 'out_for_delivery';
+      const nextLabel = isTable
+        ? (order.table_number ? `Mesa ${esc(order.table_number)} lista / Despachar` : 'Listo / Despachado')
+        : (isPickup ? 'Listo p/ retirar' : 'Salió delivery');
       actionsHtml = `
         <button type="button" class="btn-blue btn-sm grow act-btn" data-act="${nextAct}" data-id="${esc(order.id)}">${nextLabel}</button>
         <button type="button" class="btn-sm print-btn" data-id="${esc(order.id)}" title="Imprimir ticket térmico">Imprimir</button>
         <button type="button" class="btn-rose btn-sm act-btn" data-act="discard_order" data-id="${esc(order.id)}" title="Descartar / cancelar comanda">Descartar</button>
-        <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda (ej. duplicada)">Eliminar</button>
+        <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda">Eliminar</button>
       `;
     } else if (order.order_status === 'ready' || order.order_status === 'out_for_delivery') {
+      const doneLbl = isTable ? 'Servido en mesa' : 'Entregado';
+      const checkinSent = order.notified_status === 'checkin_sent' || order.notified_status === 'review_sent';
       actionsHtml = `
-        <button type="button" class="btn-emerald btn-sm grow act-btn" data-act="delivered" data-id="${esc(order.id)}">Entregado</button>
+        <button type="button" class="btn-emerald btn-sm grow act-btn" data-act="delivered" data-id="${esc(order.id)}">${doneLbl}</button>
+        ${isTable && order.customer_phone && !checkinSent
+          ? `<button type="button" class="btn-blue btn-sm act-btn" data-act="table_checkin" data-id="${esc(order.id)}" title="Preguntar por WhatsApp si está todo bien y ofrecer carta">¿Todo bien?</button>`
+          : ''}
         ${hasReviewUrl && order.customer_phone
-          ? `<button type="button" class="btn-amber btn-sm act-btn" data-act="delivered_review" data-id="${esc(order.id)}" title="Marcar entregado y pedir reseña en Google">+ ★ Reseña</button>`
+          ? `<button type="button" class="btn-amber btn-sm act-btn" data-act="delivered_review" data-id="${esc(order.id)}" title="Cerrar y pedir reseña en Google">+ ★ Reseña</button>`
           : ''}
         <button type="button" class="btn-sm print-btn" data-id="${esc(order.id)}">Ticket</button>
         <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda">Eliminar</button>
@@ -435,6 +444,10 @@
         payload = { action: 'discard_order', orderId, notifyCustomer: false };
       } else if (act === 'delete_order') {
         payload = { action: 'delete_order', orderId };
+      } else if (act === 'table_checkin') {
+        payload = { action: 'table_checkin', orderId };
+      } else if (act === 'table_checkin') {
+        showToast(res.notified ? 'Se preguntó por WhatsApp si está todo bien y se ofreció la carta.' : 'La mesa no tiene WhatsApp vinculado.', res.notified ? 'success' : 'info');
       } else if (act === 'delivered_review') {
         payload = { action: 'update_status', orderId, order_status: 'delivered', notifyCustomer: true, includeReview: true };
       } else if (act === 'cancel') {
@@ -541,7 +554,13 @@
 
       if (state.timer) clearInterval(state.timer);
       state.timer = setInterval(() => {
-        if (!document.hidden) loadOrders().catch(() => {});
+        if (!document.hidden) {
+          loadOrders().catch(() => {});
+          if (Date.now() - state.lastFollowupSweepAt >= 60000) {
+            state.lastFollowupSweepAt = Date.now();
+            apiPost('/api/arm/orders', { action: 'run_table_followups' }).catch(() => {});
+          }
+        }
       }, 5000);
     } catch (err) {
       if (err.code === 'module_disabled') {

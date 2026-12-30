@@ -45,6 +45,8 @@
       reviewUrl: '',
       activeOrder: null,
       pollTimer: null,
+      checkinTimer: null,
+      checkinDismissed: false,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -259,7 +261,7 @@
         } else {
           msgEl.className = 'alert-box alert-ok';
           const paidTag = paySt === 'paid' ? 'Pago confirmado. ' : '';
-          msgEl.textContent = customMsg || (st === 'ready' ? `${paidTag}¡Tu pedido está listo y ya sale hacia tu mesa!` : `${paidTag}Tu pedido está confirmado y en marcha.`);
+          msgEl.textContent = customMsg || (st === 'ready' ? '¡Tu pedido ya está listo y está por llegar a tu mesa! Esperamos que lo disfrutes.' : (st === 'delivered' ? '¡Pedido servido! Esperamos que lo disfrutes.' : `${paidTag}Tu pedido está confirmado y en marcha.`));
         }
       }
 
@@ -297,6 +299,16 @@
       } else {
         show('btnSendProofWa', false);
         show('payWaHint', false);
+      }
+
+      if (!state.checkinDismissed) {
+        if (st === 'delivered') {
+          show('tableCheckinBox', true);
+        } else if (st === 'ready' && !state.checkinTimer) {
+          state.checkinTimer = setTimeout(() => {
+            if (!state.checkinDismissed) show('tableCheckinBox', true);
+          }, 8 * 60 * 1000);
+        }
       }
     }
 
@@ -512,6 +524,49 @@
         if (!q) return;
         inp.value = '';
         askAi(q);
+      });
+    }
+
+    // Check-in post-servicio en mesa
+    if ($('btnCheckinOk')) {
+      $('btnCheckinOk').addEventListener('click', () => {
+        state.checkinDismissed = true;
+        show('tableCheckinBox', false);
+        const box = $('reviewGateBox');
+        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+    if ($('btnCheckinMore')) {
+      $('btnCheckinMore').addEventListener('click', () => {
+        show('orderDoneView', false);
+        show('menuView', true);
+        updateCartBar();
+      });
+    }
+    if ($('btnCheckinHelp')) {
+      $('btnCheckinHelp').addEventListener('click', async () => {
+        const btn = $('btnCheckinHelp');
+        if (btn) { btn.disabled = true; btn.textContent = 'Avisando...'; }
+        try {
+          await fetch('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'submit_table_feedback',
+              slug,
+              mesa,
+              token,
+              rating: 'bad',
+              comment: 'El cliente pidió asistencia del mozo desde la mesa.',
+            }),
+          });
+          state.checkinDismissed = true;
+          show('tableCheckinBox', false);
+          show('revDoneMsg', true);
+          $('revDoneMsg').textContent = 'Ya le avisamos al encargado, en un momento se acercan a tu mesa.';
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Necesito al mozo'; }
+        }
       });
     }
 

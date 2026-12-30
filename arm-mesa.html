@@ -437,6 +437,17 @@
         </div>
         <button type="button" class="btn-sec" id="btnOrderMore">+ Pedir algo más</button>
 
+        <!-- Check-in automático post-servicio en mesa -->
+        <div id="tableCheckinBox" class="hidden" style="background:var(--accent-soft);border:1px solid #b6decb;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:14px;font-weight:700;color:var(--accent-dark);">¿Llegó todo bien a tu mesa?</div>
+          <div style="font-size:13px;color:var(--ink-soft);">Si necesitás algo o querés sumar bebidas, postre o algún plato más, podés pedir desde la carta.</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" class="btn-primary" id="btnCheckinOk" style="padding:10px;">Todo bien</button>
+            <button type="button" class="btn-sec" id="btnCheckinMore" style="padding:10px;">Ver carta</button>
+          </div>
+          <button type="button" class="btn-sec" id="btnCheckinHelp" style="padding:9px;font-size:12.5px;">Necesito al mozo</button>
+        </div>
+
         <!-- Filtro de reseñas Google en la misma mesa -->
         <div id="reviewGateBox" style="border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px;">
           <div style="font-size:14px;font-weight:700;">¿Cómo viene siendo la experiencia?</div>
@@ -548,6 +559,6 @@
     </div>
   </div>
 
-  <script src="/arm-mesa.js?v=3" defer></script>
+  <script src="/arm-mesa.js?v=4" defer></script>
 </body>
 </html>
