@@ -32,8 +32,10 @@
     mobileCol: 'kitchen',
     tenantMeta: null,
     orders: [],
+    salonCalls: [],
     knownIds: new Set(),
     knownProofIds: new Set(),
+    knownCallIds: new Set(),
     initialized: false,
     timer: null,
     lastFollowupSweepAt: 0,
@@ -83,11 +85,60 @@
 
   function fmtElapsed(iso) {
     const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
-    if (mins < 1) return { label: 'Recién', cls: '' };
-    if (mins < 60) return { label: `${mins} min`, cls: mins >= 30 ? 'late' : (mins >= 15 ? 'warn' : '') };
+    if (mins < 1) return { label: '0 min', cls: 'ok', mins: 0 };
+    if (mins < 60) return { label: `${mins} min`, cls: mins >= 25 ? 'late' : (mins >= 15 ? 'warn' : 'ok'), mins };
     const h = Math.floor(mins / 60);
     const m = mins % 60;
-    return { label: `${h}h ${m}m`, cls: 'late' };
+    return { label: `${h}h ${m}m`, cls: 'late', mins };
+  }
+
+  function parseEtaTag(notes) {
+    const m = String(notes || '').match(/\[ETA:(\d{1,3})m\|(\d{2}:\d{2})\]/);
+    return m ? { mins: Number(m[1]), clock: m[2] } : null;
+  }
+
+  function renderSalonCallsBanner() {
+    const appBody = $('appBody');
+    if (!appBody) return;
+    let bar = $('salonCallsBanner');
+    const calls = state.salonCalls || [];
+    if (!calls.length) {
+      if (bar) bar.remove();
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'salonCallsBanner';
+      bar.style.cssText = 'display:flex;flex-direction:column;gap:7px;margin-bottom:12px;';
+      appBody.insertBefore(bar, appBody.firstChild);
+    }
+    bar.innerHTML = calls.map((c) => {
+      const isBill = c.type === 'bill';
+      const el = fmtElapsed(c.created_at);
+      return `
+        <div style="background:${isBill ? 'rgba(245,158,11,0.16)' : 'rgba(59,130,246,0.16)'};border:1px solid ${isBill ? 'rgba(245,158,11,0.55)' : 'rgba(59,130,246,0.55)'};border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="font-size:13px;font-weight:700;">
+            ${isBill ? '🧾' : '🔔'} Mesa ${esc(c.mesa)} · <span style="font-weight:600;">${esc(c.reason)}</span>
+            <span style="font-size:11.5px;opacity:0.75;margin-left:6px;">(${esc(el.label)})</span>
+          </div>
+          <button type="button" class="btn-emerald btn-sm resolve-salon-btn" data-call="${esc(c.id)}">✓ Atendido</button>
+        </div>
+      `;
+    }).join('');
+    bar.querySelectorAll('.resolve-salon-btn').forEach((b) => {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await apiPost('/api/arm/orders', { action: 'resolve_salon_call', call_id: b.dataset.call });
+          state.salonCalls = state.salonCalls.filter((x) => x.id !== b.dataset.call);
+          renderSalonCallsBanner();
+          showToast('Llamado de salón marcado como atendido.', 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+          b.disabled = false;
+        }
+      });
+    });
   }
 
   function fmtDateTime(iso) {
@@ -302,7 +353,13 @@
       const nextLabel = isTable
         ? (order.table_number ? `Mesa ${esc(order.table_number)} lista / Despachar` : 'Listo / Despachado')
         : (isPickup ? 'Listo p/ retirar' : 'Salió delivery');
+      const curEta = parseEtaTag(order.notes);
       actionsHtml = `
+        <div style="width:100%;display:flex;gap:5px;align-items:center;margin-bottom:4px;flex-wrap:wrap;">
+          <span style="font-size:11px;opacity:0.75;">Demora:</span>
+          ${[15, 25, 40].map((m) => `<button type="button" class="btn-sm eta-btn ${curEta?.mins === m ? 'btn-emerald' : 'btn-ghost'}" data-id="${esc(order.id)}" data-mins="${m}" style="padding:3px 8px;font-size:11px;border:1px solid var(--border);">${m}m</button>`).join('')}
+          ${curEta ? `<span style="font-size:11px;color:var(--emerald-ink);font-weight:700;margin-left:auto;">Sale ~${esc(curEta.clock)}</span>` : ''}
+        </div>
         <button type="button" class="btn-blue btn-sm grow act-btn" data-act="${nextAct}" data-id="${esc(order.id)}">${nextLabel}</button>
         <button type="button" class="btn-sm print-btn" data-id="${esc(order.id)}" title="Imprimir ticket térmico">Imprimir</button>
         <button type="button" class="btn-rose btn-sm act-btn" data-act="discard_order" data-id="${esc(order.id)}" title="Descartar / cancelar comanda">Descartar</button>
@@ -342,7 +399,7 @@
             #${esc(order.order_number)}
             ${order.printed_at ? '<span class="badge">Impreso</span>' : ''}
           </span>
-          <span class="elapsed ${isOpen ? elapsed.cls : ''}">${isOpen ? esc(elapsed.label) : esc(fmtDateTime(order.created_at))}</span>
+          <span class="elapsed ${isOpen ? elapsed.cls : ''}" ${isOpen ? `style="font-weight:800;padding:2px 8px;border-radius:999px;background:${elapsed.cls === 'late' ? 'rgba(244,63,94,0.22)' : (elapsed.cls === 'warn' ? 'rgba(245,158,11,0.22)' : 'rgba(16,185,129,0.20)')};color:${elapsed.cls === 'late' ? '#fda4af' : (elapsed.cls === 'warn' ? '#fcd34d' : '#6ee7b7')};"` : ''}>${isOpen ? `⏱ ${esc(elapsed.label)}` : esc(fmtDateTime(order.created_at))}</span>
         </div>
 
         <div class="badges-row">
@@ -357,7 +414,7 @@
 
         <div class="items-box">
           ${itemsHtml}
-          ${order.notes ? `<div class="item-note">Nota: ${esc(order.notes)}</div>` : ''}
+          ${order.notes && order.notes.replace(/\s*·?\s*\[ETA:[^\]]+\]/g, '').trim() ? `<div class="item-note">Nota: ${esc(order.notes.replace(/\s*·?\s*\[ETA:[^\]]+\]/g, '').trim())}</div>` : ''}
         </div>
 
         <div class="meta-block">
@@ -425,6 +482,28 @@
     document.querySelectorAll('.act-btn').forEach((btn) => {
       btn.addEventListener('click', () => handleOrderAction(btn, btn.dataset.id, btn.dataset.act));
     });
+
+    document.querySelectorAll('.eta-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const mins = Number(btn.dataset.mins || 25);
+        btn.disabled = true;
+        try {
+          const res = await apiPost('/api/arm/orders', {
+            action: 'set_order_eta',
+            orderId: btn.dataset.id,
+            eta_minutes: mins,
+            notifyCustomer: true,
+          });
+          showToast(`Demora fijada en ${mins} min (listo aprox. ${res.eta_ready_at || ''}).`, 'success');
+          await loadOrders();
+        } catch (err) {
+          showToast(err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
+
+    renderSalonCallsBanner();
   }
 
   async function handleOrderAction(btn, orderId, act) {
@@ -484,6 +563,7 @@
     const data = await apiGet(`/api/arm/orders?tenantSlug=${encodeURIComponent(state.tenant)}&scope=today`);
     state.tenantMeta = data.tenant || null;
     state.orders = data.orders || [];
+    state.salonCalls = data.salon_calls || [];
     setText('tenantTitle', `${data.tenant?.name || state.tenant} · Comandas`);
 
     if (state.initialized) {
@@ -508,9 +588,20 @@
         }
       }
 
+      let hasNewSalonCall = false;
+      for (const sc of state.salonCalls) {
+        if (!state.knownCallIds.has(sc.id)) {
+          state.knownCallIds.add(sc.id);
+          hasNewSalonCall = true;
+        }
+      }
+
       if (hasNewProof) {
         playChime(true);
         showToast('Llegó un comprobante de transferencia para validar.', 'info', 5000);
+      } else if (hasNewSalonCall) {
+        playChime(true);
+        showToast('Llamado de salón: una mesa solicita al mozo o la cuenta.', 'info', 5500);
       } else if (hasNewOrder) {
         playChime(false);
         showToast('Entró una nueva comanda.', 'success', 4000);
@@ -524,6 +615,7 @@
         state.knownIds.add(o.id);
         if (o.payment_status === 'proof_sent') state.knownProofIds.add(o.id);
       });
+      state.salonCalls.forEach((sc) => state.knownCallIds.add(sc.id));
       state.initialized = true;
     }
 

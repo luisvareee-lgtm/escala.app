@@ -378,6 +378,95 @@
       color: var(--ink-soft);
       cursor: pointer;
     }
+
+    .salon-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .salon-btn {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 9px 10px;
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .salon-btn:active { transform: scale(0.98); }
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin: 6px 0 4px;
+    }
+    .step-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      text-align: center;
+    }
+    .step-bar {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--line);
+    }
+    .step-item.done { color: var(--accent-dark); }
+    .step-item.done .step-bar { background: var(--accent); }
+    .step-item.active { color: var(--ink); font-weight: 800; }
+    .step-item.active .step-bar { background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .digital-ticket {
+      background: var(--bg);
+      border: 1px dashed var(--line);
+      border-radius: 12px;
+      padding: 12px 13px;
+      font-size: 13.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .dt-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      color: var(--ink-soft);
+    }
+    .dt-total {
+      border-top: 1px dashed var(--line);
+      padding-top: 8px;
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    .eta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      margin-top: 4px;
+    }
   </style>
 </head>
 <body>
@@ -391,6 +480,13 @@
 
   <main class="wrap">
     <div id="fatalBox" class="alert-box alert-err hidden"></div>
+    <div id="salonFeedbackBox" class="alert-box alert-ok hidden" style="margin-bottom:10px;"></div>
+
+    <!-- Barra rápida de salón: sin manos levantadas -->
+    <div class="salon-bar" id="salonBar">
+      <button type="button" class="salon-btn" id="btnCallWaiter">🔔 Llamar al mozo</button>
+      <button type="button" class="salon-btn" id="btnRequestBill">🧾 Pedir la cuenta</button>
+    </div>
 
     <!-- Vista principal de carta -->
     <div id="menuView">
@@ -407,12 +503,25 @@
         <div>
           <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);" id="ordCodeLabel">Pedido confirmado</div>
           <h2 style="margin:4px 0 6px;font-size:22px;" id="ordStatusTitle">En cocina</h2>
-          <div id="ordMessageBox" class="alert-box alert-ok"></div>
+          <div id="ordEtaPill" class="eta-pill hidden"></div>
+          <div class="stepper" id="ordStepper">
+            <div class="step-item" data-step="1"><div class="step-bar"></div><span>Recibido</span></div>
+            <div class="step-item" data-step="2"><div class="step-bar"></div><span>En cocina</span></div>
+            <div class="step-item" data-step="3"><div class="step-bar"></div><span>Listo</span></div>
+            <div class="step-item" data-step="4"><div class="step-bar"></div><span>Servido</span></div>
+          </div>
+          <div id="ordMessageBox" class="alert-box alert-ok" style="margin-top:8px;"></div>
         </div>
 
-        <div style="background:var(--bg);border:1px solid var(--line);border-radius:11px;padding:11px 13px;font-size:13.5px;">
-          <div id="ordSummaryTxt" style="color:var(--ink-soft);"></div>
-          <div id="ordTotalTxt" style="margin-top:6px;font-size:16px;font-weight:800;color:var(--accent);"></div>
+        <div class="digital-ticket">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);">Ticket digital</div>
+          <div id="ordTicketLines" style="display:flex;flex-direction:column;gap:4px;"></div>
+          <div id="ordSummaryTxt" class="hidden" style="color:var(--ink-soft);"></div>
+          <div id="ordDiscountRow" class="dt-row hidden" style="color:var(--accent-dark);font-weight:700;"></div>
+          <div class="dt-total">
+            <span>Total</span>
+            <span id="ordTotalTxt">$0</span>
+          </div>
         </div>
 
         <!-- Bloque de pago desde la mesa (sin esperar al mozo) -->
@@ -483,8 +592,17 @@
       </div>
       <div class="sheet-body">
         <div id="checkoutItems" style="display:flex;flex-direction:column;gap:6px;"></div>
+        <div class="field hidden" id="couponFieldWrap">
+          <label for="inpCouponCode">¿Tenés un cupón de descuento?</label>
+          <div style="display:flex;gap:7px;">
+            <input id="inpCouponCode" type="text" maxlength="20" placeholder="Ej: MARTES15" style="flex:1;text-transform:uppercase;" />
+            <button type="button" class="btn-sec" id="btnApplyCoupon" style="width:auto;padding:8px 14px;font-size:13px;">Aplicar</button>
+          </div>
+          <div id="couponStatusMsg" class="hidden" style="font-size:12px;margin-top:3px;"></div>
+        </div>
+
         <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:16px;font-weight:800;">
-          <span>Total</span>
+          <span id="checkoutTotalLabel">Total</span>
           <span id="checkoutTotal" style="color:var(--accent);">$0</span>
         </div>
 
@@ -560,6 +678,39 @@
     </div>
   </div>
 
-  <script src="/arm-mesa.js?v=5" defer></script>
+
+  <!-- Sheet: Llamar al mozo -->
+  <div class="backdrop hidden" id="waiterBackdrop" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2>Llamar al mozo</h2>
+        <button type="button" class="sheet-close" id="btnCloseWaiter">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div style="font-size:13.5px;color:var(--ink-soft);">Elegí el motivo así se acercan directo con lo que necesitás:</div>
+        <button type="button" class="btn-sec waiter-opt-btn" data-reason="Servilletas / cubiertos / aderezos">Servilletas, cubiertos o aderezos</button>
+        <button type="button" class="btn-sec waiter-opt-btn" data-reason="Hielo / bebidas / vasos">Hielo, vasos o bebida</button>
+        <button type="button" class="btn-sec waiter-opt-btn" data-reason="Consulta rápida en mesa">Consulta rápida con el mozo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sheet: Pedir la cuenta -->
+  <div class="backdrop hidden" id="billBackdrop" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2>Pedir la cuenta</h2>
+        <button type="button" class="sheet-close" id="btnCloseBill">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div style="font-size:13.5px;color:var(--ink-soft);">¿Cómo preferís abonar? Avisamos al salón para evitar esperas:</div>
+        <button type="button" class="btn-sec bill-opt-btn" data-pay="Efectivo en mesa">Efectivo en la mesa</button>
+        <button type="button" class="btn-sec bill-opt-btn" data-pay="Tarjeta / Posnet en mesa">Tarjeta (traer Posnet)</button>
+        <button type="button" class="btn-primary bill-opt-btn" data-pay="Transferencia / Mercado Pago">Transferencia / Mercado Pago</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/arm-mesa.js?v=6" defer></script>
 </body>
 </html>

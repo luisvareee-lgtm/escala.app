@@ -1602,6 +1602,8 @@
             <button type="button" class="btn-sm" id="btnTblToggleQr">QRs de mesas</button>
             <button type="button" class="btn-sm" id="btnTblToggleCfg">Seguridad antifraude</button>
             <button type="button" class="btn-sm" id="btnTblToggleMp" style="border-color:rgba(0,158,227,0.45);color:#38bdf8;">Mercado Pago API</button>
+            <button type="button" class="btn-sm" id="btnTblToggleCash" style="border-color:rgba(16,185,129,0.45);color:var(--emerald-ink);">Caja del turno</button>
+            <button type="button" class="btn-sm" id="btnTblToggleLoyalty" style="border-color:rgba(245,158,11,0.45);color:var(--amber-ink);">Clientes y Cupones</button>
           </div>
           <a href="#" target="_blank" rel="noopener" id="lnkTblPreview1" class="btn-ghost btn-sm hidden" style="text-decoration:none;border:1px solid var(--border);border-radius:7px;padding:5px 9px;font-size:11.5px;">Ver carta Mesa 1</a>
         </div>
@@ -1715,6 +1717,54 @@
           </div>
         </form>
 
+        <!-- Llamados activos de salón (Mozo / Cuenta) -->
+        <div id="tblSalonCallsBox" class="hidden" style="display:flex;flex-direction:column;gap:6px;"></div>
+
+        <!-- Panel Caja del Turno (Arqueo Mediodía / Noche) -->
+        <div id="tblCashBox" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(16,185,129,0.4);border-radius:10px;padding:11px;display:flex;flex-direction:column;gap:9px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12.5px;font-weight:700;color:var(--emerald-ink);">Caja del turno · Arqueo rápido</span>
+            <span id="tblCashBadge" class="badge">Caja cerrada</span>
+          </div>
+          <div id="tblCashContent" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+        <!-- Panel Clientes Frecuentes y Cupones de Recompra -->
+        <div id="tblLoyaltyBox" class="hidden" style="background:var(--surface-elevated);border:1px solid rgba(245,158,11,0.4);border-radius:10px;padding:11px;display:flex;flex-direction:column;gap:10px;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--amber-ink);">Cupones de descuento y Clientes frecuentes (90 días)</div>
+          <form id="tblCouponForm" style="background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:9px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;">
+            <input id="inpCpnCode" type="text" maxlength="20" placeholder="Código (ej: MARTES15) *" style="text-transform:uppercase;" required />
+            <div style="display:flex;gap:5px;">
+              <select id="selCpnType" style="width:70px;">
+                <option value="percent">%</option>
+                <option value="fixed">$</option>
+              </select>
+              <input id="inpCpnVal" type="number" min="1" placeholder="Valor (ej: 15)" style="flex:1;" required />
+            </div>
+            <input id="inpCpnMin" type="number" min="0" step="1000" placeholder="Compra mínima $ (opc.)" />
+            <input id="inpCpnMaxUses" type="number" min="0" placeholder="Tope usos (0 = ilimitado)" />
+            <div style="grid-column:1/-1;display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--muted);">
+              <span>Días válidos (vacío = todos):</span>
+              <label><input type="checkbox" class="cpn-day-chk" value="1" /> Lun</label>
+              <label><input type="checkbox" class="cpn-day-chk" value="2" /> Mar</label>
+              <label><input type="checkbox" class="cpn-day-chk" value="3" /> Mié</label>
+              <label><input type="checkbox" class="cpn-day-chk" value="4" /> Jue</label>
+              <label><input type="checkbox" class="cpn-day-chk" value="5" /> Vie</label>
+              <label><input type="checkbox" class="cpn-day-chk" value="6" /> Sáb</label>
+              <label><input type="checkbox" class="cpn-day-chk" value="0" /> Dom</label>
+            </div>
+            <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px;">
+              <button type="button" class="btn-ghost btn-sm" id="btnTblLoyaltyClose">Cerrar</button>
+              <button type="submit" class="btn-primary btn-sm" id="btnCpnSave">Guardar cupón</button>
+            </div>
+          </form>
+          <div id="tblCouponsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+          <div style="border-top:1px solid var(--border);padding-top:8px;">
+            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-bottom:6px;">Clientes frecuentes (podés enviar cupón por WA)</div>
+            <div id="tblCustomersList" style="display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+        </div>
+
         <!-- Filtro rápido de comandas -->
         <div style="display:flex;gap:5px;flex-wrap:wrap;" id="tblFilterBar">
           <button type="button" class="btn-sm tbl-flt-btn btn-primary" data-flt="all">Todas</button>
@@ -1770,7 +1820,10 @@
             <button type="button" class="btn-sm res-days-btn" data-days="30">30 días</button>
             <button type="button" class="btn-sm res-days-btn btn-primary" data-days="90">Trimestre · 90d</button>
           </div>
-          <button type="button" class="btn-sm" id="btnResToggleBaseline">Ficha Día 0</button>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm" id="btnResGenAdvisor" style="border-color:rgba(168,85,247,0.45);color:#c084fc;">✦ Asesor IA</button>
+            <button type="button" class="btn-sm" id="btnResToggleBaseline">Ficha Día 0</button>
+          </div>
         </div>
 
         <label class="checkbox-row" style="font-weight:600;padding:2px 2px;">
@@ -1986,7 +2039,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=50.1"
+    src="/arm-inbox.js?v=51"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

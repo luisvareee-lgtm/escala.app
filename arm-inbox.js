@@ -2064,6 +2064,270 @@
     win.document.close();
   }
 
+
+  function renderTblSalonCalls() {
+    const box = $('tblSalonCallsBox');
+    if (!box) return;
+    const calls = state.salonCalls || [];
+    toggleHidden('tblSalonCallsBox', calls.length === 0);
+    if (!calls.length) { box.innerHTML = ''; return; }
+    box.innerHTML = calls.map((c) => {
+      const isBill = c.type === 'bill';
+      return `
+        <div style="background:${isBill ? 'var(--amber-soft)' : 'var(--blue-soft)'};border:1px solid ${isBill ? 'rgba(245,158,11,0.45)' : 'rgba(59,130,246,0.45)'};border-radius:9px;padding:8px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12.5px;font-weight:700;">${isBill ? '🧾' : '🔔'} Mesa ${esc(c.mesa)} · ${esc(c.reason)}</span>
+          <button type="button" class="btn-emerald btn-sm tbl-resolve-call" data-id="${esc(c.id)}">✓ Atendido</button>
+        </div>
+      `;
+    }).join('');
+    box.querySelectorAll('.tbl-resolve-call').forEach((b) => {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await apiMesa('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'resolve_salon_call', call_id: b.dataset.id }),
+          });
+          state.salonCalls = state.salonCalls.filter((x) => x.id !== b.dataset.id);
+          renderTblSalonCalls();
+          showToast('Llamado de salón atendido.', 'success');
+        } catch (err) { showToast(err.message, 'error'); b.disabled = false; }
+      });
+    });
+  }
+
+  function renderTblCashBox() {
+    const box = $('tblCashContent');
+    const badge = $('tblCashBadge');
+    if (!box) return;
+    const reg = state.cashRegister || { is_open: false, current_shift: null, history: [] };
+    const fmtArs = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+
+    if (badge) {
+      badge.className = reg.is_open ? 'badge badge-emerald' : 'badge';
+      badge.textContent = reg.is_open ? `Abierta · ${reg.current_shift?.name || 'Turno'}` : 'Caja cerrada';
+    }
+
+    const html = [];
+    if (!reg.is_open) {
+      html.push(`
+        <form id="frmOpenShift" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;background:var(--surface);padding:9px;border-radius:8px;border:1px solid var(--border);">
+          <input id="inpShiftName" type="text" value="Turno Noche" placeholder="Nombre del turno" required />
+          <input id="inpShiftOpening" type="number" min="0" step="1000" value="0" placeholder="Fondo inicial efectivo ($)" required />
+          <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
+            <button type="submit" class="btn-emerald btn-sm">Abrir caja del turno</button>
+          </div>
+        </form>
+      `);
+    } else {
+      const s = reg.current_shift;
+      html.push(`
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;">
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+            <div style="font-size:11px;color:var(--muted);">Efectivo esperado en cajón</div>
+            <div style="font-size:18px;font-weight:800;color:var(--emerald-ink);">${esc(fmtArs(s.expected_cash))}</div>
+            <div style="font-size:11px;color:var(--muted);">Fondo ${esc(fmtArs(s.opening_cash))} + Efec ${esc(fmtArs(s.cash_sales))} - Retiros ${esc(fmtArs(s.cash_out))}</div>
+          </div>
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+            <div style="font-size:11px;color:var(--muted);">Total turno (${s.orders_count || 0} comandas)</div>
+            <div style="font-size:18px;font-weight:800;">${esc(fmtArs(s.total_sales))}</div>
+            <div style="font-size:11px;color:var(--muted);">Transf ${esc(fmtArs(s.transfer_sales))} · MP ${esc(fmtArs(s.mp_sales))}</div>
+          </div>
+        </div>
+        <form id="frmCashOut" style="display:flex;gap:6px;flex-wrap:wrap;">
+          <input id="inpCashOutAmt" type="number" min="1" placeholder="Retiro/gasto $" style="width:120px;" required />
+          <input id="inpCashOutReason" type="text" placeholder="Motivo (ej: hielo, proveedor)" style="flex:1;min-width:130px;" required />
+          <button type="submit" class="btn-sm">+ Retiro</button>
+        </form>
+        <form id="frmCloseShift" style="display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:8px;">
+          <input id="inpShiftCounted" type="number" min="0" placeholder="Efectivo contado al cierre ($)" style="flex:1;min-width:150px;" required />
+          <button type="submit" class="btn-primary btn-sm">Cerrar y arquear turno</button>
+        </form>
+      `);
+    }
+
+    const hist = Array.isArray(reg.history) ? reg.history.slice(0, 5) : [];
+    if (hist.length) {
+      html.push('<div style="font-size:11px;font-weight:700;color:var(--muted);margin-top:2px;">ÚLTIMOS CIERRES</div>');
+      for (const h of hist) {
+        const diff = Number(h.difference || 0);
+        const diffTxt = diff === 0 ? 'Cuadra exacto' : (diff > 0 ? `+${fmtArs(diff)} sobrante` : `${fmtArs(diff)} faltante`);
+        const diffClr = diff === 0 ? 'var(--emerald-ink)' : (diff > 0 ? 'var(--blue-ink)' : 'var(--rose-ink)');
+        html.push(`
+          <div style="font-size:11.5px;background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:6px 9px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span><b>${esc(h.name)}</b> · Total ${esc(fmtArs(h.total_sales))} (${h.orders_count || 0} ped.)</span>
+            <b style="color:${diffClr};">${esc(diffTxt)}</b>
+          </div>
+        `);
+      }
+    }
+
+    box.innerHTML = html.join('');
+
+    const fOpen = $('frmOpenShift');
+    if (fOpen) {
+      fOpen.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await apiMesa('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'open_cash_shift',
+              shift_name: $('inpShiftName')?.value?.trim() || 'Turno Noche',
+              opening_cash: Number($('inpShiftOpening')?.value || 0),
+              operator_name: state.operator,
+            }),
+          });
+          showToast('Turno de caja abierto.', 'success');
+          loadEmbeddedTables(true);
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    }
+
+    const fOut = $('frmCashOut');
+    if (fOut) {
+      fOut.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await apiMesa('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'add_cash_movement',
+              amount: Number($('inpCashOutAmt')?.value || 0),
+              reason: $('inpCashOutReason')?.value?.trim() || 'Gasto',
+            }),
+          });
+          showToast('Retiro de caja registrado.', 'success');
+          loadEmbeddedTables(true);
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    }
+
+    const fClose = $('frmCloseShift');
+    if (fClose) {
+      fClose.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!window.confirm('¿Confirmar cierre y arqueo de este turno de caja?')) return;
+        try {
+          const r = await apiMesa('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'close_cash_shift',
+              counted_cash: Number($('inpShiftCounted')?.value || 0),
+              operator_name: state.operator,
+            }),
+          });
+          const diff = Number(r.closed_shift?.difference || 0);
+          showToast(diff === 0 ? 'Turno cerrado: la caja cuadra exacta.' : `Turno cerrado con diferencia de ${fmtArs(diff)}.`, diff === 0 ? 'success' : 'info', 5500);
+          loadEmbeddedTables(true);
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    }
+  }
+
+  function renderTblLoyaltyBox() {
+    const cList = $('tblCouponsList');
+    const uList = $('tblCustomersList');
+    if (!cList || !uList) return;
+    const fmtArs = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+    const coupons = state.tenantCoupons || [];
+    const activeCoupons = coupons.filter((c) => c.active !== false);
+
+    if (!coupons.length) {
+      cList.innerHTML = '<div style="font-size:12px;color:var(--muted);">Sin cupones creados aún (ej: MARTES15 para levantar días tranquilos).</div>';
+    } else {
+      const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+      cList.innerHTML = coupons.map((c) => {
+        const benefit = c.discount_type === 'fixed' ? `${fmtArs(c.value)} off` : `${c.value}% off`;
+        const daysTxt = Array.isArray(c.valid_days) && c.valid_days.length
+          ? c.valid_days.map((d) => dayNames[d] || '').filter(Boolean).join(', ')
+          : 'Todos los días';
+        return `
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;opacity:${c.active === false ? '0.6' : '1'};">
+            <div style="font-size:12px;">
+              <b>${esc(c.code)}</b> · ${esc(benefit)}
+              <span style="color:var(--muted);"> · ${esc(daysTxt)} · Usos: ${c.used_count || 0}${c.max_uses ? `/${c.max_uses}` : ''}</span>
+            </div>
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="btn-sm cpn-toggle-btn" data-code="${esc(c.code)}">${c.active === false ? 'Activar' : 'Pausar'}</button>
+              <button type="button" class="btn-ghost btn-sm cpn-del-btn" data-code="${esc(c.code)}" style="color:var(--rose-ink);">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      cList.querySelectorAll('.cpn-toggle-btn').forEach((b) => {
+        b.addEventListener('click', async () => {
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'toggle_coupon', code: b.dataset.code }),
+            });
+            loadEmbeddedTables(true);
+          } catch (err) { showToast(err.message, 'error'); }
+        });
+      });
+      cList.querySelectorAll('.cpn-del-btn').forEach((b) => {
+        b.addEventListener('click', async () => {
+          if (!window.confirm(`¿Eliminar el cupón ${b.dataset.code}?`)) return;
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'delete_coupon', code: b.dataset.code }),
+            });
+            loadEmbeddedTables(true);
+          } catch (err) { showToast(err.message, 'error'); }
+        });
+      });
+    }
+
+    const custs = state.frequentCustomers || [];
+    if (!custs.length) {
+      uList.innerHTML = '<div style="font-size:12px;color:var(--muted);">Todavía no hay historial de clientes con teléfono o nombre registrado.</div>';
+    } else {
+      uList.innerHTML = custs.slice(0, 15).map((u) => {
+        const inactive = u.days_inactive >= 20;
+        const defaultCode = activeCoupons[0]?.code || '';
+        return `
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:12px;">
+              <b>${esc(u.name)}</b> · ${u.orders_count} ped. · ${esc(fmtArs(u.total_spent))}
+              <span class="badge ${inactive ? 'badge-amber' : ''}" style="margin-left:4px;">hace ${u.days_inactive}d</span>
+            </div>
+            ${u.phone && defaultCode
+              ? `<button type="button" class="btn-emerald btn-sm cust-send-cpn" data-phone="${esc(u.phone)}" data-name="${esc(u.name)}" data-code="${esc(defaultCode)}">Enviar ${esc(defaultCode)}</button>`
+              : ''}
+          </div>
+        `;
+      }).join('');
+      uList.querySelectorAll('.cust-send-cpn').forEach((b) => {
+        b.addEventListener('click', async () => {
+          if (!window.confirm(`¿Enviar el cupón ${b.dataset.code} por WhatsApp a ${b.dataset.name}?`)) return;
+          b.disabled = true;
+          try {
+            await apiMesa('/api/arm/mesa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'send_coupon_wa',
+                customer_phone: b.dataset.phone,
+                customer_name: b.dataset.name,
+                coupon_code: b.dataset.code,
+              }),
+            });
+            showToast(`Cupón ${b.dataset.code} enviado a ${b.dataset.name}.`, 'success');
+          } catch (err) { showToast(err.message, 'error'); }
+          finally { b.disabled = false; }
+        });
+      });
+    }
+  }
+
   async function loadEmbeddedTables(silent = false) {
     const body = $('tblListBody');
     if (!body) return;
@@ -2141,6 +2405,14 @@
       if ($('tblMpForm') && $('tblMpForm').classList.contains('hidden')) {
         if ($('tblMpEnabled')) $('tblMpEnabled').checked = Boolean(mp.enabled);
       }
+
+      state.salonCalls = data.salon_calls || [];
+      state.cashRegister = data.cash_register || { is_open: false, current_shift: null, history: [] };
+      state.tenantCoupons = data.coupons || [];
+      state.frequentCustomers = data.frequent_customers || [];
+      renderTblSalonCalls();
+      renderTblCashBox();
+      renderTblLoyaltyBox();
 
       const flagged = data.flagged_orders || [];
       const curFlt = state.tableOrderFilter || 'all';
@@ -2481,6 +2753,48 @@
         `);
       }
       html.push('</div>');
+    }
+
+    // 4b. Patrón de Demanda (Días y Franjas Pico + Top platos)
+    const pk = report.peak_map;
+    if (pk && pk.total_events > 0) {
+      html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:2px;">Días y horas pico</div>');
+      const barsHtml = (pk.days || []).map((d) => `
+        <div style="display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;">
+          <div style="font-size:10.5px;font-weight:700;color:var(--text-soft);">${d.count}</div>
+          <div style="width:100%;max-width:26px;height:44px;background:var(--surface);border-radius:6px;display:flex;align-items:flex-end;overflow:hidden;border:1px solid var(--border);">
+            <div style="width:100%;height:${Math.max(8, d.pct)}%;background:${d.day === pk.busiest_day ? 'var(--emerald)' : 'rgba(59,130,246,0.65)'};border-radius:4px 4px 0 0;"></div>
+          </div>
+          <div style="font-size:10.5px;color:var(--muted);">${esc(d.day)}</div>
+        </div>
+      `).join('');
+      const topHtml = Array.isArray(report.top_items) && report.top_items.length
+        ? `<div style="font-size:11.5px;color:var(--text-soft);border-top:1px solid var(--border);padding-top:6px;"><b>Más pedidos:</b> ${report.top_items.map((t) => `${esc(t.name)} (${t.qty})`).join(' · ')}</div>`
+        : '';
+      html.push(`
+        <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12px;color:var(--text-soft);">Fuerte: <b>${esc(pk.busiest_day)}</b> · Tranquilo: <b>${esc(pk.slowest_day)}</b> · Pico: <b>${esc(pk.peak_slot)}</b></div>
+          <div style="display:flex;gap:6px;align-items:flex-end;">${barsHtml}</div>
+          ${topHtml}
+        </div>
+      `);
+    }
+
+    // 4c. Asesor Comercial IA (adaptado al rubro · día a día + incluido en el PDF)
+    const adv = report.ai_advisor;
+    if (adv && Array.isArray(adv.recommendations) && adv.recommendations.length > 0) {
+      html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#c084fc;margin-top:2px;">Asesor Comercial IA</div>');
+      html.push(`
+        <div style="background:var(--surface-elevated);border:1px solid rgba(168,85,247,0.38);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:7px;">
+          ${adv.headline ? `<div style="font-size:12.5px;font-weight:700;color:var(--text);">${esc(adv.headline)}</div>` : ''}
+          ${adv.recommendations.map((r, i) => `
+            <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+              <div style="font-size:12.5px;font-weight:700;color:#d8b4fe;">${i + 1}. ${esc(r.title)}</div>
+              <div style="font-size:12px;color:var(--text-soft);margin-top:2px;line-height:1.4;">${esc(r.action)}</div>
+            </div>
+          `).join('')}
+        </div>
+      `);
     }
 
     body.innerHTML = html.join('');
@@ -3115,6 +3429,27 @@
       on('btnCloseResultsModal', 'click', closeResultsModal);
       on('resultsModalBackdrop', 'click', (e) => { if (e.target === $('resultsModalBackdrop')) closeResultsModal(); });
       on('btnResRefresh', 'click', () => loadEmbeddedResults(false));
+      on('btnResGenAdvisor', 'click', async () => {
+        const btn = $('btnResGenAdvisor');
+        if (btn) { btn.disabled = true; btn.textContent = 'Analizando...'; }
+        try {
+          const days = Number(state.resultsDays || 90);
+          const r = await apiResults('/api/arm/results', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'generate_ai_advisor', days }),
+          });
+          if (state.lastResultsReport && r.advisor) {
+            state.lastResultsReport.ai_advisor = r.advisor;
+            renderResultsBody(state.lastResultsReport);
+          }
+          showToast(r.cached ? 'Mostrando sugerencias generadas recientemente.' : 'Sugerencias del Asesor IA actualizadas (incluidas en el PDF).', 'success');
+        } catch (err) {
+          showToast(err.message, 'error', 5500);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = '✦ Asesor IA'; }
+        }
+      });
       on('btnResToggleBaseline', 'click', () => {
         const el = $('resBaselineForm');
         if (el) el.classList.toggle('hidden');
@@ -3232,7 +3567,7 @@
         });
       });
       const toggleTblPanel = (targetId) => {
-        ['tblQrBox', 'tblCfgForm', 'tblMpForm'].forEach((id) => {
+        ['tblQrBox', 'tblCfgForm', 'tblMpForm', 'tblCashBox', 'tblLoyaltyBox'].forEach((id) => {
           const el = $(id);
           if (!el) return;
           if (id === targetId) el.classList.toggle('hidden');
@@ -3246,6 +3581,37 @@
       on('btnTblCfgCancel', 'click', () => toggleHidden('tblCfgForm', true));
       on('btnTblToggleMp', 'click', () => toggleTblPanel('tblMpForm'));
       on('btnTblMpCancel', 'click', () => toggleHidden('tblMpForm', true));
+      on('btnTblToggleCash', 'click', () => toggleTblPanel('tblCashBox'));
+      on('btnTblToggleLoyalty', 'click', () => toggleTblPanel('tblLoyaltyBox'));
+      on('btnTblLoyaltyClose', 'click', () => toggleHidden('tblLoyaltyBox', true));
+      on('tblCouponForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnCpnSave');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        const days = Array.from(document.querySelectorAll('.cpn-day-chk:checked')).map((c) => Number(c.value));
+        try {
+          await apiMesa('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'save_coupon',
+              code: $('inpCpnCode')?.value?.trim() || '',
+              discount_type: $('selCpnType')?.value || 'percent',
+              value: Number($('inpCpnVal')?.value || 10),
+              min_amount: Number($('inpCpnMin')?.value || 0),
+              max_uses: Number($('inpCpnMaxUses')?.value || 0),
+              valid_days: days,
+            }),
+          });
+          $('tblCouponForm').reset();
+          showToast('Cupón guardado.', 'success');
+          loadEmbeddedTables(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar cupón'; }
+        }
+      });
       on('btnTblMpCopyWh', 'click', async () => {
         if (!state.mpWebhookUrl) return;
         try {

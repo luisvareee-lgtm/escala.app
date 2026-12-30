@@ -40,7 +40,8 @@
       activeCat: 'Todas',
       search: '',
       cart: new Map(), // id -> qty
-      security: { require_pin: false, require_prepayment: false, mp_checkout_enabled: false },
+      security: { require_pin: false, require_prepayment: false, mp_checkout_enabled: false, has_active_coupons: false },
+      appliedCoupon: null,
       mpCheckoutUrl: '',
       paymentUrl: '',
       paymentAlias: '',
@@ -199,17 +200,38 @@
       show('dishBackdrop', false);
     }
 
+    function computeCartSubtotal() {
+      let total = 0;
+      let currency = 'ARS';
+      for (const [id, qty] of state.cart.entries()) {
+        const it = state.menu.find((m) => String(m.id) === String(id));
+        if (it && qty > 0) {
+          total += qty * it.price;
+          currency = it.currency || currency;
+        }
+      }
+      return { total, currency };
+    }
+
+    function refreshCheckoutTotal() {
+      const { total, currency } = computeCartSubtotal();
+      const c = state.appliedCoupon;
+      const finalAmt = c ? Math.max(0, total - (Number(c.discount_amount) || 0)) : total;
+      if ($('checkoutTotalLabel')) {
+        $('checkoutTotalLabel').textContent = c ? `Total (cupón ${c.code} -${fmtMoney(c.discount_amount, currency)})` : 'Total';
+      }
+      if ($('checkoutTotal')) $('checkoutTotal').textContent = fmtMoney(finalAmt, currency);
+    }
+
     function openCheckout() {
       const box = $('checkoutItems');
       if (!box) return;
-      let total = 0;
       let currency = 'ARS';
       const rows = [];
       for (const [id, qty] of state.cart.entries()) {
         const it = state.menu.find((m) => String(m.id) === String(id));
         if (!it || qty <= 0) continue;
         const line = qty * it.price;
-        total += line;
         currency = it.currency || currency;
         rows.push(`
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13.5px;">
@@ -220,7 +242,11 @@
       }
       box.innerHTML = rows.join('');
       if ($('checkoutTitle')) $('checkoutTitle').textContent = `Pedido · Mesa ${mesa}`;
-      if ($('checkoutTotal')) $('checkoutTotal').textContent = fmtMoney(total, currency);
+      state.appliedCoupon = null;
+      if ($('inpCouponCode')) $('inpCouponCode').value = '';
+      show('couponStatusMsg', false);
+      show('couponFieldWrap', Boolean(state.security.has_active_coupons));
+      refreshCheckoutTotal();
       show('pinFieldWrap', Boolean(state.security.require_pin));
       show('checkoutErr', false);
       show('checkoutBackdrop', true);
@@ -243,8 +269,50 @@
       };
       if ($('ordCodeLabel')) $('ordCodeLabel').textContent = `Mesa ${mesa} · Pedido #${order.order_number || ''}`;
       if ($('ordStatusTitle')) $('ordStatusTitle').textContent = titles[st] || 'Pedido recibido';
-      if ($('ordSummaryTxt')) $('ordSummaryTxt').textContent = order.items_summary || '';
-      if ($('ordTotalTxt')) $('ordTotalTxt').textContent = `Total: ${fmtMoney(order.total_amount, order.currency)}`;
+      const stepRank = st === 'delivered' ? 4 : (st === 'ready' ? 3 : (st === 'kitchen' ? 2 : (st === 'cancelled' ? 0 : 1)));
+      document.querySelectorAll('#ordStepper .step-item').forEach((el) => {
+        const n = Number(el.dataset.step || 0);
+        el.classList.toggle('done', stepRank > n);
+        el.classList.toggle('active', stepRank === n);
+      });
+
+      const etaEl = $('ordEtaPill');
+      if (etaEl) {
+        if (order.eta_ready_at && (st === 'kitchen' || st === 'pending_payment')) {
+          etaEl.textContent = `⏱ Listo aprox. a las ${order.eta_ready_at} (${order.eta_minutes} min)`;
+          show('ordEtaPill', true);
+        } else {
+          show('ordEtaPill', false);
+        }
+      }
+
+      const linesEl = $('ordTicketLines');
+      if (linesEl) {
+        const arr = Array.isArray(order.items) && order.items.length > 0 ? order.items : [];
+        if (arr.length > 0) {
+          linesEl.innerHTML = arr.map((it) => `
+            <div class="dt-row">
+              <span><b>${esc(it.qty || 1)}x</b> ${esc(it.name || '')}</span>
+              <span>${esc(fmtMoney(it.line_total || (it.unit_price * (it.qty || 1)), order.currency))}</span>
+            </div>
+          `).join('');
+          show('ordSummaryTxt', false);
+        } else {
+          linesEl.innerHTML = '';
+          if ($('ordSummaryTxt')) $('ordSummaryTxt').textContent = order.items_summary || '';
+          show('ordSummaryTxt', true);
+        }
+      }
+      const discEl = $('ordDiscountRow');
+      if (discEl) {
+        if (Number(order.discount_amount) > 0) {
+          discEl.innerHTML = `<span>Descuento ${order.coupon_code ? `(${esc(order.coupon_code)})` : ''}</span><span>-${esc(fmtMoney(order.discount_amount, order.currency))}</span>`;
+          show('ordDiscountRow', true);
+        } else {
+          show('ordDiscountRow', false);
+        }
+      }
+      if ($('ordTotalTxt')) $('ordTotalTxt').textContent = fmtMoney(order.total_amount, order.currency);
 
       const paySt = order.payment_status || '';
       const msgEl = $('ordMessageBox');
@@ -484,6 +552,7 @@
               customer_name: $('inpDinerName')?.value?.trim() || `Mesa ${mesa}`,
               payment_method: $('selPayMethod')?.value || 'efectivo',
               notes: $('inpOrderNotes')?.value?.trim() || '',
+              coupon_code: state.appliedCoupon?.code || '',
               client_fingerprint: getClientFingerprint(),
               items,
             }),
@@ -626,6 +695,116 @@
           $('revDoneMsg').textContent = 'Ya le avisamos al encargado, en un momento se acercan a tu mesa.';
         } finally {
           if (btn) { btn.disabled = false; btn.textContent = 'Necesito al mozo'; }
+        }
+      });
+    }
+
+    // Barra de salón (Llamar al mozo + Pedir la cuenta) y Cupón en Checkout (v51)
+    function showSalonBanner(msg, isErr = false) {
+      const box = $('salonFeedbackBox');
+      if (!box) return;
+      box.className = isErr ? 'alert-box alert-err' : 'alert-box alert-ok';
+      box.textContent = msg;
+      show('salonFeedbackBox', true);
+      setTimeout(() => show('salonFeedbackBox', false), 7000);
+    }
+
+    if ($('btnCallWaiter')) $('btnCallWaiter').addEventListener('click', () => show('waiterBackdrop', true));
+    if ($('btnCloseWaiter')) $('btnCloseWaiter').addEventListener('click', () => show('waiterBackdrop', false));
+    if ($('waiterBackdrop')) {
+      $('waiterBackdrop').addEventListener('click', (e) => {
+        if (e.target === $('waiterBackdrop')) show('waiterBackdrop', false);
+      });
+    }
+    document.querySelectorAll('.waiter-opt-btn').forEach((b) => {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const res = await fetch('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'call_waiter', slug, mesa, token, reason: b.dataset.reason || 'Asistencia en mesa' }),
+          });
+          const data = await res.json();
+          show('waiterBackdrop', false);
+          showSalonBanner(data.message || 'Ya avisamos al mozo.', !res.ok);
+        } catch {
+          showSalonBanner('No se pudo enviar el aviso. Probá de nuevo.', true);
+        } finally {
+          b.disabled = false;
+        }
+      });
+    });
+
+    if ($('btnRequestBill')) $('btnRequestBill').addEventListener('click', () => show('billBackdrop', true));
+    if ($('btnCloseBill')) $('btnCloseBill').addEventListener('click', () => show('billBackdrop', false));
+    if ($('billBackdrop')) {
+      $('billBackdrop').addEventListener('click', (e) => {
+        if (e.target === $('billBackdrop')) show('billBackdrop', false);
+      });
+    }
+    document.querySelectorAll('.bill-opt-btn').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const pay = b.dataset.pay || 'Efectivo';
+        b.disabled = true;
+        try {
+          const res = await fetch('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'request_bill', slug, mesa, token, payment_method: pay }),
+          });
+          const data = await res.json();
+          show('billBackdrop', false);
+          showSalonBanner(data.message || 'Ya avisamos que pedís la cuenta.', !res.ok);
+          if (/transferencia|mercado/i.test(pay) && state.activeOrder) {
+            show('menuView', false);
+            show('orderDoneView', true);
+            const pBox = $('payMesaBox');
+            if (pBox) pBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        } catch {
+          showSalonBanner('No se pudo enviar el pedido de cuenta.', true);
+        } finally {
+          b.disabled = false;
+        }
+      });
+    });
+
+    if ($('btnApplyCoupon')) {
+      $('btnApplyCoupon').addEventListener('click', async () => {
+        const code = $('inpCouponCode')?.value?.trim().toUpperCase() || '';
+        const msgEl = $('couponStatusMsg');
+        if (!code) return;
+        const btn = $('btnApplyCoupon');
+        btn.disabled = true;
+        btn.textContent = '...';
+        try {
+          const sub = computeCartSubtotal().total;
+          const res = await fetch('/api/arm/mesa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'validate_coupon', slug, mesa, token, code, subtotal: sub }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || 'Cupón inválido');
+          state.appliedCoupon = data;
+          if (msgEl) {
+            msgEl.style.color = 'var(--accent-dark)';
+            msgEl.textContent = `✓ Cupón ${data.code} aplicado (${data.label} · -${fmtMoney(data.discount_amount)})`;
+            show('couponStatusMsg', true);
+          }
+          refreshCheckoutTotal();
+        } catch (err) {
+          state.appliedCoupon = null;
+          if (msgEl) {
+            msgEl.style.color = '#b91c1c';
+            msgEl.textContent = err.message;
+            show('couponStatusMsg', true);
+          }
+          refreshCheckoutTotal();
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Aplicar';
         }
       });
     }
