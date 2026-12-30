@@ -401,10 +401,11 @@ export async function onRequestGet({ request, env }) {
     const orders = (await sbReq(
       env,
       'GET',
-      `arm_orders?select=*&tenant_id=eq.${encodeURIComponent(tenant.id)}&fulfillment_type=eq.table&created_at=gte.${encodeURIComponent(todayStart)}&order=created_at.desc&limit=120`
+      `arm_orders?select=*&tenant_id=eq.${encodeURIComponent(tenant.id)}&created_at=gte.${encodeURIComponent(todayStart)}&order=created_at.desc&limit=120`
     )) || [];
 
     const flaggedOrders = orders.filter((o) => o.order_status === 'fraud_review' || o.fraud_status === 'flagged');
+    const pendingPaymentOrders = orders.filter((o) => o.order_status === 'pending_payment' && o.fraud_status !== 'flagged');
     const activeOrders = orders.filter((o) => !['cancelled', 'delivered', 'fraud_review'].includes(o.order_status) && o.fraud_status !== 'flagged');
 
     const origin = new URL(request.url).origin;
@@ -426,12 +427,15 @@ export async function onRequestGet({ request, env }) {
         vertical: tenant.vertical || 'gastronomia',
       },
       guardrails,
+      require_payment_before_kitchen: Boolean(tenant.agent_config?.require_payment_before_kitchen),
       stats: {
         flagged_count: flaggedOrders.length,
+        pending_payment_count: pendingPaymentOrders.length,
         active_count: activeOrders.length,
         today_total: orders.length,
       },
       flagged_orders: flaggedOrders,
+      pending_payment_orders: pendingPaymentOrders,
       orders,
       table_links: tableLinks,
     });
@@ -697,6 +701,48 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, order: updated?.[0] || null });
     }
 
+    if (action === 'validate_payment_to_kitchen') {
+      const id = String(body.id || '').trim();
+      if (!id) return json({ ok: false, error: 'Falta id del pedido.' }, 400);
+      const updated = await sbReq(
+        env,
+        'PATCH',
+        `arm_orders?id=eq.${encodeURIComponent(id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`,
+        {
+          order_status: 'kitchen',
+          payment_status: 'paid',
+          updated_at: nowIso,
+        }
+      );
+      return json({ ok: true, order: updated?.[0] || null });
+    }
+
+    if (action === 'discard_order') {
+      const id = String(body.id || '').trim();
+      if (!id) return json({ ok: false, error: 'Falta id del pedido.' }, 400);
+      const updated = await sbReq(
+        env,
+        'PATCH',
+        `arm_orders?id=eq.${encodeURIComponent(id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`,
+        {
+          order_status: 'cancelled',
+          updated_at: nowIso,
+        }
+      );
+      return json({ ok: true, order: updated?.[0] || null });
+    }
+
+    if (action === 'delete_order') {
+      const id = String(body.id || '').trim();
+      if (!id) return json({ ok: false, error: 'Falta id del pedido.' }, 400);
+      await sbReq(
+        env,
+        'DELETE',
+        `arm_orders?id=eq.${encodeURIComponent(id)}&tenant_id=eq.${encodeURIComponent(tenant.id)}`
+      );
+      return json({ ok: true });
+    }
+
     if (action === 'update_table_order_status') {
       const id = String(body.id || '').trim();
       const status = String(body.status || '').trim();
@@ -731,6 +777,9 @@ export async function onRequestPost({ request, env }) {
       const nextCfg = {
         ...prevCfg,
         table_guardrails: nextGuardrails,
+        ...(body.require_payment_before_kitchen !== undefined
+          ? { require_payment_before_kitchen: Boolean(body.require_payment_before_kitchen) }
+          : {}),
       };
 
       await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {

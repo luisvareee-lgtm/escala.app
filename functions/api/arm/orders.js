@@ -14,6 +14,7 @@ const CORS_HEADERS = {
 
 const VALID_ORDER_STATUSES = [
   'pending_payment',
+  'fraud_review',
   'kitchen',
   'ready',
   'out_for_delivery',
@@ -193,9 +194,9 @@ function buildStatusNotificationText(tenant, order, nextStatus, { approvedPaymen
 
   if (nextStatus === 'delivered') {
     const cfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
-    const reviewUrl = String(cfg.reviews?.google_review_url || '').trim();
+    const reviewUrl = String(cfg.review_config?.google_review_url || cfg.reviews?.google_review_url || '').trim();
     if (includeReview && reviewUrl) {
-      return buildReviewSnippet(cfg.reviews?.message_template, order.customer_name, reviewUrl);
+      return buildReviewSnippet(cfg.review_config?.message_template || cfg.reviews?.message_template, order.customer_name, reviewUrl);
     }
     return `¡Pedido ${num} entregado! Muchas gracias por elegir ${tenant.name || 'nuestro local'}.`;
   }
@@ -275,7 +276,7 @@ export async function onRequestGet({ request, env }) {
 
     let query = `arm_orders?select=*&tenant_id=eq.${rawTenant.id}&order=created_at.desc&limit=120`;
     if (scope === 'active') {
-      query = `arm_orders?select=*&tenant_id=eq.${rawTenant.id}&order_status=in.(pending_payment,kitchen,ready,out_for_delivery)&order=created_at.asc&limit=100`;
+      query = `arm_orders?select=*&tenant_id=eq.${rawTenant.id}&order_status=in.(pending_payment,fraud_review,kitchen,ready,out_for_delivery)&order=created_at.asc&limit=100`;
     }
 
     const orders = (await sbReq(env, 'GET', query)) || [];
@@ -295,12 +296,12 @@ export async function onRequestGet({ request, env }) {
       const createdMs = new Date(o.created_at).getTime();
       const isToday = Number.isFinite(createdMs) && createdMs >= todayStartMs;
 
-      if (o.order_status === 'pending_payment') stats.pending_payment++;
+      if (o.order_status === 'pending_payment' || o.order_status === 'fraud_review') stats.pending_payment++;
       if (o.order_status === 'kitchen') stats.kitchen++;
       if (o.order_status === 'ready' || o.order_status === 'out_for_delivery') stats.ready_or_delivery++;
       if (o.order_status === 'delivered' && isToday) stats.delivered_today++;
 
-      if (isToday && o.order_status !== 'cancelled' && o.order_status !== 'pending_payment') {
+      if (isToday && !['cancelled', 'pending_payment', 'fraud_review'].includes(o.order_status)) {
         const amt = toNum(o.total_amount, 0);
         stats.total_sales_today += amt;
         if (String(o.payment_method || '').toLowerCase() === 'efectivo') {
@@ -314,7 +315,7 @@ export async function onRequestGet({ request, env }) {
     // Filtrar entregados/cancelados viejos en la vista "today" manteniendo siempre los activos aunque sean de anoche
     const visibleOrders = scope === 'today'
       ? orders.filter((o) => {
-          const isOpen = ['pending_payment', 'kitchen', 'ready', 'out_for_delivery'].includes(o.order_status);
+          const isOpen = ['pending_payment', 'fraud_review', 'kitchen', 'ready', 'out_for_delivery'].includes(o.order_status);
           const createdMs = new Date(o.created_at).getTime();
           return isOpen || (Number.isFinite(createdMs) && createdMs >= todayStartMs);
         })
@@ -329,8 +330,8 @@ export async function onRequestGet({ request, env }) {
         vertical: rawTenant.vertical || 'general',
         access_role: auth.role,
         review_config: {
-          google_review_url: cfg.reviews?.google_review_url || '',
-          message_template: cfg.reviews?.message_template || '',
+          google_review_url: cfg.review_config?.google_review_url || cfg.reviews?.google_review_url || '',
+          message_template: cfg.review_config?.message_template || cfg.reviews?.message_template || '',
         },
       },
       orders: visibleOrders,
@@ -384,7 +385,7 @@ export async function onRequestPost({ request, env }) {
       }
 
       const paymentMethod = String(body.payment_method || 'efectivo').toLowerCase();
-      const isTransferPending = paymentMethod === 'transferencia' && body.payment_status === 'pending';
+      const isTransferPending = ['transferencia', 'mercadopago'].includes(paymentMethod) && body.payment_status === 'pending';
       const paymentStatus = VALID_PAYMENT_STATUSES.includes(body.payment_status)
         ? body.payment_status
         : (paymentMethod === 'efectivo' ? 'cash_on_delivery' : 'paid');
@@ -442,6 +443,41 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, order: updated?.[0] || order });
     }
 
+    if (action === 'discard_order') {
+      const discardPatch = {
+        order_status: 'cancelled',
+        updated_at: nowIso,
+      };
+      if ('fraud_status' in order && (order.order_status === 'fraud_review' || order.fraud_status === 'flagged')) {
+        discardPatch.fraud_status = 'rejected';
+      }
+      if (order.payment_status === 'pending' || order.payment_status === 'proof_sent') {
+        discardPatch.payment_status = 'rejected';
+      }
+
+      let waResult = { ok: false, skipped: true };
+      if (body.notifyCustomer === true && order.customer_phone) {
+        const msgText = buildStatusNotificationText(tenant, order, 'cancelled');
+        const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
+        const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
+        if (msgText && phoneNumberId && accessToken) {
+          waResult = await sendWaText(phoneNumberId, accessToken, order.customer_phone, msgText);
+        }
+      }
+
+      const updated = await sbReq(env, 'PATCH', `arm_orders?id=eq.${order.id}&tenant_id=eq.${tenant.id}`, discardPatch);
+      return json({
+        ok: true,
+        order: updated?.[0] || { ...order, ...discardPatch },
+        notified: Boolean(waResult.ok),
+      });
+    }
+
+    if (action === 'delete_order') {
+      await sbReq(env, 'DELETE', `arm_orders?id=eq.${order.id}&tenant_id=eq.${tenant.id}`);
+      return json({ ok: true, deletedId: order.id });
+    }
+
     if (action === 'update_payment') {
       const nextPayment = String(body.payment_status || '').trim();
       if (!VALID_PAYMENT_STATUSES.includes(nextPayment)) {
@@ -467,6 +503,10 @@ export async function onRequestPost({ request, env }) {
       };
       if (approvedPayment) {
         patch.payment_status = 'paid';
+        if ('fraud_status' in order && (order.order_status === 'fraud_review' || order.fraud_status === 'flagged')) {
+          patch.fraud_status = 'approved';
+          if ('approved_at' in order) patch.approved_at = nowIso;
+        }
       } else if (nextStatus === 'delivered' && order.payment_status === 'cash_on_delivery') {
         patch.payment_status = 'paid';
       }

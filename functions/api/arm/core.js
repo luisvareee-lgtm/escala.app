@@ -1,4 +1,4 @@
-// Motor ARM Core v3.9 (Corralón Glosario Obra + Presupuesto PDF Nativo WA) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.10 (Fix Fallback Rubros + Anti-Duplicado Comandas + Pago antes de Cocina) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -835,6 +835,21 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
             },
           },
           required: ['items_summary', 'total_amount', 'fulfillment_type', 'payment_method'],
+        },
+      },
+    });
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'cancel_order',
+        description:
+          'Cancela/descarta el pedido pendiente o reciente del cliente cuando avisa que ya no va a pedir o cancela antes de abonar, para que no llegue a cocina.',
+        parameters: {
+          type: 'object',
+          properties: {
+            reason: { type: 'string', description: 'Motivo breve de la cancelación.' },
+          },
+          required: [],
         },
       },
     });
@@ -2050,45 +2065,91 @@ async function executeArmTool(env, toolName, args, ctx) {
       ctx.collectedSlots?.gustos_detalle ? `Gustos: ${ctx.collectedSlots.gustos_detalle}` : '',
     ].filter(Boolean).join(' · ');
 
+    const requireApprovalAll = Boolean(ctx.tenant?.agent_config?.require_payment_before_kitchen);
+    const goesStraightToKitchen = isCash && !requireApprovalAll;
+    const targetOrderStatus = goesStraightToKitchen ? 'kitchen' : 'pending_payment';
+    const targetPaymentStatus = isCash ? 'cash_on_delivery' : 'pending';
+
+    const orderPayload = {
+      customer_name: ctx.contactName || null,
+      customer_phone: ctx.externalUserId || null,
+      items: rawItems,
+      items_summary: itemsSummary,
+      subtotal,
+      shipping_cost: shippingCost,
+      discount_amount: discountAmount,
+      total_amount: totalAmount,
+      currency: String(args.currency || ctx.lastCalculation?.currency || 'ARS').toUpperCase(),
+      fulfillment_type: fulfillmentType,
+      delivery_address: String(args.delivery_address || ctx.collectedSlots?.direccion || ctx.collectedSlots?.localidad || '').trim() || null,
+      payment_method: paymentMethod,
+      payment_cash_with: cashWith,
+      payment_status: targetPaymentStatus,
+      order_status: targetOrderStatus,
+      notes: extraNotes || null,
+      updated_at: new Date().toISOString(),
+    };
+
     try {
-      const createdOrderRows = await supabaseRest(env, 'arm_orders', {
-        method: 'POST',
-        prefer: 'return=representation',
-        body: {
-          tenant_id: ctx.tenantId,
-          conversation_id: ctx.conversationId,
-          contact_id: ctx.contactId,
-          customer_name: ctx.contactName || null,
-          customer_phone: ctx.externalUserId || null,
-          items: rawItems,
-          items_summary: itemsSummary,
-          subtotal,
-          shipping_cost: shippingCost,
-          discount_amount: discountAmount,
-          total_amount: totalAmount,
-          currency: String(args.currency || ctx.lastCalculation?.currency || 'ARS').toUpperCase(),
-          fulfillment_type: fulfillmentType,
-          delivery_address: String(args.delivery_address || ctx.collectedSlots?.direccion || ctx.collectedSlots?.localidad || '').trim() || null,
-          payment_method: paymentMethod,
-          payment_cash_with: cashWith,
-          payment_status: isCash ? 'cash_on_delivery' : 'pending',
-          order_status: isCash ? 'kitchen' : 'pending_payment',
-          notes: extraNotes || null,
-          updated_at: new Date().toISOString(),
+      // ANTI-DUPLICACIÓN v39: si esta conversación ya generó una comanda abierta en los últimos 15 min, ACTUALIZARLA en vez de duplicar (#101/#102)
+      const dupWindowIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+      const existingRecent = (await supabaseRest(env, 'arm_orders', {
+        params: {
+          select: 'id,order_number,order_status,payment_status,created_at',
+          tenant_id: `eq.${ctx.tenantId}`,
+          conversation_id: `eq.${ctx.conversationId}`,
+          order_status: 'in.(pending_payment,kitchen)',
+          created_at: `gte.${dupWindowIso}`,
+          order: 'created_at.desc',
+          limit: '1',
         },
-      });
-      const orderRow = Array.isArray(createdOrderRows) ? createdOrderRows[0] : null;
+      }).catch(() => [])) || [];
+
+      let orderRow = null;
+      let updatedExisting = false;
+
+      if (existingRecent[0]?.id) {
+        const keepStatus = existingRecent[0].order_status === 'kitchen' && goesStraightToKitchen
+          ? 'kitchen'
+          : targetOrderStatus;
+        const patched = await supabaseRest(env, 'arm_orders', {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          params: { id: `eq.${existingRecent[0].id}` },
+          body: {
+            ...orderPayload,
+            order_status: keepStatus,
+          },
+        });
+        orderRow = Array.isArray(patched) ? patched[0] : existingRecent[0];
+        updatedExisting = true;
+      } else {
+        const createdOrderRows = await supabaseRest(env, 'arm_orders', {
+          method: 'POST',
+          prefer: 'return=representation',
+          body: {
+            tenant_id: ctx.tenantId,
+            conversation_id: ctx.conversationId,
+            contact_id: ctx.contactId,
+            ...orderPayload,
+          },
+        });
+        orderRow = Array.isArray(createdOrderRows) ? createdOrderRows[0] : null;
+      }
+
       ctx.lastOrderId = orderRow?.id || null;
       ctx.lastOrderNumber = orderRow?.order_number || null;
+      ctx.lastOrderStatus = orderRow?.order_status || targetOrderStatus;
 
       return JSON.stringify({
         ok: true,
+        updated_existing: updatedExisting,
         order_number: orderRow?.order_number || null,
-        order_status: orderRow?.order_status || (isCash ? 'kitchen' : 'pending_payment'),
-        payment_status: orderRow?.payment_status || (isCash ? 'cash_on_delivery' : 'pending'),
-        instruction: isCash
-          ? `Comanda #${orderRow?.order_number || ''} enviada directo a cocina (pago en efectivo contra entrega). Avisale al cliente con naturalidad.`
-          : `Comanda #${orderRow?.order_number || ''} creada en "Por validar pago". Si todavía no envió comprobante, pasale los datos de pago del catálogo y pedile el comprobante para mandarlo a cocina.`,
+        order_status: ctx.lastOrderStatus,
+        payment_status: orderRow?.payment_status || targetPaymentStatus,
+        instruction: ctx.lastOrderStatus === 'kitchen'
+          ? `Comanda #${orderRow?.order_number || ''} ${updatedExisting ? 'actualizada' : 'enviada a cocina'} (pago en efectivo contra entrega). Confirmale al cliente de forma clara y cálida el resumen, dirección y total.`
+          : `Comanda #${orderRow?.order_number || ''} ${updatedExisting ? 'actualizada' : 'registrada'} en estado "Por validar pago" (TODAVÍA NO entró a cocina). NUNCA digas "ya lo mandé a cocina": pasale los datos de pago del catálogo y aclarale que apenas envíe el comprobante y el local lo confirme, pasa directo a cocina.`,
       });
     } catch (err) {
       return JSON.stringify({
@@ -2096,6 +2157,47 @@ async function executeArmTool(env, toolName, args, ctx) {
         note: `No se pudo registrar en arm_orders (${err.message}). Continuá normalmente con escalate_to_human.`,
       });
     }
+  }
+
+  if (toolName === 'cancel_order') {
+    if (!ctx.kitchenKdsEnabled) {
+      return JSON.stringify({ ok: false, note: 'El módulo de comandas no está activo en este negocio.' });
+    }
+    const recentIso = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    const openOrders = (await supabaseRest(env, 'arm_orders', {
+      params: {
+        select: 'id,order_number,order_status',
+        tenant_id: `eq.${ctx.tenantId}`,
+        conversation_id: `eq.${ctx.conversationId}`,
+        order_status: 'in.(pending_payment,kitchen)',
+        created_at: `gte.${recentIso}`,
+        order: 'created_at.desc',
+        limit: '3',
+      },
+    }).catch(() => [])) || [];
+
+    if (!openOrders.length) {
+      return JSON.stringify({ ok: false, message: 'No encontré ningún pedido pendiente tuyo para cancelar.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    for (const o of openOrders) {
+      await supabaseRest(env, 'arm_orders', {
+        method: 'PATCH',
+        params: { id: `eq.${o.id}` },
+        body: {
+          order_status: 'cancelled',
+          notes: `Cancelado por cliente vía WhatsApp${args.reason ? `: ${String(args.reason).slice(0, 120)}` : ''}`,
+          updated_at: nowIso,
+        },
+      }).catch(() => {});
+    }
+
+    return JSON.stringify({
+      ok: true,
+      cancelled_order_number: openOrders[0].order_number || null,
+      instruction: `Pedido #${openOrders[0].order_number || ''} cancelado y descartado (no entrará a cocina). Avisale amablemente al cliente que quedó anulado.`,
+    });
   }
 
   if (toolName === 'send_intake_flow') {
@@ -2252,6 +2354,7 @@ async function executeArmTool(env, toolName, args, ctx) {
             ? 'transferencia'
             : (/mercado|mp/.test(payRaw) ? 'mercadopago' : 'efectivo');
           const isCash = paymentMethod === 'efectivo';
+          const goesKitchen = isCash && !Boolean(ctx.tenant?.agent_config?.require_payment_before_kitchen);
           const modRaw = String(ctx.collectedSlots?.modalidad || 'delivery').toLowerCase();
           const fulfillmentType = /retir|local/.test(modRaw) ? 'pickup' : 'delivery';
           const fallbackItems = (ctx.lastCalculation?.breakdown || []).map((b) => ({
@@ -2281,7 +2384,7 @@ async function executeArmTool(env, toolName, args, ctx) {
               delivery_address: String(ctx.collectedSlots?.direccion || ctx.collectedSlots?.localidad || '').trim() || null,
               payment_method: paymentMethod,
               payment_status: isCash ? 'cash_on_delivery' : 'pending',
-              order_status: isCash ? 'kitchen' : 'pending_payment',
+              order_status: goesKitchen ? 'kitchen' : 'pending_payment',
               notes: ctx.collectedSlots?.gustos_detalle ? `Gustos: ${ctx.collectedSlots.gustos_detalle}` : (ctx.collectedSlots?.notas_adicionales || null),
               updated_at: new Date().toISOString(),
             },
@@ -2329,7 +2432,7 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
   const agendaRule = hasAppointments
     ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y Si el cliente pide cancelar su turno confirmado, usá "cancel_appointment". Si pide cambiarlo, llamá a "get_available_slots" para mostrarle los horarios reales. NUNCA llames a "escalate_to_human" para agendar, reprogramar o cancelar turnos normales.'
     : (hasKitchenKds
-        ? '4. Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". NUNCA ejecutes "create_order" ni "escalate_to_human" en el mismo turno en que todavía preguntás si confirma.'
+        ? '4. COMANDAS Y REGLA ESTRICTA DE PAGO ANTES DE COCINA: Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". Si el pago es transferencia/Mercado Pago, NUNCA digas que ya entró a cocina: aclarale que el pedido queda en espera hasta recibir y confirmar el comprobante. Si el cliente cancela o avisa que no va a abonar, usá "cancel_order". NUNCA ejecutes "create_order" en el mismo turno en que todavía preguntás si confirma.'
         : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.');
 
   const voiceSection = voiceEligible
@@ -3315,6 +3418,7 @@ export async function runArmOrchestrator(env, input) {
     lastCalculation: null,
     lastOrderId: null,
     lastOrderNumber: null,
+    lastOrderStatus: null,
     lastAppointmentId: null,
     interactivePayload: null,
     secondaryInteractivePayload: null,
@@ -3328,7 +3432,8 @@ export async function runArmOrchestrator(env, input) {
   let finalReply = '';
   let modelUsed = '';
 
-  for (let turn = 0; turn < 4; turn++) {
+  const MAX_LLM_TURNS = 6;
+  for (let turn = 0; turn < MAX_LLM_TURNS; turn++) {
     let json = null;
     let lastError = '';
 
@@ -3349,8 +3454,7 @@ export async function runArmOrchestrator(env, input) {
               model: candidateModel,
               temperature: 0.35,
               messages,
-              tools,
-              tool_choice: 'auto',
+              ...(turn < MAX_LLM_TURNS - 1 ? { tools, tool_choice: 'auto' } : {}),
             }),
           });
 
@@ -3521,14 +3625,26 @@ export async function runArmOrchestrator(env, input) {
     }
   }
 
-  // 7d. Nunca devolver respuesta vacía si se ejecutaron herramientas (evita silencios en WhatsApp)
+  // 7d. Nunca devolver respuesta vacía si se ejecutaron herramientas (100% adaptado a cada rubro — v39)
   if (!finalReply) {
-    if (toolCtx.lastAppointmentId) {
+    if (toolCtx.lastOrderNumber) {
+      finalReply = toolCtx.lastOrderStatus === 'pending_payment'
+        ? `¡Listo! Registré tu pedido *#${toolCtx.lastOrderNumber}* pendiente de pago. Apenas envíes el comprobante y lo confirmemos, pasa directo a cocina.`
+        : `¡Listo! Tu pedido *#${toolCtx.lastOrderNumber}* ya quedó confirmado y en marcha. Cualquier novedad avisame por acá.`;
+    } else if (toolCtx.documentPayload) {
+      finalReply = '¡Listo! Ahí te adjunté el presupuesto oficial en PDF con todo el detalle.';
+    } else if (toolCtx.lastAppointmentId) {
       finalReply = '¡Listo! Tu turno ya quedó registrado en nuestra agenda. Cualquier cambio avisame por acá.';
     } else if (toolCtx.interactivePayload) {
-      finalReply = 'Ahí te dejo el botón para que elijas el día y horario disponible que mejor te quede.';
+      finalReply = isQueueOnlyMode
+        ? 'Ahí te dejé las opciones de la fila virtual acá abajo.'
+        : 'Ahí te dejé el botón acá abajo para que elijas la opción que mejor te quede.';
+    } else if (toolCtx.kitchenKdsEnabled) {
+      finalReply = 'Recibí tu mensaje. ¿Me confirmás el detalle del pedido, si es delivery (con dirección) o retiro, y cómo vas a abonar?';
+    } else if (toolCtx.appointmentsEnabled) {
+      finalReply = 'Recibí tu mensaje. ¿Me confirmás qué día y horario te queda mejor así lo dejamos agendado?';
     } else {
-      finalReply = 'Recibí tu mensaje. ¿Me confirmás qué día y horario te queda mejor así lo dejo agendado?';
+      finalReply = 'Recibí tu mensaje. Contame qué necesitás y lo vemos al instante.';
     }
   }
 
