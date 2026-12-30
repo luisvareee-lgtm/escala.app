@@ -1,4 +1,4 @@
-// Motor ARM Core v3.13 (Post-Servicio Mesa: Check-in + Carta + Reseña) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
+// Motor ARM Core v3.14 (Barbería Fila Virtual Pura + Nombre Obligatorio + ETA Exacto) - Audios rápidos (sin doble debounce) + Agenda real (arm_appointments) + Intake Veterinaria + Comandas (arm_orders)
 import {
   buildVerticalPromptSection,
   getVerticalProfile,
@@ -36,12 +36,20 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
 const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos']);
 
+function hasRealCustomerName(name) {
+  const s = String(name || '').trim();
+  if (s.length < 2) return false;
+  if (/^(cliente|usuario|user|sin\s+nombre|anonimo|an[oó]nimo|invitado|\d+)$/i.test(s)) return false;
+  return /[a-zA-ZáéíóúñÁÉÍÓÚÑ]{2,}/.test(s);
+}
+
 function isAppointmentsEnabled(tenant) {
   if (!tenant) return false;
   const vertical = String(tenant.vertical || '').toLowerCase().trim();
   const nameAndSlug = `${tenant.name || ''} ${tenant.slug || ''}`;
-  // Candado estricto: nunca activar en gastronomía, corralón ni bazar
+  // Candado estricto: nunca activar agenda programada en gastronomía, corralón, bazar NI en locales con Fila Virtual activa
   if (NON_AGENDA_RE.test(vertical) || (getEnabledModules(tenant)?.kitchen_kds === true)) return false;
+  if (isVirtualQueueEnabled(tenant)) return false;
   if (APPOINTMENT_VERTICALS.has(vertical)) return true;
   if (AGENDA_HINT_RE.test(vertical) || AGENDA_HINT_RE.test(nameAndSlug)) return true;
   const rawMods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
@@ -536,14 +544,16 @@ function buildQueueBarberPickerInteractive(tenantName, qCfg, stats) {
 function buildQueueTicketButtonsInteractive(ticket, tenantName, ahead, etaMin, notifyAhead = 2, profile = 'barber') {
   const isRest = profile === 'restaurant_waitlist';
   const icon = isRest ? '🍽️' : '💈';
+  const cleanName = hasRealCustomerName(ticket.customer_name) ? ` · ${ticket.customer_name}` : '';
   const prefTxt = isRest
-    ? (ticket.barber_preference && ticket.barber_preference !== 'Cualquiera' ? `Mesa: *${ticket.barber_preference}*` : 'Mesa disponible')
-    : (ticket.barber_preference && ticket.barber_preference !== 'Cualquiera' ? `con *${ticket.barber_preference}*` : 'con *el primero libre*');
+    ? (ticket.barber_preference && ticket.barber_preference !== 'Cualquiera' ? `Mesa ${ticket.barber_preference}` : 'Mesa disponible')
+    : (ticket.barber_preference && ticket.barber_preference !== 'Cualquiera' ? `con *${ticket.barber_preference}*` : 'con el primero libre');
   const unitSing = isRest ? 'grupo' : 'persona';
   const unitPlur = isRest ? 'grupos' : 'personas';
   const aheadTxt = ahead === 0
     ? (isRest ? 'son el próximo grupo en pasar' : 'sos el próximo en pasar')
     : (ahead === 1 ? `tenés *1 ${unitSing}* delante` : `tenés *${ahead} ${unitPlur}* delante`);
+  const etaTxt = etaMin > 0 ? `, unos ${etaMin} min aprox.` : ', pasás enseguida.';
   const waitHint = isRest
     ? `No hace falta esperar en la vereda: te aviso por acá cuando falten ${notifyAhead} grupos y cuando tu mesa esté lista.`
     : `No hace falta esperar sentado: te aviso por acá cuando falten ${notifyAhead} turnos.`;
@@ -551,7 +561,7 @@ function buildQueueTicketButtonsInteractive(ticket, tenantName, ahead, etaMin, n
   return {
     type: 'button',
     body: {
-      text: `${icon} *Turno #${ticket.ticket_number}* en *${tenantName}* (${prefTxt})\nAhora ${aheadTxt} (~${etaMin} min aprox.).\n\n${waitHint} Podés consultar tu posición cuando quieras:`,
+      text: `${icon} *Turno #${ticket.ticket_number}${cleanName}* — ${tenantName}, ${prefTxt}\nAhora ${aheadTxt}${etaTxt}\n\n${waitHint}`,
     },
     action: {
       buttons: [
@@ -961,14 +971,14 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
         parameters: {
           type: 'object',
           properties: {
-            customer_name: { type: 'string', description: 'Nombre del cliente si lo dijo.' },
+            customer_name: { type: 'string', description: 'Nombre de pila REAL del cliente (OBLIGATORIO preguntarlo antes si todavía no se conoce; nunca pongas "Cliente").' },
             barber_preference: {
               type: 'string',
               description: 'Nombre del barbero elegido, "Cualquiera" si dijo el primero libre, o vacío si aún no eligió.',
             },
             service_title: { type: 'string', description: 'Servicio (ej: Corte, Corte y barba).' },
           },
-          required: [],
+          required: ['customer_name'],
         },
       },
     });
@@ -1686,17 +1696,40 @@ async function executeArmTool(env, toolName, args, ctx) {
     const qDate = getTodayArgentinaDate();
     const qCfg = getQueueConfig(ctx.tenant);
     const chosenBarber = String(args.barber_preference || '').trim();
-    const customerName = String(args.customer_name || ctx.contactName || 'Cliente').trim();
+    const rawArgName = String(args.customer_name || '').trim();
+    const customerName = hasRealCustomerName(rawArgName)
+      ? rawArgName
+      : (hasRealCustomerName(ctx.contactName) ? String(ctx.contactName).trim() : '');
     const serviceTitle = String(args.service_title || qCfg.default_service || 'Corte').trim();
 
-    if (customerName && customerName !== 'Cliente') {
-      ctx.contactName = customerName;
-      await supabaseRest(env, 'arm_contacts', {
+    if (!customerName) {
+      // Guardar intención pendiente para que apenas responda su nombre entre directo a la fila
+      const nextSlots = {
+        ...ctx.collectedSlots,
+        pending_queue_join: true,
+        pending_queue_barber: chosenBarber || '',
+        pending_queue_service: serviceTitle,
+      };
+      ctx.collectedSlots = nextSlots;
+      await supabaseRest(env, 'arm_conversations', {
         method: 'PATCH',
-        params: { id: `eq.${ctx.contactId}` },
-        body: { full_name: customerName, last_interaction_at: new Date().toISOString() },
+        params: { id: `eq.${ctx.conversationId}` },
+        body: { collected_slots: nextSlots, updated_at: new Date().toISOString() },
       }).catch(() => {});
+      return JSON.stringify({
+        ok: false,
+        needs_name: true,
+        instruction:
+          'Todavía no sabés el nombre del cliente. NO lo anotes como "Cliente": pedile su nombre de pila en 1 línea amable y directa para sumarlo a la fila (ej: "¿Cómo es tu nombre así te anoto en la fila?").',
+      });
     }
+
+    ctx.contactName = customerName;
+    await supabaseRest(env, 'arm_contacts', {
+      method: 'PATCH',
+      params: { id: `eq.${ctx.contactId}` },
+      body: { full_name: customerName, last_interaction_at: new Date().toISOString() },
+    }).catch(() => {});
 
     const tickets = (await supabaseRest(env, 'arm_queue_tickets', {
       params: {
@@ -1756,13 +1789,15 @@ async function executeArmTool(env, toolName, args, ctx) {
       qCfg.notify_when_ahead,
       qCfg.profile
     );
+    ctx.suppressTextBubble = true;
 
     return JSON.stringify({
       ok: true,
       ticket_number: res.ticket.ticket_number,
+      customer_name: res.ticket.customer_name,
       ahead: res.ahead,
       eta_min: res.etaMin,
-      instruction: 'Turno en fila virtual creado con éxito y tarjeta interactiva encolada con botones "Ver mi posición" y "Salir de la fila". Respondé en 1 sola línea corta de confirmación (no repitas todo el texto de la tarjeta).',
+      instruction: 'Turno creado y tarjeta completa encolada. Devolvé una confirmación mínima (se enviará directamente la tarjeta interactiva sin duplicar texto).',
     });
   }
 
@@ -2495,9 +2530,11 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
   const requiredSlots = Array.isArray(config?.qualification?.required_slots)
     ? config.qualification.required_slots
     : [];
-  const missingSlots = requiredSlots.filter(
-    (s) => !collectedSlots || !collectedSlots[s.key] || String(collectedSlots[s.key]).trim() === ''
-  );
+  const isQueueMode = isVirtualQueueEnabled(tenant);
+  const missingSlots = requiredSlots.filter((s) => {
+    if (isQueueMode && /fecha|dia|día|hora|horario|franja|turno/i.test(String(s?.key || ''))) return false;
+    return !collectedSlots || !collectedSlots[s.key] || String(collectedSlots[s.key]).trim() === '';
+  });
   const localNow = getLocalDateTimeString(config?.business_hours?.timezone);
   const enabledModules = getEnabledModules(tenant);
   const hasCatalog = enabledModules.catalog_search;
@@ -2511,11 +2548,13 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
     ? `\nFORMULARIO NATIVO WHATSAPP FLOW ACTIVO (PRIORIDAD MÁXIMA):\n- Apenas el cliente pida un turno, baño, consulta o visita y todavía no haya completado el formulario (flow_completed_at vacío), ejecutá OBLIGATORIAMENTE la herramienta "send_intake_flow" en ESTE turno.\n- NO le pidas raza, peso, bozal, DNI ni dirección por mensajes separados ni llames a "get_available_slots" antes del formulario: el botón "${flowCfgPrompt.flow_cta}" junta todo en 15 segundos y enseguida dispara los horarios reales.\n`
     : '';
   const vetSection = `${flowPriorityRule}${serviceIntakeText ? `\n${serviceIntakeText}\n` : ''}`;
-  const agendaRule = hasAppointments
+  const agendaRule = isQueueMode
+    ? '4. FILA VIRTUAL POR ORDEN DE LLEGADA (PRIORIDAD MÁXIMA):\n   - Este negocio atiende por ORDEN DE LLEGADA con fila virtual (NO tiene agenda de días ni horarios programados). NUNCA preguntes "¿qué día y franja horaria te queda cómoda?".\n   - Cuando consulten precios o disponibilidad, llamá SIEMPRE a "get_queue_status" junto con "search_knowledge" para informar el precio y cuánta espera hay ahora mismo.\n   - Antes de anotar a alguien en la fila con "join_virtual_queue", asegurate de conocer su nombre de pila real; si no lo sabés, preguntáselo primero en 1 línea y recién ahí ejecutá "join_virtual_queue".'
+    : (hasAppointments
     ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y Si el cliente pide cancelar su turno confirmado, usá "cancel_appointment". Si pide cambiarlo, llamá a "get_available_slots" para mostrarle los horarios reales. NUNCA llames a "escalate_to_human" para agendar, reprogramar o cancelar turnos normales.'
     : (hasKitchenKds
         ? '4. COMANDAS Y REGLA ESTRICTA DE PAGO ANTES DE COCINA: Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". Si el pago es transferencia/Mercado Pago, NUNCA digas que ya entró a cocina: aclarale que el pedido queda en espera hasta recibir y confirmar el comprobante. Si el cliente cancela o avisa que no va a abonar, usá "cancel_order". NUNCA ejecutes "create_order" en el mismo turno en que todavía preguntás si confirma.'
-        : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.');
+        : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.'));
 
   const voiceSection = voiceEligible
     ? `
@@ -2928,6 +2967,7 @@ export async function runArmOrchestrator(env, input) {
         secondaryInteractivePayload: null,
         locationPayload: null,
         documentPayload: null,
+    suppressTextBubble: false,
         collectedSlots: prevSlots,
         voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
         debug: { fastPath: 'awaiting_receipt_image' },
@@ -3107,10 +3147,123 @@ export async function runArmOrchestrator(env, input) {
         return saveAiAndReturn(`Turno #${mine.ticket_number}: ${ahead} delante (~${etaMin} min).`, card, { skipBubble: true });
       }
 
+      // Q0) Si estábamos esperando únicamente el nombre para anotarlo en la fila virtual
+      if (currentSlots.pending_queue_join === true && !/\[q_|\[rev_/i.test(effectiveMessage)) {
+        const rawClean = effectiveMessage
+          .replace(/^(?:me\s+llamo|soy|mi\s+nombre\s+es|nombre:?)\s+/i, '')
+          .replace(/[.!,]+$/g, '')
+          .trim();
+        const isAbort = /^(?:no|nada|cancelar|dej[aá]|despu[eé]s|otro\s+d[ií]a|no\s+gracias)/i.test(rawClean);
+        const wordCount = rawClean ? rawClean.split(/\s+/).length : 0;
+
+        if (isAbort) {
+          const cleared = { ...currentSlots, pending_queue_join: false, pending_queue_barber: '', pending_queue_service: '' };
+          conversation.collected_slots = cleared;
+          await supabaseRest(env, 'arm_conversations', {
+            method: 'PATCH',
+            params: { id: `eq.${conversation.id}` },
+            body: { collected_slots: cleared, updated_at: new Date().toISOString() },
+          }).catch(() => {});
+          return saveAiAndReturn('¡Sin problema! Cuando quieras pasar, escribime y vemos cómo está la fila.');
+        }
+
+        if (hasRealCustomerName(rawClean) && wordCount <= 3 && !rawClean.includes('?') && rawClean.length <= 36) {
+          const formattedName = rawClean
+            .split(/\s+/)
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+            .join(' ');
+          const nowIso = new Date().toISOString();
+          contact.full_name = formattedName;
+          await supabaseRest(env, 'arm_contacts', {
+            method: 'PATCH',
+            params: { id: `eq.${contact.id}` },
+            body: { full_name: formattedName, last_interaction_at: nowIso },
+          }).catch(() => {});
+
+          const pendingBarber = String(currentSlots.pending_queue_barber || '').trim();
+          const pendingSvc = String(currentSlots.pending_queue_service || qCfg.default_service || 'Corte').trim();
+          const cleared = { ...currentSlots, pending_queue_join: false, pending_queue_barber: '', pending_queue_service: '' };
+          conversation.collected_slots = cleared;
+          await supabaseRest(env, 'arm_conversations', {
+            method: 'PATCH',
+            params: { id: `eq.${conversation.id}` },
+            body: { collected_slots: cleared, updated_at: nowIso },
+          }).catch(() => {});
+
+          if (qCfg.barbers.length >= 2 && !pendingBarber) {
+            const allToday = (await supabaseRest(env, 'arm_queue_tickets', {
+              params: {
+                select: 'id,ticket_number,customer_phone,barber_preference,status',
+                tenant_id: `eq.${tenant.id}`,
+                queue_date: `eq.${qDate}`,
+                status: 'in.(waiting,called,in_chair)',
+                order: 'ticket_number.asc',
+                limit: '100',
+              },
+            }).catch(() => [])) || [];
+            const stats = getTodayQueueStats(allToday, qCfg);
+            const picker = buildQueueBarberPickerInteractive(tenant.name || 'el local', qCfg, stats);
+            return saveAiAndReturn(`¡Gracias ${formattedName}! Elegí con quién preferís atenderte:`, picker, { skipBubble: true });
+          }
+
+          const res = await createQueueTicket(env, tenant, {
+            customerName: formattedName,
+            customerPhone: input.externalUserId || null,
+            conversationId: conversation.id,
+            barberPreference: pendingBarber || qCfg.barbers[0] || 'Cualquiera',
+            serviceTitle: pendingSvc,
+            source: 'whatsapp',
+          });
+          const card = buildQueueTicketButtonsInteractive(
+            res.ticket,
+            tenant.name || 'el local',
+            res.ahead,
+            res.etaMin,
+            qCfg.notify_when_ahead,
+            qCfg.profile
+          );
+          return saveAiAndReturn(
+            `Turno #${res.ticket.ticket_number} asignado a ${formattedName} — ${res.ahead} delante.`,
+            card,
+            { skipBubble: true }
+          );
+        }
+      }
+
       // Q4) Selección de barbero ([q_barber:<nombre>])
       const qBarberMatch = effectiveMessage.match(/\[q_barber:([^\]]+)\]/i);
       if (qBarberMatch) {
         const chosenBarber = qBarberMatch[1].trim() || 'Cualquiera';
+        if (!hasRealCustomerName(contact.full_name)) {
+          const nextSlots = {
+            ...currentSlots,
+            pending_queue_join: true,
+            pending_queue_barber: chosenBarber,
+            pending_queue_service: qCfg.default_service || 'Corte',
+          };
+          conversation.collected_slots = nextSlots;
+          await supabaseRest(env, 'arm_conversations', {
+            method: 'PATCH',
+            params: { id: `eq.${conversation.id}` },
+            body: { collected_slots: nextSlots, updated_at: new Date().toISOString() },
+          }).catch(() => {});
+          return saveAiAndReturn('¡Dale! ¿Cómo es tu nombre así te anoto en la fila y te paso tu número?');
+        }
+        if (!hasRealCustomerName(contact.full_name)) {
+          const nextSlots = {
+            ...currentSlots,
+            pending_queue_join: true,
+            pending_queue_barber: preSelected || qCfg.barbers[0] || 'Cualquiera',
+            pending_queue_service: qCfg.default_service || 'Corte',
+          };
+          conversation.collected_slots = nextSlots;
+          await supabaseRest(env, 'arm_conversations', {
+            method: 'PATCH',
+            params: { id: `eq.${conversation.id}` },
+            body: { collected_slots: nextSlots, updated_at: new Date().toISOString() },
+          }).catch(() => {});
+          return saveAiAndReturn('¡Dale! ¿Cómo es tu nombre así te anoto en la fila y te doy tu número?');
+        }
         const res = await createQueueTicket(env, tenant, {
           customerName: String(contact.full_name || 'Cliente').trim(),
           customerPhone: input.externalUserId || null,
@@ -3978,7 +4131,7 @@ export async function runArmOrchestrator(env, input) {
     skipped: false,
     conversationId: conversation.id,
     status: toolCtx.escalated ? 'human_paused' : 'ai_active',
-    bubbles,
+    bubbles: (toolCtx.suppressTextBubble && toolCtx.interactivePayload) ? [] : bubbles,
     mediaUrls: toolCtx.mediaQueue,
     interactivePayload: toolCtx.interactivePayload || null,
     secondaryInteractivePayload: toolCtx.secondaryInteractivePayload || null,

@@ -190,7 +190,7 @@ export async function sendWaQueueMessage(env, tenant, toPhone, payload) {
   return { ok: false, error: 'all_candidates_failed' };
 }
 
-export function computeTicketAheadAndEta(waitingTickets, targetTicket, qCfg) {
+export function computeTicketAheadAndEta(waitingTickets, targetTicket, qCfg, activeChairsBusy = 0) {
   const pref = String(targetTicket.barber_preference || 'Cualquiera').trim();
   const isRest = qCfg.profile === 'restaurant_waitlist';
   const activeChairs = isRest ? 1 : Math.max(1, (qCfg.barbers || []).length || 1);
@@ -210,7 +210,9 @@ export function computeTicketAheadAndEta(waitingTickets, targetTicket, qCfg) {
   }
 
   const divisor = pref === 'Cualquiera' ? activeChairs : 1;
-  const etaMin = Math.max(5, Math.round(((ahead + 1) * avgMin) / divisor));
+  const etaMin = ahead === 0
+    ? (activeChairsBusy > 0 ? Math.max(5, Math.round(avgMin / 2)) : 0)
+    : Math.max(5, Math.round((ahead * avgMin) / divisor));
   return { ahead, etaMin };
 }
 
@@ -266,7 +268,8 @@ export async function notifyUpcomingInQueue(env, tenant, qDate) {
       const prefLabel = isRest && t.barber_preference && t.barber_preference !== 'Cualquiera'
         ? ` (${t.barber_preference})`
         : '';
-      const bodyText = `¡Vení acercándote a *${tenant.name}*! Tu *Turno #${t.ticket_number}*${prefLabel} ya está muy cerca (${aheadTxt}, ~${etaMin} min aprox.).`;
+      const etaStr = etaMin > 0 ? `, ~${etaMin} min aprox.` : '';
+      const bodyText = `¡Vení acercándote a *${tenant.name}*! Tu *Turno #${t.ticket_number}*${prefLabel} ya está muy cerca: ${aheadTxt}${etaStr}.`;
       const sent = await sendWaQueueMessage(env, tenant, t.customer_phone, {
         type: 'interactive',
         interactive: {
