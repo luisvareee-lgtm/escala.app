@@ -39,7 +39,7 @@
         if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
         const isRest = data.tenant?.profile === 'restaurant_waitlist';
-        if (elTitle) elTitle.textContent = data.tenant?.name || 'Fila en vivo';
+        if (elTitle) elTitle.textContent = data.tenant?.name || 'Turnos';
         if (elSub) {
           elSub.textContent = `${data.stats?.waiting_count || 0} ${isRest ? 'grupos ' : ''}esperando · Espera aprox. ${data.stats?.est_wait_min || 0} min`;
         }

@@ -55,7 +55,7 @@
       const isRest = tenant.profile === 'restaurant_waitlist';
       if (elOptsTitle) {
         elOptsTitle.textContent = isRest
-          ? '¿Para cuántas personas? (tocá para agilizar)'
+          ? '¿Para cuántas personas?'
           : '¿Con quién preferís atenderte?';
       }
 
@@ -112,12 +112,12 @@
         const isRest = currentTenant.profile === 'restaurant_waitlist';
         const notifyN = currentTenant.notify_when_ahead || 2;
 
-        document.title = `Fila en vivo — ${currentTenant.name || 'EskalApp'}`;
-        if (elName) elName.textContent = currentTenant.name || 'Fila en vivo';
+        document.title = `Fila — ${currentTenant.name || 'EskalApp'}`;
+        if (elName) elName.textContent = currentTenant.name || 'Fila de espera';
         if (elSub) {
           elSub.textContent = isRest
-            ? 'Lista de espera de mesas en vivo'
-            : 'Fila virtual por orden de llegada';
+            ? 'Lista de espera de mesas'
+            : 'Atención por orden de llegada';
         }
 
         if (elWait) elWait.textContent = String(stats.waiting_count || 0);

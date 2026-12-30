@@ -131,13 +131,41 @@
       gap: 12px;
       align-items: center;
     }
-    .dish-img {
+    .dish-thumb-wrap {
+      position: relative;
       width: 78px;
       height: 78px;
       border-radius: 10px;
-      object-fit: cover;
+      overflow: hidden;
       background: var(--elev);
       flex-shrink: 0;
+      cursor: pointer;
+    }
+    .dish-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .media-pill {
+      position: absolute;
+      left: 5px;
+      bottom: 5px;
+      background: rgba(20, 19, 17, 0.82);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      letter-spacing: 0.02em;
+    }
+    .dish-preview-media {
+      width: 100%;
+      max-height: 290px;
+      border-radius: 12px;
+      object-fit: cover;
+      background: #141311;
+      display: block;
     }
     .dish-info { flex: 1; min-width: 0; }
     .dish-name { font-size: 14.5px; font-weight: 700; line-height: 1.25; }
@@ -358,7 +386,7 @@
       <div class="shop-title" id="shopTitle">Cargando carta...</div>
       <div class="mesa-pill" id="mesaSubtitle">Verificando mesa</div>
     </div>
-    <button type="button" class="btn-ai" id="btnOpenAi">Asistente de mesa</button>
+    <button type="button" class="btn-ai" id="btnOpenAi">Consultar carta</button>
   </header>
 
   <main class="wrap">
@@ -366,7 +394,7 @@
 
     <!-- Vista principal de carta -->
     <div id="menuView">
-      <input id="inpSearch" class="search-input" type="search" placeholder="Buscar milanesa, pastas, vino, sin TACC..." />
+      <input id="inpSearch" class="search-input" type="search" placeholder="Buscar plato o bebida..." />
       <div class="cat-bar" id="catBar" style="margin-top:10px;"></div>
       <div class="menu-list" id="menuList" style="margin-top:10px;">
         <div style="text-align:center;color:var(--muted);padding:32px 0;font-size:13.5px;">Cargando carta del local...</div>
@@ -389,13 +417,13 @@
 
         <!-- Bloque de pago desde la mesa (sin esperar al mozo) -->
         <div id="payMesaBox" class="hidden" style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;">
-          <div style="font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-soft);">Pagar desde tu mesa (sin esperar al mozo)</div>
+          <div style="font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-soft);">Pagar desde la mesa</div>
 
           <a href="#" target="_blank" rel="noopener" id="btnPayLink" class="btn-primary hidden">Pagar con link / Mercado Pago</a>
 
           <div id="aliasPayBox" class="hidden" style="background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div style="min-width:0;flex:1;">
-              <div style="font-size:11px;color:var(--muted);">Transferencia (Alias / CBU)</div>
+              <div style="font-size:11px;color:var(--muted);">Alias o CBU para transferir</div>
               <div id="txtPayAlias" style="font-size:14px;font-weight:800;word-break:break-all;color:var(--ink);"></div>
               <div id="txtPayHolder" class="hidden" style="font-size:11.5px;color:var(--muted);margin-top:1px;"></div>
             </div>
@@ -407,7 +435,7 @@
             Al enviar la captura por WhatsApp se vincula sola con tu pedido para que el encargado lo valide al instante.
           </div>
         </div>
-        <button type="button" class="btn-sec" id="btnOrderMore">+ Pedir algo más a la mesa</button>
+        <button type="button" class="btn-sec" id="btnOrderMore">+ Pedir algo más</button>
 
         <!-- Filtro de reseñas Google en la misma mesa -->
         <div id="reviewGateBox" style="border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px;">
@@ -449,27 +477,27 @@
         </div>
 
         <div class="field hidden" id="pinFieldWrap">
-          <label for="inpTablePin">Código PIN del día (pedilo al mozo o miralo en el pizarrón) *</label>
-          <input id="inpTablePin" type="text" inputmode="numeric" maxlength="6" placeholder="Ej: 4821" />
+          <label for="inpTablePin">Código del día *</label>
+          <input id="inpTablePin" type="text" inputmode="numeric" maxlength="6" placeholder="Te lo pasa el mozo" />
         </div>
 
         <div class="field">
-          <label for="inpDinerName">Tu nombre (para llevarte el plato)</label>
+          <label for="inpDinerName">Tu nombre</label>
           <input id="inpDinerName" type="text" maxlength="60" placeholder="Ej: Martín" />
         </div>
 
         <div class="field">
-          <label for="selPayMethod">Cómo preferís abonar</label>
+          <label for="selPayMethod">Forma de pago</label>
           <select id="selPayMethod">
-            <option value="efectivo">En la mesa (efectivo / tarjeta con el mozo)</option>
+            <option value="efectivo">En la mesa</option>
             <option value="mercadopago">Mercado Pago / QR</option>
             <option value="transferencia">Transferencia</option>
           </select>
         </div>
 
         <div class="field">
-          <label for="inpOrderNotes">Aclaraciones para cocina (opcional)</label>
-          <textarea id="inpOrderNotes" rows="2" maxlength="250" placeholder="Ej: milanesa bien cocida, sin sal, hielo aparte..."></textarea>
+          <label for="inpOrderNotes">Aclaraciones para cocina</label>
+          <textarea id="inpOrderNotes" rows="2" maxlength="250" placeholder="Sin sal, bien cocido, hielo aparte..."></textarea>
         </div>
 
         <div id="checkoutErr" class="alert-box alert-err hidden"></div>
@@ -482,16 +510,16 @@
   <div class="backdrop hidden" id="aiBackdrop" role="dialog" aria-modal="true">
     <div class="sheet">
       <div class="sheet-head">
-        <h2>Asistente de mesa</h2>
+        <h2>Consultas de la carta</h2>
         <button type="button" class="sheet-close" id="btnCloseAi">✕</button>
       </div>
       <div class="sheet-body">
         <div class="quick-prompts">
-          <button type="button" class="qp-btn" data-q="¿Qué nos recomendás para compartir entre 2?">Para compartir entre 2</button>
-          <button type="button" class="qp-btn" data-q="¿Qué opciones livianas o vegetarianas tienen hoy?">Opciones vegetarianas</button>
-          <button type="button" class="qp-btn" data-q="¿Qué bebida o vino combina mejor con la especialidad de la casa?">Maridaje / bebida</button>
+          <button type="button" class="qp-btn" data-q="¿Qué tienen para compartir entre 2?">Para compartir</button>
+          <button type="button" class="qp-btn" data-q="¿Qué opciones sin carne tienen hoy?">Sin carne</button>
+          <button type="button" class="qp-btn" data-q="¿Qué bebidas o cervezas tienen para acompañar?">Para tomar</button>
         </div>
-        <div id="aiReplyBox" class="ai-reply">Preguntame por platos para compartir, recomendaciones del día o bebidas de nuestra carta.</div>
+        <div id="aiReplyBox" class="ai-reply">Consultá por platos para compartir, ingredientes o bebidas disponibles.</div>
         <form id="aiForm" style="display:flex;gap:8px;">
           <input id="inpAiQuestion" type="text" placeholder="Escribí tu consulta..." style="flex:1;font:inherit;font-size:14px;padding:10px;border-radius:10px;border:1px solid var(--line);" required />
           <button type="submit" class="btn-primary" id="btnAskAi" style="width:auto;padding:10px 16px;">Consultar</button>
@@ -500,6 +528,26 @@
     </div>
   </div>
 
-  <script src="/arm-mesa.js?v=2" defer></script>
+
+  <!-- Sheet: Detalle del plato (Foto grande, Video real o Vista 3D opcional) -->
+  <div class="backdrop hidden" id="dishBackdrop" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 id="dishModalTitle">Detalle del plato</h2>
+        <button type="button" class="sheet-close" id="btnCloseDish">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div id="dishMediaWrap" class="hidden"></div>
+        <div id="dishModalDesc" style="font-size:14px;color:var(--ink-soft);line-height:1.5;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:4px;">
+          <span id="dishModalPrice" style="font-size:18px;font-weight:800;color:var(--accent);"></span>
+          <a href="#" target="_blank" rel="noopener" id="btnDish3d" class="btn-sec hidden" style="width:auto;padding:8px 12px;font-size:12.5px;">Ver en 3D</a>
+        </div>
+        <button type="button" class="btn-primary" id="btnDishAdd">+ Agregar al pedido</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/arm-mesa.js?v=3" defer></script>
 </body>
 </html>

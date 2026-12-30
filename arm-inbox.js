@@ -659,7 +659,7 @@
     const knownKeys = new Set([
       'sku', 'codigo', 'external_sku_id', 'titulo', 'title', 'nombre', 'producto',
       'precio', 'price', 'precio_mayorista', 'mayorista', 'stock', 'stock_qty',
-      'descripcion', 'description', 'tipo', 'item_type', 'moneda', 'currency', 'categoria', 'imagen', 'foto', 'media_url', 'image_url',
+      'descripcion', 'description', 'tipo', 'item_type', 'moneda', 'currency', 'categoria', 'imagen', 'foto', 'media_url', 'media_urls', 'image_url', 'video', 'video_url', 'modelo_3d',
     ]);
     const hasHeader = headerCols.some((h) => knownKeys.has(h));
     const startIdx = hasHeader ? 1 : 0;
@@ -683,7 +683,9 @@
     const idxCurr = findIdx(['moneda', 'currency'], -1);
     const idxCat = findIdx(['categoria', 'category', 'rubro'], -1);
     const idxMin = findIdx(['minimo_mayorista', 'wholesale_min_qty', 'minimo'], -1);
-    const idxImg = findIdx(['imagen', 'foto', 'media_url', 'image_url'], -1);
+    const idxImg = findIdx(['imagen', 'foto', 'media_url', 'media_urls', 'image_url'], -1);
+    const idxVid = findIdx(['video', 'video_url'], -1);
+    const idx3d = findIdx(['modelo_3d', 'model_3d_url'], -1);
 
     const parsed = [];
     for (let i = startIdx; i < lines.length; i++) {
@@ -702,7 +704,15 @@
         currency: idxCurr >= 0 && cols[idxCurr] ? cols[idxCurr].trim().toUpperCase() : 'ARS',
         category: idxCat >= 0 ? (cols[idxCat] || '').trim() : '',
         wholesale_min_qty: idxMin >= 0 ? (cols[idxMin] || '').trim() : '',
-        ...(idxImg >= 0 && /^https?:\/\//i.test((cols[idxImg] || '').trim()) ? { media_urls: [(cols[idxImg] || '').trim()] } : {}),
+        ...((() => {
+          const urls = [];
+          if (idxImg >= 0 && cols[idxImg]) {
+            String(cols[idxImg]).split('|').map((u) => u.trim()).filter((u) => /^https?:\/\//i.test(u)).forEach((u) => urls.push(u));
+          }
+          if (idxVid >= 0 && cols[idxVid] && /^https?:\/\//i.test(cols[idxVid].trim())) urls.push(cols[idxVid].trim());
+          if (idx3d >= 0 && cols[idx3d] && /^https?:\/\//i.test(cols[idx3d].trim())) urls.push(cols[idx3d].trim());
+          return urls.length ? { media_urls: [...new Set(urls)] } : {};
+        })()),
         is_active: true,
       });
     }
@@ -1479,11 +1489,11 @@
         <p class="sub">Sacá tu número desde WhatsApp y esperá donde quieras</p>
         <img src="${qrSrc}" alt="QR WhatsApp" />
         <div class="steps">
-          <strong>1.</strong> Escaneá este QR con tu cámara para ver en vivo cuánta espera hay.<br/>
+          <strong>1.</strong> Escaneá este QR con tu cámara para ver cuánta espera hay.<br/>
           <strong>2.</strong> Si te sirve el tiempo, tocá <em>Anotarme por WhatsApp</em> y dale <em>Enviar</em>.<br/>
           <strong>3.</strong> Esperá donde quieras: te avisamos por WhatsApp cuando falten 2 turnos y cuando te toque pasar.
         </div>
-        <div class="foot">Sin bajar aplicaciones · Seguí tu lugar en vivo desde tu celular</div>
+        <div class="foot">Sin bajar aplicaciones · Seguí tu turno desde el celular</div>
         <button onclick="window.print()" style="margin-top:20px;padding:10px 22px;font-size:15px;font-weight:700;border-radius:10px;border:none;background:#111;color:#fff;cursor:pointer;">Imprimir cartel</button>
       </div></body></html>`);
     win.document.close();

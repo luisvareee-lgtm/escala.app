@@ -116,12 +116,22 @@
                <span class="step-qty">${qty}</span>
                <button type="button" class="step-btn btn-inc" data-id="${esc(m.id)}">+</button>
              </div>`;
+        const hasMedia = Boolean(m.image_url || m.video_url || m.model_3d_url);
+        const mediaTag = m.video_url ? 'Video' : (m.model_3d_url ? '3D' : '');
+        const thumbHtml = hasMedia
+          ? `<div class="dish-thumb-wrap btn-open-dish" data-id="${esc(m.id)}">
+               ${m.image_url
+                 ? `<img class="dish-img" src="${esc(m.image_url)}" alt="${esc(m.title)}" loading="lazy" />`
+                 : `<video class="dish-img" src="${esc(m.video_url)}" muted playsinline preload="metadata"></video>`}
+               ${mediaTag ? `<span class="media-pill">${mediaTag}</span>` : ''}
+             </div>`
+          : '';
         return `
           <article class="dish-card">
-            ${m.image_url ? `<img class="dish-img" src="${esc(m.image_url)}" alt="${esc(m.title)}" loading="lazy" />` : ''}
+            ${thumbHtml}
             <div class="dish-info">
-              <div class="dish-name">${esc(m.title)}</div>
-              ${m.description ? `<div class="dish-desc">${esc(m.description)}</div>` : ''}
+              <div class="dish-name btn-open-dish" data-id="${esc(m.id)}" style="cursor:pointer;">${esc(m.title)}</div>
+              ${m.description ? `<div class="dish-desc btn-open-dish" data-id="${esc(m.id)}" style="cursor:pointer;">${esc(m.description)}</div>` : ''}
               <div class="dish-bottom">
                 <span class="dish-price">${esc(fmtMoney(m.price, m.currency))}</span>
                 ${ctrl}
@@ -137,6 +147,50 @@
       listEl.querySelectorAll('.btn-dec').forEach((b) => {
         b.addEventListener('click', () => changeQty(b.dataset.id, -1));
       });
+      listEl.querySelectorAll('.btn-open-dish').forEach((el) => {
+        el.addEventListener('click', () => openDishModal(el.dataset.id));
+      });
+    }
+
+    let activeDishId = null;
+    function openDishModal(id) {
+      const m = state.menu.find((x) => String(x.id) === String(id));
+      if (!m) return;
+      activeDishId = String(m.id);
+      if ($('dishModalTitle')) $('dishModalTitle').textContent = m.title;
+      if ($('dishModalDesc')) $('dishModalDesc').textContent = m.description || 'Disponible en carta.';
+      if ($('dishModalPrice')) $('dishModalPrice').textContent = fmtMoney(m.price, m.currency);
+
+      const mediaWrap = $('dishMediaWrap');
+      if (mediaWrap) {
+        if (m.video_url) {
+          mediaWrap.innerHTML = `<video class="dish-preview-media" src="${esc(m.video_url)}" ${m.image_url ? `poster="${esc(m.image_url)}"` : ''} controls autoplay muted loop playsinline></video>`;
+          show('dishMediaWrap', true);
+        } else if (m.image_url) {
+          mediaWrap.innerHTML = `<img class="dish-preview-media" src="${esc(m.image_url)}" alt="${esc(m.title)}" />`;
+          show('dishMediaWrap', true);
+        } else {
+          mediaWrap.innerHTML = '';
+          show('dishMediaWrap', false);
+        }
+      }
+
+      const btn3d = $('btnDish3d');
+      if (btn3d) {
+        if (m.model_3d_url) {
+          btn3d.href = m.model_3d_url;
+          show('btnDish3d', true);
+        } else {
+          show('btnDish3d', false);
+        }
+      }
+      show('dishBackdrop', true);
+    }
+
+    function closeDishModal() {
+      const mediaWrap = $('dishMediaWrap');
+      if (mediaWrap) mediaWrap.innerHTML = '';
+      show('dishBackdrop', false);
     }
 
     function openCheckout() {
@@ -236,7 +290,7 @@
 
       const waBtn = $('btnSendProofWa');
       if (waBtn && state.publicWaNumber) {
-        const proofText = `Hola, envío comprobante del Pedido #${order.order_number || ''} de Mesa ${mesa} (${fmtMoney(order.total_amount, order.currency)})`;
+        const proofText = `Hola, envío comprobante del Pedido #${order.order_number || ''} de Mesa ${mesa} por ${fmtMoney(order.total_amount, order.currency)}`;
         waBtn.href = `https://wa.me/${state.publicWaNumber}?text=${encodeURIComponent(proofText)}`;
         show('btnSendProofWa', true);
         show('payWaHint', true);
@@ -315,6 +369,18 @@
       });
     }
     if ($('btnOpenCheckout')) $('btnOpenCheckout').addEventListener('click', openCheckout);
+    if ($('btnCloseDish')) $('btnCloseDish').addEventListener('click', closeDishModal);
+    if ($('dishBackdrop')) {
+      $('dishBackdrop').addEventListener('click', (e) => {
+        if (e.target === $('dishBackdrop')) closeDishModal();
+      });
+    }
+    if ($('btnDishAdd')) {
+      $('btnDishAdd').addEventListener('click', () => {
+        if (activeDishId) changeQty(activeDishId, 1);
+        closeDishModal();
+      });
+    }
     if ($('btnCloseCheckout')) $('btnCloseCheckout').addEventListener('click', () => show('checkoutBackdrop', false));
     if ($('checkoutBackdrop')) {
       $('checkoutBackdrop').addEventListener('click', (e) => {

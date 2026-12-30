@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0e1116" />
-  <title>Fila en vivo — EskalApp</title>
+  <title>Fila de espera — EskalApp</title>
   <style>
     :root {
       --bg: #0e1116;
@@ -151,9 +151,9 @@
     <div class="head">
       <div>
         <h1 id="shopName">Cargando fila...</h1>
-        <div id="shopSub" style="font-size:12.5px;color:var(--muted);margin-top:3px;">Consultando espera en tiempo real</div>
+        <div id="shopSub" style="font-size:12.5px;color:var(--muted);margin-top:3px;">Consultando espera actual</div>
       </div>
-      <span class="live-pill"><span class="dot"></span>En vivo</span>
+      <span class="live-pill"><span class="dot"></span>Abierto</span>
     </div>
 
     <div class="stats-grid">
@@ -168,7 +168,7 @@
     </div>
 
     <section class="box" id="optsBox" style="display:none;">
-      <div class="box-title" id="optsTitle">Elegí tu opción (opcional)</div>
+      <div class="box-title" id="optsTitle">Elegí una opción</div>
       <div class="opts" id="optsGrid"></div>
     </section>
 
@@ -187,6 +187,6 @@
     <div class="foot">Se actualiza automáticamente · Sin bajar apps</div>
   </main>
 
-  <script src="/arm-fila.js?v=1" defer></script>
+  <script src="/arm-fila.js?v=2" defer></script>
 </body>
 </html>

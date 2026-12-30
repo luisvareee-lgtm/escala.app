@@ -1021,7 +1021,7 @@
               </button>
               <button type="button" id="btnQueueMenu" class="hidden">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span>Fila virtual (en vivo)</span>
+                <span>Fila de espera</span>
               </button>
               <button type="button" id="btnTablesMenu" class="hidden">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
@@ -1581,13 +1581,13 @@
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
             <img id="tblQrImg" alt="QR Mesa" style="width:116px;height:116px;border-radius:8px;background:#fff;padding:5px;border:1px solid var(--border);" />
             <div style="flex:1;min-width:190px;display:flex;flex-direction:column;gap:7px;">
-              <div style="font-size:13px;font-weight:700;">QR firmado por mesa (imposible falsificar mesa)</div>
+              <div style="font-size:13px;font-weight:700;">QR único por mesa</div>
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <select id="tblQrSelect" class="btn-sm"></select>
                 <button type="button" class="btn-sm" id="btnTblCopyLink">Copiar link</button>
                 <a href="#" target="_blank" rel="noopener" id="lnkTblOpenSelected" class="btn-ghost btn-sm" style="text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:5px 9px;">Abrir</a>
               </div>
-              <button type="button" class="btn-primary btn-sm" id="btnTblPrintAll" style="align-self:flex-start;">Imprimir todos los QRs (A4)</button>
+              <button type="button" class="btn-primary btn-sm" id="btnTblPrintAll" style="align-self:flex-start;">Imprimir todos los QRs</button>
             </div>
           </div>
         </div>
@@ -1664,7 +1664,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=40"
+    src="/arm-inbox.js?v=41"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>
