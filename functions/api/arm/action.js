@@ -666,7 +666,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     const requestedSlug = String(body.tenantSlug || request.headers.get('x-arm-tenant') || env.WA_DEFAULT_TENANT_SLUG || '').trim();
-    const isConvAction = ['pause_bot', 'resume_bot', 'send_reply', 'send_review_request'].includes(action);
+    const isConvAction = ['pause_bot', 'resume_bot', 'archive_chat', 'unarchive_chat', 'send_reply', 'send_review_request'].includes(action);
 
     if (!isValidSlug(requestedSlug)) {
       return json({ ok: false, error: 'Clave o negocio inválido.' }, 401);
@@ -953,7 +953,21 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, status: 'human_paused' });
     }
 
+    const resolveLinkedSalonCalls = async () => {
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const calls = Array.isArray(prevCfg.salon_calls) ? prevCfg.salon_calls : [];
+      if (!calls.some((sc) => sc && !sc.resolved_at && sc.conversation_id === conv.id)) return;
+      const nextCalls = calls.map((sc) =>
+        sc && !sc.resolved_at && sc.conversation_id === conv.id ? { ...sc, resolved_at: nowIso } : sc
+      );
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${tid}`, {
+        agent_config: { ...prevCfg, salon_calls: nextCalls },
+        updated_at: nowIso,
+      }).catch(() => {});
+    };
+
     if (action === 'resume_bot') {
+      const wasActive = conv.status === 'ai_active';
       const handoffPatch = { resolved_at: nowIso };
       if (isUuid(operatorId)) {
         handoffPatch.resolved_by = operatorId.trim();
@@ -970,7 +984,38 @@ export async function onRequestPost({ request, env }) {
           `arm_handoff_events?conversation_id=eq.${cid}&tenant_id=eq.${tid}&resolved_at=is.null`,
           handoffPatch
         ),
+        resolveLinkedSalonCalls(),
       ]);
+      return json({ ok: true, status: 'ai_active', resolved_only: wasActive });
+    }
+
+    if (action === 'archive_chat') {
+      const handoffPatch = { resolved_at: nowIso };
+      if (isUuid(operatorId)) {
+        handoffPatch.resolved_by = operatorId.trim();
+      }
+
+      await Promise.all([
+        sbReq(env, 'PATCH', `arm_conversations?id=eq.${cid}&tenant_id=eq.${tid}`, {
+          status: 'closed',
+          updated_at: nowIso,
+        }),
+        sbReq(
+          env,
+          'PATCH',
+          `arm_handoff_events?conversation_id=eq.${cid}&tenant_id=eq.${tid}&resolved_at=is.null`,
+          handoffPatch
+        ),
+        resolveLinkedSalonCalls(),
+      ]);
+      return json({ ok: true, status: 'closed' });
+    }
+
+    if (action === 'unarchive_chat') {
+      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${cid}&tenant_id=eq.${tid}`, {
+        status: 'ai_active',
+        updated_at: nowIso,
+      });
       return json({ ok: true, status: 'ai_active' });
     }
 

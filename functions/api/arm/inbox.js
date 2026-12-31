@@ -71,6 +71,34 @@ async function sbGet(env, path) {
   return text ? JSON.parse(text) : [];
 }
 
+async function sbPatch(env, path, body) {
+  const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!baseUrl || !serviceKey) return null;
+  const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
+    method: 'PATCH',
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify(body),
+  });
+  return res.ok;
+}
+
+function getAutoArchiveHours(rawTenant) {
+  const cfg = rawTenant?.agent_config && typeof rawTenant.agent_config === 'object' ? rawTenant.agent_config : {};
+  const custom = Number(cfg.auto_archive_hours);
+  if (Number.isFinite(custom) && custom >= 6 && custom <= 720) return Math.round(custom);
+  const full = `${rawTenant?.vertical || ''} ${rawTenant?.name || ''} ${rawTenant?.slug || ''}`.toLowerCase();
+  if (/jur[ií]dic|abogad|derecho|legal|corral|ferret|veterin|odont|clinic|salud|estet|tecnic|taller|servic|inmobil|propiedad/.test(full)) {
+    return 48;
+  }
+  return 24;
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -134,6 +162,7 @@ export async function onRequestGet({ request, env }) {
       wa_phone_number_id: rawTenant.wa_phone_number_id || null,
       owner_whatsapp: rawTenant.owner_whatsapp || null,
       is_active: rawTenant.is_active,
+      auto_archive_hours: getAutoArchiveHours(rawTenant),
       access_role: auth.role,
       voice_config: {
         mode: cfg.modules_enabled?.voice_replies || 'off',
@@ -177,9 +206,36 @@ export async function onRequestGet({ request, env }) {
     }
 
     const [conversations, openHandoffs] = await Promise.all([
-      sbGet(env, `arm_conversations?select=*&tenant_id=eq.${tenant.id}&order=updated_at.desc&limit=60`),
-      sbGet(env, `arm_handoff_events?select=*&tenant_id=eq.${tenant.id}&resolved_at=is.null&order=created_at.desc&limit=100`),
+      sbGet(env, `arm_conversations?select=*&tenant_id=eq.${encodeURIComponent(tenant.id)}&order=updated_at.desc&limit=80`),
+      sbGet(env, `arm_handoff_events?select=*&tenant_id=eq.${encodeURIComponent(tenant.id)}&resolved_at=is.null&order=created_at.desc&limit=100`),
     ]);
+
+    const handoffByConv = {};
+    for (const h of openHandoffs) {
+      if (!handoffByConv[h.conversation_id]) handoffByConv[h.conversation_id] = h;
+    }
+
+    // Auto-archivado por inactividad (24 hs atención rápida / 48 hs agenda, corralón y estudio jurídico)
+    // Conserva todos los registros intactos para Resultados, Asesor IA y cooldown de reseñas.
+    const autoArchiveMs = tenant.auto_archive_hours * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const staleIds = [];
+    for (const c of conversations) {
+      if (c.status !== 'ai_active') continue;
+      if (handoffByConv[c.id]) continue;
+      const lastMs = new Date(c.updated_at || c.created_at || 0).getTime();
+      if (Number.isFinite(lastMs) && (nowMs - lastMs) >= autoArchiveMs && isValidUuid(c.id)) {
+        staleIds.push(c.id);
+        c.status = 'closed';
+      }
+    }
+    if (staleIds.length > 0) {
+      await sbPatch(
+        env,
+        `arm_conversations?tenant_id=eq.${encodeURIComponent(tenant.id)}&id=in.(${staleIds.slice(0, 40).join(',')})`,
+        { status: 'closed' }
+      ).catch(() => {});
+    }
 
     const contactIds = [...new Set(conversations.map((c) => c.contact_id).filter((id) => isValidUuid(id)))];
     let contactsMap = {};
@@ -189,11 +245,6 @@ export async function onRequestGet({ request, env }) {
         `arm_contacts?select=id,external_id,full_name,customer_type,funnel_stage,smart_tags,last_interaction_at&tenant_id=eq.${encodeURIComponent(tenant.id)}&id=in.(${contactIds.join(',')})`
       );
       contactsMap = Object.fromEntries(contacts.map((c) => [c.id, c]));
-    }
-
-    const handoffByConv = {};
-    for (const h of openHandoffs) {
-      if (!handoffByConv[h.conversation_id]) handoffByConv[h.conversation_id] = h;
     }
 
     const items = conversations.map((c) => ({

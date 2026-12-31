@@ -3639,16 +3639,42 @@ export async function runArmOrchestrator(env, input) {
         return saveAiAndReturn('Avisame en qué número de mesa estás y ya le aviso al encargado.');
       }
       const mesaNum = ownedOrd.table_number || currentSlots.pending_table_number || '?';
-      await supabaseRest(env, 'arm_handoff_events', {
-        method: 'POST',
-        body: {
-          tenant_id: tenant.id,
-          conversation_id: conversation.id,
-          priority: 'amarillo',
-          reason: 'atencion_mesa',
-          summary_3_lines: `Mesa ${mesaNum} (Pedido #${rows[0]?.order_number || ''}) tocó "Necesito al mozo" desde el seguimiento post-servicio.`,
-        },
-      }).catch(() => {});
+      const nowIso = new Date().toISOString();
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const cutoff4h = Date.now() - 4 * 60 * 60 * 1000;
+      const activeCalls = (Array.isArray(prevCfg.salon_calls) ? prevCfg.salon_calls : [])
+        .filter((c) => c && !c.resolved_at && new Date(c.created_at || 0).getTime() >= cutoff4h)
+        .slice(0, 24);
+      const newCall = {
+        id: `sc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        mesa: String(mesaNum),
+        type: 'waiter',
+        reason: `Necesito al mozo (WhatsApp · Pedido #${ownedOrd.order_number || ''})`,
+        payment_method: '',
+        conversation_id: conversation.id,
+        created_at: nowIso,
+        resolved_at: null,
+      };
+      await Promise.all([
+        supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'amarillo',
+            reason: 'atencion_mesa',
+            summary_3_lines: `Mesa ${mesaNum} (Pedido #${ownedOrd.order_number || ''}) tocó "Necesito al mozo" desde el seguimiento post-servicio.`,
+          },
+        }).catch(() => {}),
+        supabaseRest(env, 'arm_tenants', {
+          method: 'PATCH',
+          params: { id: `eq.${tenant.id}` },
+          body: {
+            agent_config: { ...prevCfg, salon_calls: [newCall, ...activeCalls].slice(0, 25) },
+            updated_at: nowIso,
+          },
+        }).catch(() => {}),
+      ]);
       return saveAiAndReturn(`Ya le avisé al encargado, en un momento se acercan a Mesa ${mesaNum}.`);
     }
 
