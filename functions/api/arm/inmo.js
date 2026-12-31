@@ -148,6 +148,16 @@ export function getInmoConfig(tenant) {
     advisor_alert_whatsapp: String(ic.advisor_alert_whatsapp || tenant?.owner_whatsapp || '').replace(/\D/g, '').slice(0, 30),
     leadgen_wa_template: String(ic.leadgen_wa_template || '').trim().slice(0, 80),
     leadgen_wa_template_lang: String(ic.leadgen_wa_template_lang || 'es_AR').trim().slice(0, 12),
+    // Etapa 2 (v53): Carpeta Alquileres + Ruleta de Asesores + SLA Anti-Lead Frío
+    rent_income_ratio: Math.min(6, Math.max(1.5, Number(ic.rent_income_ratio ?? 3))),
+    round_robin_enabled: ic.round_robin_enabled !== false,
+    sla_minutes: Math.min(240, Math.max(5, Math.round(Number(ic.sla_minutes ?? 15)))),
+    rr_index: Math.max(0, Math.round(Number(ic.rr_index ?? 0))),
+    advisors_directory: Array.isArray(ic.advisors_directory) && ic.advisors_directory.length > 0
+      ? ic.advisors_directory.slice(0, 20)
+      : (Array.isArray(ic.advisors) && ic.advisors.length > 0
+          ? ic.advisors.slice(0, 20).map((name) => ({ name: String(name).trim(), phone: '', specialty: 'todos' }))
+          : (Array.isArray(cfg.resources) ? cfg.resources.slice(0, 20).map((name) => ({ name: String(name).trim(), phone: '', specialty: 'todos' })) : [])),
     advisors: Array.isArray(ic.advisors) && ic.advisors.length > 0
       ? ic.advisors.slice(0, 20)
       : (Array.isArray(cfg.resources) ? cfg.resources.slice(0, 20) : []),
@@ -158,6 +168,87 @@ export function getInmoConfig(tenant) {
       has_token: capi.has_token,
       token_masked: capi.token_masked,
     },
+  };
+}
+
+export function parseAdvisorsDirectory(rawCsv) {
+  const entries = String(rawCsv || '')
+    .split(/[,\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 20);
+  const directory = [];
+  for (const raw of entries) {
+    const parts = raw.split(/[:|]/).map((p) => p.trim());
+    const name = (parts[0] || '').slice(0, 60);
+    if (!name) continue;
+    const phone = String(parts[1] || '').replace(/\D/g, '').slice(0, 30);
+    const spRaw = String(parts[2] || 'todos').toLowerCase();
+    const specialty = /alquil/.test(spRaw) ? 'alquiler' : (/pozo|invers/.test(spRaw) ? 'pozo' : (/vent/.test(spRaw) ? 'venta' : 'todos'));
+    directory.push({ name, phone, specialty });
+  }
+  return directory;
+}
+
+export function pickNextAdvisorForOperation(inmoCfg, operation = 'venta', currentAdvisor = '') {
+  const dir = Array.isArray(inmoCfg?.advisors_directory) ? inmoCfg.advisors_directory : [];
+  if (!dir.length) return null;
+  const normOp = String(operation || 'venta').toLowerCase();
+  const matching = dir.filter((a) => !a.specialty || a.specialty === 'todos' || a.specialty === normOp || (normOp === 'pozo' && a.specialty === 'venta'));
+  const pool = matching.length > 0 ? matching : dir;
+  const startIdx = Number(inmoCfg?.rr_index || 0) % pool.length;
+  let picked = pool[startIdx];
+  if (currentAdvisor && pool.length > 1 && picked.name.toLowerCase() === String(currentAdvisor).toLowerCase()) {
+    picked = pool[(startIdx + 1) % pool.length];
+  }
+  return { advisor: picked, nextIndex: (Number(inmoCfg?.rr_index || 0) + 1) % Math.max(1, dir.length) };
+}
+
+export const DEFAULT_RENTAL_DOSSIER_ITEMS = [
+  { key: 'dni', label: 'DNI titular (frente y dorso)' },
+  { key: 'recibos', label: 'Últimos recibos de sueldo / ingresos demostrables' },
+  { key: 'garantia', label: 'Garantía propietaria o seguro de caución' },
+  { key: 'informes', label: 'Informes de dominio / verificación crediticia' },
+];
+
+function normalizeRentalDossier(rawDossier, rentAmount = 0, incomeRatio = 3) {
+  const src = rawDossier && typeof rawDossier === 'object' ? rawDossier : {};
+  const srcItems = Array.isArray(src.checklist) ? src.checklist : [];
+  const byKey = new Map(srcItems.map((it) => [String(it?.key || ''), it]));
+
+  const checklist = DEFAULT_RENTAL_DOSSIER_ITEMS.map((def) => {
+    const prev = byKey.get(def.key) || {};
+    return {
+      key: def.key,
+      label: prev.label || def.label,
+      done: Boolean(prev.done),
+      received_at: prev.received_at || null,
+      snippet: String(prev.snippet || '').slice(0, 140),
+    };
+  });
+
+  const doneCount = checklist.filter((i) => i.done).length;
+  const income = Math.max(0, Math.round(Number(src.detected_income_ars) || 0));
+  const rent = Math.max(0, Math.round(Number(rentAmount) || 0));
+  const ratioActual = rent > 0 && income > 0 ? Math.round((income / rent) * 10) / 10 : null;
+  const meetsIncome = ratioActual !== null ? ratioActual >= Number(incomeRatio || 3) : null;
+
+  let status = ['pendiente', 'en_revision', 'aprobada', 'observada'].includes(src.status) ? src.status : '';
+  if (!status) {
+    status = doneCount === checklist.length ? 'en_revision' : 'pendiente';
+  }
+
+  return {
+    checklist,
+    done_count: doneCount,
+    total_count: checklist.length,
+    detected_income_ars: income,
+    income_ratio_target: Number(incomeRatio || 3),
+    income_ratio_actual: ratioActual,
+    meets_income: meetsIncome,
+    status,
+    notes: String(src.notes || '').slice(0, 400),
+    updated_at: src.updated_at || null,
   };
 }
 
@@ -257,7 +348,7 @@ function mapStageToFunnel(stage) {
   return map[stage] || 'calificando';
 }
 
-function projectConversationToDeal(conv, contact, openHandoff, upcomingAppt, inmoCfg) {
+function projectConversationToDeal(conv, contact, openHandoff, upcomingAppt, inmoCfg, lastHumanMsgAt = null) {
   const slots = conv?.collected_slots && typeof conv.collected_slots === 'object' ? conv.collected_slots : {};
   const crm = slots.inmo_crm && typeof slots.inmo_crm === 'object' ? slots.inmo_crm : {};
 
@@ -322,6 +413,26 @@ function projectConversationToDeal(conv, contact, openHandoff, upcomingAppt, inm
     open_handoff: openHandoff ? { priority: openHandoff.priority, reason: openHandoff.reason, summary: openHandoff.summary_3_lines } : null,
     next_visit: upcomingAppt ? { id: upcomingAppt.id, starts_at: upcomingAppt.starts_at, service_title: upcomingAppt.service_title, status: upcomingAppt.status } : null,
     capi_events: Array.isArray(crm.capi_events) ? crm.capi_events.slice(-6) : [],
+    radar_sent_skus: crm.radar_sent_skus && typeof crm.radar_sent_skus === 'object' ? crm.radar_sent_skus : {},
+    rental_dossier: normalizeRentalDossier(crm.rental_dossier, operation === 'alquiler' ? budget : 0, inmoCfg.rent_income_ratio),
+    sla: (() => {
+      const slaLimit = Math.max(5, Number(inmoCfg.sla_minutes || 15));
+      const needsHumanAttention = !['cerrado', 'descartado'].includes(stage) && (isVip || stage === 'calificado' || stage === 'negociacion' || Boolean(openHandoff));
+      if (!needsHumanAttention) return { breached: false, wait_min: 0, limit_min: slaLimit, escalated_at: crm.sla_escalated_at || null };
+      const refIso = openHandoff?.created_at || conv.last_user_msg_at || conv.updated_at || conv.created_at;
+      const refMs = new Date(refIso || 0).getTime();
+      const humanMs = lastHumanMsgAt ? new Date(lastHumanMsgAt).getTime() : 0;
+      if (humanMs && refMs && humanMs >= refMs) {
+        return { breached: false, wait_min: 0, limit_min: slaLimit, escalated_at: crm.sla_escalated_at || null };
+      }
+      const waitMin = Number.isFinite(refMs) && refMs > 0 ? Math.max(0, Math.floor((Date.now() - refMs) / 60000)) : 0;
+      return {
+        breached: waitMin >= slaLimit,
+        wait_min: waitMin,
+        limit_min: slaLimit,
+        escalated_at: crm.sla_escalated_at || null,
+      };
+    })(),
     updated_at: conv.updated_at || conv.created_at,
     created_at: conv.created_at,
   };
@@ -546,6 +657,396 @@ export function buildPropertySheetPdf({ tenantName, deal, property, downPct = 35
   return new TextEncoder().encode(pdf);
 }
 
+
+
+// ===========================================================================
+// ETAPA 2 (v53): RADAR DE CARTERA DORMIDA + ANALÍTICA Y REPORTE PDF PROPIETARIOS
+// ===========================================================================
+function normMatchText(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractRoomToken(s) {
+  const m = normMatchText(s).match(/\b([1-6])\s*(?:amb|ambiente|ambientes|dorm|dormitorio|dormitorios)\b/);
+  return m ? `${m[1]}amb` : '';
+}
+
+function inferPropOperation(prop) {
+  const metaOp = String(prop?.metadata?.operacion || '').toLowerCase().trim();
+  if (VALID_OPERATIONS.includes(metaOp)) return metaOp;
+  const txt = `${prop?.title || ''} ${prop?.description || ''}`.toLowerCase();
+  if (/alquil|contrato\s+24|icl/.test(txt)) return 'alquiler';
+  if (/pozo|entrega\s+\d|cuotas\s+en\s+usd|en\s+construcci/.test(txt)) return 'pozo';
+  return 'venta';
+}
+
+function extractPropZone(prop) {
+  if (prop?.metadata?.zona) return String(prop.metadata.zona).trim();
+  const title = String(prop?.title || '');
+  const parts = title.split(/[—–-]/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    const tail = parts[parts.length - 1];
+    if (tail.length <= 36 && !/entrega|apto\s+cr|cuota/i.test(tail)) return tail;
+  }
+  return '';
+}
+
+function computeRadarMatches(properties, deals) {
+  const activeProps = (properties || []).filter((p) => p && p.item_type !== 'policy' && Number(p.price) > 0);
+  const candidateDeals = (deals || []).filter((d) => d && d.stage !== 'cerrado' && d.operation !== 'tasacion');
+  const byProperty = {};
+  const allMatches = [];
+
+  for (const prop of activeProps) {
+    const sku = prop.external_sku_id || prop.id;
+    const pOp = inferPropOperation(prop);
+    const pCur = String(prop.currency || (pOp === 'alquiler' ? 'ARS' : 'USD')).toUpperCase();
+    const pPrice = Number(prop.price || 0);
+    const pZone = extractPropZone(prop);
+    const pZoneNorm = normMatchText(pZone);
+    const pFullNorm = normMatchText(`${prop.title || ''} ${prop.description || ''} ${pZone}`);
+    const pRoom = extractRoomToken(`${prop.title || ''} ${prop.metadata?.ambientes || ''}`);
+    const matches = [];
+
+    for (const d of candidateDeals) {
+      let score = 0;
+      const reasons = [];
+
+      // 1) Operación
+      const sameOp = d.operation === pOp;
+      const compatBuy = (d.operation === 'venta' && pOp === 'pozo') || (d.operation === 'pozo' && pOp === 'venta');
+      if (sameOp) {
+        score += 35;
+        reasons.push(`Busca ${pOp}`);
+      } else if (compatBuy) {
+        score += 24;
+        reasons.push(`Compatible (${d.operation}/${pOp})`);
+      } else {
+        continue; // No cruzar alquiler con compra
+      }
+
+      // 2) Zona
+      const dZoneNorm = normMatchText(`${d.zone || ''} ${d.property_title || ''} ${d.notes || ''}`);
+      const zoneWords = pZoneNorm.split(' ').filter((w) => w.length >= 4);
+      const dZoneWords = normMatchText(d.zone || '').split(' ').filter((w) => w.length >= 4);
+      const zoneHit = (zoneWords.length > 0 && zoneWords.some((w) => dZoneNorm.includes(w)))
+        || (dZoneWords.length > 0 && dZoneWords.some((w) => pFullNorm.includes(w)));
+      if (zoneHit) {
+        score += 30;
+        reasons.push(`Zona ${pZone || d.zone}`);
+      } else if (!d.zone) {
+        score += 10;
+      }
+
+      // 3) Presupuesto
+      if (d.budget > 0 && d.currency === pCur) {
+        const ratio = d.budget / pPrice;
+        if (ratio >= 0.85 && ratio <= 1.35) {
+          score += 25;
+          reasons.push('Calza en presupuesto');
+        } else if (ratio >= 0.70 && ratio < 0.85) {
+          score += 14;
+          reasons.push(pOp === 'pozo' ? 'Accesible con financiación' : 'Presupuesto cercano');
+        } else if (ratio > 1.35 && ratio <= 1.8) {
+          score += 12;
+          reasons.push('Dentro de su tope');
+        }
+      } else if (pOp === 'pozo' && d.down_payment > 0 && d.currency === pCur && d.down_payment >= pPrice * 0.25) {
+        score += 22;
+        reasons.push('Cubre anticipo en pozo');
+      } else if (d.budget === 0) {
+        score += 8;
+      }
+
+      // 4) Tipología / Ambientes
+      const dRoom = extractRoomToken(`${d.rooms || ''} ${d.property_title || ''} ${d.notes || ''}`);
+      if (pRoom && dRoom && pRoom === dRoom) {
+        score += 10;
+        reasons.push(pRoom.replace('amb', ' amb.'));
+      }
+
+      if (score >= 55) {
+        const daysIdle = Math.max(0, Math.floor((Date.now() - new Date(d.updated_at || d.created_at || Date.now()).getTime()) / 86400000));
+        const sentAt = d.radar_sent_skus?.[sku] || null;
+        const item = {
+          sku,
+          property_title: prop.title,
+          property_price: pPrice,
+          property_currency: pCur,
+          property_operation: pOp,
+          deal_id: d.id,
+          deal_name: d.name,
+          deal_phone: d.phone,
+          deal_stage: d.stage,
+          deal_budget: d.budget,
+          deal_currency: d.currency,
+          deal_zone: d.zone,
+          is_vip: d.is_vip,
+          days_idle: daysIdle,
+          match_score: Math.min(100, score),
+          reasons,
+          already_sent: Boolean(sentAt),
+          sent_at: sentAt,
+        };
+        matches.push(item);
+        allMatches.push(item);
+      }
+    }
+
+    matches.sort((a, b) => Number(a.already_sent) - Number(b.already_sent) || b.match_score - a.match_score);
+    byProperty[sku] = {
+      sku,
+      title: prop.title,
+      operation: pOp,
+      price: pPrice,
+      currency: pCur,
+      zone: pZone,
+      total_matches: matches.length,
+      pending_matches: matches.filter((m) => !m.already_sent).length,
+      matches: matches.slice(0, 20),
+    };
+  }
+
+  allMatches.sort((a, b) => Number(a.already_sent) - Number(b.already_sent) || b.match_score - a.match_score);
+  return {
+    pending_total: allMatches.filter((m) => !m.already_sent).length,
+    total_matches: allMatches.length,
+    by_property: byProperty,
+    top_matches: allMatches.slice(0, 40),
+  };
+}
+
+const OBJECTION_PATTERNS = [
+  { key: 'precio', label: 'Precio percibido por encima del presupuesto', re: /caro|muy\s+alto|se\s+va\s+de\s+presupuesto|bajan\s+el\s+precio|escuchan\s+oferta|no\s+llego\s+al\s+monto|menos\s+dinero/i },
+  { key: 'expensas', label: 'Expensas consideradas altas', re: /expensas?\s+(?:altas?|caras?|muy)|mucho\s+de\s+expensas/i },
+  { key: 'cochera', label: 'Requerimiento de cochera incluida', re: /sin\s+cochera|necesit[oa]\s+cochera|tiene\s+cochera/i },
+  { key: 'credito', label: 'Necesita opción Apto Crédito / financiación mayor', re: /cr[eé]dito|hipotecari|m[aá]s\s+cuotas|menos\s+anticipo/i },
+  { key: 'garantia', label: 'Dificultad con garantía propietaria / requisitos', re: /no\s+tengo\s+garant|cauci[oó]n|recibo\s+de\s+sueldo|monotribut/i },
+  { key: 'entrega', label: 'Plazo de entrega / mudanza inmediata', re: /entrega\s+inmediata|mucho\s+tiempo|tarda\s+mucho|mudarme\s+ya/i },
+];
+
+function computePropertyAnalytics(prop, deals, recentUserMsgsByConv = {}) {
+  const sku = prop.external_sku_id || prop.id;
+  const pOp = inferPropOperation(prop);
+  const pCur = String(prop.currency || (pOp === 'alquiler' ? 'ARS' : 'USD')).toUpperCase();
+  const pPrice = Number(prop.price || 0);
+  const pZone = extractPropZone(prop);
+  const pZoneNorm = normMatchText(pZone);
+  const pTitleShort = normMatchText(prop.title || '').slice(0, 22);
+
+  const related = (deals || []).filter((d) => {
+    if (d.property_sku && d.property_sku === sku) return true;
+    if (pTitleShort && normMatchText(d.property_title || '').includes(pTitleShort)) return true;
+    if (d.operation === pOp) {
+      const zMatch = pZoneNorm && normMatchText(`${d.zone || ''} ${d.property_title || ''}`).includes(pZoneNorm.split(' ')[0]);
+      const bMatch = d.budget > 0 && d.currency === pCur && d.budget >= pPrice * 0.65 && d.budget <= pPrice * 1.45;
+      if (zMatch || bMatch) return true;
+    }
+    return false;
+  });
+
+  const qualified = related.filter((d) => d.bant?.qualified || ['calificado', 'visita', 'negociacion', 'cerrado'].includes(d.stage));
+  const visits = related.filter((d) => d.stage === 'visita' || d.stage === 'negociacion' || d.stage === 'cerrado' || Boolean(d.next_visit));
+  const negotiations = related.filter((d) => d.stage === 'negociacion' || d.stage === 'cerrado');
+  const vips = related.filter((d) => d.is_vip);
+
+  const sameCurBudgets = related.filter((d) => d.budget > 0 && d.currency === pCur).map((d) => d.budget);
+  const avgBudget = sameCurBudgets.length > 0 ? Math.round(sameCurBudgets.reduce((a, b) => a + b, 0) / sameCurBudgets.length) : 0;
+  const gapPct = avgBudget > 0 && pPrice > 0 ? Math.round(((avgBudget - pPrice) / pPrice) * 100) : null;
+
+  const channels = { whatsapp: 0, instagram: 0, lead_ads: 0, otros: 0 };
+  const objCounts = new Map();
+  for (const d of related) {
+    const src = String(d.source || d.channel || 'whatsapp').toLowerCase();
+    if (/lead\s*ads/.test(src)) channels.lead_ads += 1;
+    else if (/instagram|ig/.test(src) || d.channel === 'instagram') channels.instagram += 1;
+    else if (/whatsapp/.test(src) || d.channel === 'whatsapp') channels.whatsapp += 1;
+    else channels.otros += 1;
+
+    const corpus = `${d.notes || ''} ${d.timing || ''} ${(recentUserMsgsByConv[d.id] || []).join(' ')}`;
+    for (const pat of OBJECTION_PATTERNS) {
+      if (pat.re.test(corpus)) {
+        objCounts.set(pat.label, (objCounts.get(pat.label) || 0) + 1);
+      }
+    }
+  }
+
+  const topObjections = [...objCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([label, count]) => ({ label, count }));
+
+  if (gapPct !== null && gapPct <= -12 && !topObjections.some((o) => /precio/i.test(o.label))) {
+    topObjections.unshift({ label: `Presupuesto promedio de interesados ${Math.abs(gapPct)}% debajo del valor publicado`, count: sameCurBudgets.length });
+  }
+
+  let recommendation = 'Mantener pauta activa y seguimiento semanal sobre los interesados calificados para concretar visitas.';
+  if (related.length === 0) {
+    recommendation = 'Todavía no registra consultas vinculadas en este período. Sugerido: activar publicación destacada en portales y campaña Click-to-WhatsApp.';
+  } else if (gapPct !== null && gapPct <= -12) {
+    recommendation = `El interés existe (${related.length} consultas), pero el presupuesto promedio ofertado (${fmtCurrencyVal(avgBudget, pCur)}) está ${Math.abs(gapPct)}% por debajo del valor de lista. Evaluar ajuste estratégico de precio o flexibilidad de financiación.`;
+  } else if (qualified.length >= 2 && visits.length === 0) {
+    recommendation = `Hay ${qualified.length} interesados calificados con presupuesto acorde que aún no visitaron. Priorizar llamado de seguimiento y envío de video recorrido para cerrar visitas esta semana.`;
+  } else if (visits.length >= 1) {
+    recommendation = `Buena tracción comercial (${visits.length} visita${visits.length === 1 ? '' : 's'} coordinada${visits.length === 1 ? '' : 's'}). Sostener exclusividad y capitalizar devoluciones post-visita para recibir ofertas formales.`;
+  }
+
+  return {
+    sku,
+    title: prop.title,
+    operation: pOp,
+    zone: pZone,
+    price: pPrice,
+    currency: pCur,
+    consultations: related.length,
+    qualified: qualified.length,
+    visits: visits.length,
+    negotiations: negotiations.length,
+    vips: vips.length,
+    avg_budget: avgBudget,
+    gap_pct: gapPct,
+    channels,
+    top_objections: topObjections,
+    recommendation,
+  };
+}
+
+function buildOwnerPropertyReportPdf({ tenantName, prop, stats }) {
+  const ops = [];
+  const W = 595;
+  const H = 842;
+  const ML = 46;
+  const CW = W - ML * 2;
+  let y = H - 46;
+
+  const rect = (x, yy, w, h, fillRgb, strokeRgb = null) => {
+    ops.push('q');
+    ops.push(`${fillRgb} rg`);
+    if (strokeRgb) ops.push(`${strokeRgb} RG 0.6 w`);
+    ops.push(`${x} ${yy} ${w} ${h} re ${strokeRgb ? 'B' : 'f'}`);
+    ops.push('Q');
+  };
+  const txt = (str, x, yy, { size = 10, bold = false, rgb = '0.12 0.14 0.18' } = {}) => {
+    ops.push('q');
+    ops.push(`${rgb} rg`);
+    ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf 1 0 0 1 ${x} ${yy} Tm (${pdfEscape(str)}) Tj ET`);
+    ops.push('Q');
+  };
+
+  // Obsidian + Champagne Header
+  rect(0, H - 112, W, 112, '0.07 0.08 0.12');
+  rect(0, H - 115, W, 3, '0.83 0.69 0.22');
+  txt(String(tenantName || 'INMOBILIARIA').toUpperCase(), ML, H - 44, { size: 15, bold: true, rgb: '0.98 0.98 0.99' });
+  txt('REPORTE DE INTERES REAL Y GESTION COMERCIAL PARA PROPIETARIOS', ML, H - 64, { size: 9.2, bold: true, rgb: '0.88 0.76 0.40' });
+  const dateAr = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10).split('-').reverse().join('/');
+  txt(`Fecha de emision: ${dateAr}  |  Codigo unidad: ${stats.sku}`, ML, H - 86, { size: 8.8, rgb: '0.78 0.80 0.85' });
+
+  y = H - 142;
+
+  // Property Card
+  rect(ML, y - 66, CW, 66, '0.96 0.97 0.98', '0.85 0.87 0.90');
+  txt(String(prop.title || stats.title).slice(0, 68), ML + 14, y - 24, { size: 12.5, bold: true });
+  txt(`Operacion: ${String(stats.operation || 'venta').toUpperCase()}   |   Zona: ${stats.zone || 'Cartera activa'}   |   Valor publicado: ${fmtCurrencyVal(stats.price, stats.currency)}`, ML + 14, y - 46, { size: 9.5, rgb: '0.26 0.30 0.36' });
+  y -= 86;
+
+  // 4 Executive KPI Cards
+  const cardW = Math.floor((CW - 18) / 4);
+  const kpiBoxes = [
+    { lbl: 'CONSULTAS REALES', val: String(stats.consultations), sub: 'Interesados registrados' },
+    { lbl: 'CALIFICADOS BANT', val: String(stats.qualified), sub: 'Con perfil y presupuesto' },
+    { lbl: 'VISITAS AGENDADAS', val: String(stats.visits), sub: 'Recorridos concretados' },
+    { lbl: 'PRESUPUESTO PROM.', val: stats.avg_budget > 0 ? fmtCurrencyVal(stats.avg_budget, stats.currency) : 'En medicion', sub: stats.gap_pct !== null ? `Brecha: ${stats.gap_pct > 0 ? '+' : ''}${stats.gap_pct}% vs lista` : 'Segun consultas' },
+  ];
+  for (let i = 0; i < kpiBoxes.length; i++) {
+    const bx = ML + i * (cardW + 6);
+    rect(bx, y - 62, cardW, 62, '1 1 1', '0.84 0.86 0.90');
+    rect(bx, y - 3, cardW, 3, i === 2 ? '0.83 0.69 0.22' : '0.06 0.55 0.39');
+    txt(kpiBoxes[i].lbl, bx + 8, y - 18, { size: 7.2, bold: true, rgb: '0.42 0.46 0.52' });
+    txt(kpiBoxes[i].val.slice(0, 15), bx + 8, y - 38, { size: 12.5, bold: true, rgb: '0.08 0.10 0.15' });
+    txt(kpiBoxes[i].sub.slice(0, 22), bx + 8, y - 53, { size: 7.2, rgb: '0.45 0.48 0.54' });
+  }
+  y -= 84;
+
+  // Funnel & Channel Table
+  txt('EMBUDO DE DEMANDA Y ORIGEN DE CONSULTAS', ML, y, { size: 9.5, bold: true, rgb: '0.32 0.36 0.42' });
+  y -= 10;
+  const rows = [
+    ['Consultas totales atendidas y clasificadas', `${stats.consultations} interesados`],
+    ['Interesados que calificaron por presupuesto y plazo (BANT)', `${stats.qualified} (${stats.consultations > 0 ? Math.round((stats.qualified / stats.consultations) * 100) : 0}%)`],
+    ['Visitas presenciales o reuniones coordinadas', `${stats.visits}`],
+    ['En etapa de negociacion / reserva / VIP', `${stats.negotiations} (${stats.vips} inversores VIP)`],
+    ['Canales de captacion', `WhatsApp: ${stats.channels.whatsapp} | IG: ${stats.channels.instagram} | Meta Ads: ${stats.channels.lead_ads} | Otros: ${stats.channels.otros}`],
+  ];
+  for (let i = 0; i < rows.length; i++) {
+    rect(ML, y - 23, CW, 23, i % 2 === 1 ? '0.97 0.98 0.99' : '1 1 1', '0.86 0.88 0.91');
+    txt(rows[i][0], ML + 10, y - 14, { size: 8.8 });
+    txt(rows[i][1].slice(0, 56), ML + CW - 230, y - 14, { size: 8.6, bold: true, rgb: '0.10 0.12 0.16' });
+    y -= 23;
+  }
+  y -= 20;
+
+  // Objections block
+  txt('DEVOLUCION OBJETIVA DEL MERCADO (OBJECIONES DETECTADAS)', ML, y, { size: 9.5, bold: true, rgb: '0.32 0.36 0.42' });
+  y -= 16;
+  if (stats.top_objections.length === 0) {
+    txt('- Sin objeciones recurrentes de precio o condiciones registradas hasta el momento.', ML + 6, y, { size: 9.2, rgb: '0.24 0.27 0.32' });
+    y -= 16;
+  } else {
+    for (const ob of stats.top_objections) {
+      for (const ln of wrapPdfLines(`- ${ob.label} (${ob.count} menciones)`, 82)) {
+        txt(ln, ML + 6, y, { size: 9.2, rgb: '0.22 0.25 0.30' });
+        y -= 14;
+      }
+    }
+  }
+  y -= 14;
+
+  // Strategic Recommendation Box
+  const recLines = wrapPdfLines(stats.recommendation, 80);
+  const recH = Math.max(54, 24 + recLines.length * 14);
+  rect(ML, y - recH, CW, recH, '0.93 0.97 0.95', '0.60 0.82 0.72');
+  txt('RECOMENDACION ESTRATEGICA DEL CORREDOR', ML + 12, y - 16, { size: 9, bold: true, rgb: '0.06 0.42 0.28' });
+  let ry = y - 32;
+  for (const rl of recLines.slice(0, 4)) {
+    txt(rl, ML + 12, ry, { size: 9.2, rgb: '0.14 0.20 0.18' });
+    ry -= 14;
+  }
+
+  // Footer
+  rect(ML, 48, CW, 34, '0.97 0.98 0.99', '0.88 0.90 0.92');
+  txt('Reporte confidencial generado en base a consultas verificadas de WhatsApp, Redes Sociales y Agenda.', ML + 10, 62, { size: 8, rgb: '0.42 0.45 0.50' });
+
+  const stream = ops.join('\n');
+  const objects = [
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    `3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >> endobj`,
+    '4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
+    '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj',
+    `6 0 obj << /Length ${stream.length} >> stream\n${stream}\nendstream endobj`,
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj + '\n';
+  }
+  const xrefPos = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+  return new TextEncoder().encode(pdf);
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -568,12 +1069,27 @@ export async function onRequestGet({ request, env }) {
     const format = url.searchParams.get('format') || 'json';
 
     const nowIso = new Date().toISOString();
-    const [convs, openHandoffs, appts, properties] = await Promise.all([
+    const [convs, openHandoffs, appts, properties, recentMsgs] = await Promise.all([
       sbSafeGet(env, `arm_conversations?select=*&tenant_id=eq.${tid}&order=updated_at.desc&limit=120`),
       sbSafeGet(env, `arm_handoff_events?select=*&tenant_id=eq.${tid}&resolved_at=is.null&order=created_at.desc&limit=100`),
       sbSafeGet(env, `arm_appointments?select=id,customer_phone,customer_name,service_title,starts_at,status,professional_name&tenant_id=eq.${tid}&starts_at=gte.${encodeURIComponent(nowIso)}&status=in.(pending,confirmed)&order=starts_at.asc&limit=80`),
       sbSafeGet(env, `arm_knowledge_items?select=id,external_sku_id,item_type,title,description,price,currency,stock_qty,metadata,media_urls,is_active&tenant_id=eq.${tid}&is_active=eq.true&order=title.asc&limit=120`),
+      sbSafeGet(env, `arm_messages?select=conversation_id,sender_type,content,created_at&tenant_id=eq.${tid}&order=created_at.desc&limit=400`),
     ]);
+
+    const lastHumanByConv = {};
+    const userMsgsByConv = {};
+    for (const m of recentMsgs) {
+      if (!m?.conversation_id) continue;
+      if (m.sender_type === 'human' && !lastHumanByConv[m.conversation_id]) {
+        lastHumanByConv[m.conversation_id] = m.created_at;
+      } else if (m.sender_type === 'user') {
+        if (!userMsgsByConv[m.conversation_id]) userMsgsByConv[m.conversation_id] = [];
+        if (userMsgsByConv[m.conversation_id].length < 8) {
+          userMsgsByConv[m.conversation_id].push(String(m.content || '').slice(0, 200));
+        }
+      }
+    }
 
     const contactIds = [...new Set(convs.map((c) => c.contact_id).filter((id) => isValidUuid(id)))];
     let contactsMap = {};
@@ -599,7 +1115,7 @@ export async function onRequestGet({ request, env }) {
     const deals = convs.map((c) => {
       const contact = contactsMap[c.contact_id] || null;
       const tail = String(contact?.external_id || '').replace(/\D/g, '').slice(-8);
-      return projectConversationToDeal(c, contact, handoffByConv[c.id] || null, tail ? apptByPhone[tail] || null : null, inmoCfg);
+      return projectConversationToDeal(c, contact, handoffByConv[c.id] || null, tail ? apptByPhone[tail] || null : null, inmoCfg, lastHumanByConv[c.id] || null);
     });
 
     // Exportar Ficha PDF de propiedad + plan de financiación para un lead puntual
@@ -631,13 +1147,40 @@ export async function onRequestGet({ request, env }) {
       });
     }
 
+    // Exportar Reporte PDF de Interés Real para Propietarios (?format=owner_pdf&sku=...)
+    if (format === 'owner_pdf') {
+      const sku = String(url.searchParams.get('sku') || '').trim();
+      const prop = properties.find((p) => (p.external_sku_id === sku || p.id === sku) && p.item_type !== 'policy');
+      if (!prop) return json({ ok: false, error: 'Propiedad no encontrada en la cartera.' }, 404);
+      const stats = computePropertyAnalytics(prop, deals, userMsgsByConv);
+      const pdfBytes = buildOwnerPropertyReportPdf({
+        tenantName: tenant.name || 'Inmobiliaria',
+        prop,
+        stats,
+      });
+      return new Response(pdfBytes, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="Reporte-Propietario-${String(stats.sku || 'Unidad').replace(/[^a-z0-9]+/gi, '-')}.pdf"`,
+          ...CORS_HEADERS,
+        },
+      });
+    }
+
     const activeDeals = deals.filter((d) => d.stage !== 'descartado' && d.stage !== 'cerrado');
     const totalUsd = activeDeals.filter((d) => d.currency === 'USD').reduce((s, d) => s + (d.budget || 0), 0);
     const totalArs = activeDeals.filter((d) => d.currency === 'ARS').reduce((s, d) => s + (d.budget || 0), 0);
     const qualifiedCount = activeDeals.filter((d) => d.bant.qualified || ['calificado', 'visita', 'negociacion'].includes(d.stage)).length;
     const visitsCount = activeDeals.filter((d) => d.stage === 'visita' || Boolean(d.next_visit)).length;
     const vipCount = activeDeals.filter((d) => d.is_vip).length;
+    const slaBreachedCount = activeDeals.filter((d) => d.sla?.breached).length;
     const qualRate = activeDeals.length > 0 ? Math.round((qualifiedCount / activeDeals.length) * 100) : 0;
+    const activeProps = properties.filter((p) => p.item_type !== 'policy');
+    const radar = computeRadarMatches(activeProps, deals);
+    const propertyStats = Object.fromEntries(
+      activeProps.map((p) => [p.external_sku_id || p.id, computePropertyAnalytics(p, deals, userMsgsByConv)])
+    );
 
     return json({
       ok: true,
@@ -656,9 +1199,13 @@ export async function onRequestGet({ request, env }) {
         qualification_rate: qualRate,
         visits_count: visitsCount,
         vip_count: vipCount,
+        sla_breached_count: slaBreachedCount,
+        radar_pending_count: radar.pending_total,
       },
       deals,
-      properties: properties.filter((p) => p.item_type !== 'policy'),
+      properties: activeProps,
+      property_stats: propertyStats,
+      radar,
     });
   } catch (err) {
     return json({ ok: false, error: err.message || 'Error cargando CRM inmobiliario' }, 500);
@@ -1045,11 +1592,8 @@ export async function onRequestPost({ request, env }) {
       const prevInmo = prevCfg.inmo_config && typeof prevCfg.inmo_config === 'object' ? prevCfg.inmo_config : {};
       const prevCapi = prevInmo.meta_capi && typeof prevInmo.meta_capi === 'object' ? prevInmo.meta_capi : {};
 
-      const advisors = String(body.advisors_csv || '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 20);
+      const advisorsDirectory = parseAdvisorsDirectory(body.advisors_csv || '');
+      const advisors = advisorsDirectory.map((a) => a.name);
 
       const newToken = String(body.capi_access_token || '').trim();
       const nextInmo = {
@@ -1068,6 +1612,10 @@ export async function onRequestPost({ request, env }) {
         advisor_alert_whatsapp: String(body.advisor_alert_whatsapp ?? prevInmo.advisor_alert_whatsapp ?? '').replace(/\D/g, '').slice(0, 30),
         leadgen_wa_template: String(body.leadgen_wa_template ?? prevInmo.leadgen_wa_template ?? '').trim().slice(0, 80),
         leadgen_wa_template_lang: String(body.leadgen_wa_template_lang ?? prevInmo.leadgen_wa_template_lang ?? 'es_AR').trim().slice(0, 12),
+        rent_income_ratio: Math.min(6, Math.max(1.5, Number(body.rent_income_ratio ?? prevInmo.rent_income_ratio ?? 3))),
+        round_robin_enabled: body.round_robin_enabled !== undefined ? Boolean(body.round_robin_enabled) : (prevInmo.round_robin_enabled !== false),
+        sla_minutes: Math.min(240, Math.max(5, Math.round(Number(body.sla_minutes ?? prevInmo.sla_minutes ?? 15)))),
+        advisors_directory: advisorsDirectory,
         advisors,
         meta_capi: {
           enabled: Boolean(body.capi_enabled),
@@ -1168,6 +1716,269 @@ export async function onRequestPost({ request, env }) {
       const sent = await sendWaMessage(env, tenant, targetWa, lines);
       if (!sent.ok) return json({ ok: false, error: sent.error || 'No se pudo enviar el aviso al asesor.' }, 502);
       return json({ ok: true, sent_to: sent.resolvedTo || targetWa });
+    }
+
+
+    // 10. Radar de Cartera Dormida: enviar alerta personalizada por WhatsApp a un lead compatible
+    if (action === 'send_radar_match') {
+      const dealId = String(body.deal_id || '').trim();
+      const sku = String(body.sku || '').trim();
+      if (!isValidUuid(dealId) || !sku) return json({ ok: false, error: 'Falta deal_id o sku.' }, 400);
+
+      const [convs, props] = await Promise.all([
+        sbSafeGet(env, `arm_conversations?select=*&id=eq.${encodeURIComponent(dealId)}&tenant_id=eq.${tid}&limit=1`),
+        sbSafeGet(env, `arm_knowledge_items?select=*&tenant_id=eq.${tid}&external_sku_id=eq.${encodeURIComponent(sku)}&is_active=eq.true&limit=1`),
+      ]);
+      const conv = convs[0];
+      const prop = props[0];
+      if (!conv || !prop) return json({ ok: false, error: 'Oportunidad o propiedad no encontrada.' }, 404);
+
+      const contacts = isValidUuid(conv.contact_id)
+        ? await sbSafeGet(env, `arm_contacts?select=*&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`)
+        : [];
+      const contact = contacts[0] || null;
+      if (!contact?.external_id || String(contact.external_id).startsWith('manual_')) {
+        return json({ ok: false, error: 'Este contacto no tiene número de WhatsApp real cargado.' }, 400);
+      }
+
+      const deal = projectConversationToDeal(conv, contact, null, null, inmoCfg);
+      const firstName = String(deal.name || '').split(/\s+/)[0] || '';
+      const pOp = inferPropOperation(prop);
+      const pCur = prop.currency || (pOp === 'alquiler' ? 'ARS' : 'USD');
+      const customNote = String(body.custom_note || '').trim();
+      const msg = [
+        `¡Hola${firstName ? ` ${firstName}` : ''}! Te escribo desde *${tenant.name}* porque acaba de ingresar una opción que coincide justo con lo que venías buscando:`,
+        `🏠 *${prop.title}*`,
+        `💰 Valor: *${fmtCurrencyVal(prop.price, pCur)}*${pOp === 'alquiler' ? ' / mes' : ''}`,
+        prop.description ? `${String(prop.description).slice(0, 260)}` : '',
+        customNote ? `\n${customNote}` : '',
+        `\nSi querés que te pase la Ficha PDF completa o coordinar una visita antes de que se reserve, respondeme por acá.`,
+      ].filter(Boolean).join('\n');
+
+      const sent = await sendWaMessage(env, tenant, contact.external_id, msg);
+      if (!sent.ok) return json({ ok: false, error: sent.error || 'Error enviando mensaje por WhatsApp.' }, 502);
+
+      const prevSlots = conv.collected_slots && typeof conv.collected_slots === 'object' ? { ...conv.collected_slots } : {};
+      const prevCrm = prevSlots.inmo_crm && typeof prevSlots.inmo_crm === 'object' ? { ...prevSlots.inmo_crm } : {};
+      const nextRadarMap = { ...(prevCrm.radar_sent_skus || {}), [sku]: nowIso };
+
+      await Promise.all([
+        sbReq(env, 'POST', 'arm_messages', {
+          tenant_id: tenant.id,
+          conversation_id: conv.id,
+          sender_type: 'human',
+          content: msg,
+          media_type: 'text',
+        }).catch(() => {}),
+        sbReq(env, 'PATCH', `arm_conversations?id=eq.${encodeURIComponent(conv.id)}&tenant_id=eq.${tid}`, {
+          collected_slots: { ...prevSlots, inmo_crm: { ...prevCrm, radar_sent_skus: nextRadarMap } },
+          updated_at: nowIso,
+        }).catch(() => {}),
+      ]);
+
+      return json({ ok: true, sent_at: nowIso });
+    }
+
+    // 11. Carpeta Documental OCR de Alquileres: actualizar checklist, ingresos o estado
+    if (action === 'update_rental_dossier') {
+      const id = String(body.deal_id || '').trim();
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID inválido.' }, 400);
+
+      const convs = await sbSafeGet(env, `arm_conversations?select=*&id=eq.${encodeURIComponent(id)}&tenant_id=eq.${tid}&limit=1`);
+      const conv = convs[0];
+      if (!conv) return json({ ok: false, error: 'Oportunidad no encontrada.' }, 404);
+
+      const prevSlots = conv.collected_slots && typeof conv.collected_slots === 'object' ? { ...conv.collected_slots } : {};
+      const prevCrm = prevSlots.inmo_crm && typeof prevSlots.inmo_crm === 'object' ? { ...prevSlots.inmo_crm } : {};
+      const currentDossier = normalizeRentalDossier(prevCrm.rental_dossier, prevCrm.budget || 0, inmoCfg.rent_income_ratio);
+
+      const incomingMap = new Map((Array.isArray(body.checklist) ? body.checklist : []).map((it) => [String(it.key || ''), Boolean(it.done)]));
+      const nextChecklist = currentDossier.checklist.map((item) => {
+        const nextDone = incomingMap.has(item.key) ? incomingMap.get(item.key) : item.done;
+        return {
+          ...item,
+          done: nextDone,
+          received_at: nextDone ? (item.received_at || nowIso) : null,
+        };
+      });
+
+      const nextIncome = body.detected_income_ars !== undefined
+        ? Math.max(0, Math.round(Number(body.detected_income_ars) || 0))
+        : currentDossier.detected_income_ars;
+      const nextStatus = ['pendiente', 'en_revision', 'aprobada', 'observada'].includes(body.status)
+        ? body.status
+        : (nextChecklist.every((x) => x.done) ? 'en_revision' : 'pendiente');
+
+      const savedDossier = normalizeRentalDossier({
+        checklist: nextChecklist,
+        detected_income_ars: nextIncome,
+        status: nextStatus,
+        notes: body.notes !== undefined ? String(body.notes || '').trim().slice(0, 400) : currentDossier.notes,
+        updated_at: nowIso,
+      }, prevCrm.budget || 0, inmoCfg.rent_income_ratio);
+
+      await sbReq(env, 'PATCH', `arm_conversations?id=eq.${encodeURIComponent(conv.id)}&tenant_id=eq.${tid}`, {
+        collected_slots: { ...prevSlots, inmo_crm: { ...prevCrm, rental_dossier: savedDossier } },
+        updated_at: nowIso,
+      });
+
+      return json({ ok: true, rental_dossier: savedDossier });
+    }
+
+    // 12. Pedir por WhatsApp únicamente los documentos faltantes de la Carpeta de Alquiler
+    if (action === 'request_missing_docs_wa') {
+      const id = String(body.deal_id || '').trim();
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID inválido.' }, 400);
+
+      const convs = await sbSafeGet(env, `arm_conversations?select=*&id=eq.${encodeURIComponent(id)}&tenant_id=eq.${tid}&limit=1`);
+      const conv = convs[0];
+      if (!conv) return json({ ok: false, error: 'Oportunidad no encontrada.' }, 404);
+      const contacts = isValidUuid(conv.contact_id)
+        ? await sbSafeGet(env, `arm_contacts?select=*&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`)
+        : [];
+      const contact = contacts[0] || null;
+      if (!contact?.external_id || String(contact.external_id).startsWith('manual_')) {
+        return json({ ok: false, error: 'Este interesado no tiene número de WhatsApp real.' }, 400);
+      }
+
+      const deal = projectConversationToDeal(conv, contact, null, null, inmoCfg);
+      const missing = (deal.rental_dossier?.checklist || []).filter((it) => !it.done);
+      if (missing.length === 0) {
+        return json({ ok: false, error: 'La carpeta ya tiene todos los documentos completos.' }, 400);
+      }
+      const firstName = String(deal.name || '').split(/\s+/)[0] || '';
+      const bullets = missing.map((m) => `• ${m.label}`).join('\n');
+      const msg = `Hola${firstName ? ` ${firstName}` : ''}, para terminar de armar tu carpeta de alquiler en *${tenant.name}* solo nos faltaría recibir por acá (foto clara o PDF):\n\n${bullets}\n\nApenas los mandes los sumamos a tu legajo para avanzar rápido.`;
+
+      const sent = await sendWaMessage(env, tenant, contact.external_id, msg);
+      if (!sent.ok) return json({ ok: false, error: sent.error || 'Error enviando pedido documental.' }, 502);
+
+      await sbReq(env, 'POST', 'arm_messages', {
+        tenant_id: tenant.id,
+        conversation_id: conv.id,
+        sender_type: 'human',
+        content: msg,
+        media_type: 'text',
+      }).catch(() => {});
+
+      return json({ ok: true, missing_count: missing.length });
+    }
+
+    // 13. Ruleta de Asesores manual (rotar lead al siguiente asesor disponible y avisarle por WA)
+    if (action === 'assign_next_advisor') {
+      const id = String(body.deal_id || '').trim();
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID inválido.' }, 400);
+
+      const convs = await sbSafeGet(env, `arm_conversations?select=*&id=eq.${encodeURIComponent(id)}&tenant_id=eq.${tid}&limit=1`);
+      const conv = convs[0];
+      if (!conv) return json({ ok: false, error: 'Oportunidad no encontrada.' }, 404);
+      const contacts = isValidUuid(conv.contact_id)
+        ? await sbSafeGet(env, `arm_contacts?select=*&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`)
+        : [];
+      const contact = contacts[0] || null;
+      const deal = projectConversationToDeal(conv, contact, null, null, inmoCfg);
+
+      const picked = pickNextAdvisorForOperation(inmoCfg, deal.operation, deal.advisor);
+      if (!picked?.advisor) {
+        return json({ ok: false, error: 'Primero cargá al menos 1 asesor en Config (ej: Martín:54911...:venta, Sofía:54911...:alquiler).' }, 400);
+      }
+
+      const prevSlots = conv.collected_slots && typeof conv.collected_slots === 'object' ? { ...conv.collected_slots } : {};
+      const prevCrm = prevSlots.inmo_crm && typeof prevSlots.inmo_crm === 'object' ? { ...prevSlots.inmo_crm } : {};
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const prevInmo = prevCfg.inmo_config && typeof prevCfg.inmo_config === 'object' ? prevCfg.inmo_config : {};
+
+      await Promise.all([
+        sbReq(env, 'PATCH', `arm_conversations?id=eq.${encodeURIComponent(conv.id)}&tenant_id=eq.${tid}`, {
+          collected_slots: { ...prevSlots, inmo_crm: { ...prevCrm, advisor: picked.advisor.name, advisor_assigned_at: nowIso } },
+          updated_at: nowIso,
+        }),
+        sbReq(env, 'PATCH', `arm_tenants?id=eq.${tid}`, {
+          agent_config: { ...prevCfg, inmo_config: { ...prevInmo, rr_index: picked.nextIndex } },
+          updated_at: nowIso,
+        }).catch(() => {}),
+      ]);
+
+      const notifyWa = picked.advisor.phone || inmoCfg.advisor_alert_whatsapp || tenant.owner_whatsapp || '';
+      if (notifyWa) {
+        const cleanLead = String(deal.phone || '').replace(/\D/g, '');
+        const txt = `🔁 *LEAD ASIGNADO POR RULETA* (${picked.advisor.name})\n👤 *${deal.name}* (${String(deal.operation).toUpperCase()} · BANT ${deal.bant.score}%)\n${deal.budget > 0 ? `💰 ${fmtCurrencyVal(deal.budget, deal.currency)}` : ''}${deal.zone ? ` · 📍 ${deal.zone}` : ''}${cleanLead && !String(deal.phone).startsWith('manual_') ? `\n👉 https://wa.me/${cleanLead}` : ''}`;
+        await sendWaMessage(env, tenant, notifyWa, txt).catch(() => {});
+      }
+
+      return json({ ok: true, advisor: picked.advisor.name });
+    }
+
+    // 14. Barrido SLA Anti-Lead Frío (alerta al broker + reasignación opcional de leads vencidos)
+    if (action === 'run_sla_sweep') {
+      const rotateOnBreach = Boolean(body.rotate_advisor);
+      const brokerWa = String(inmoCfg.advisor_alert_whatsapp || tenant.owner_whatsapp || '').replace(/\D/g, '');
+      const [convs, openHandoffs, recentMsgs] = await Promise.all([
+        sbSafeGet(env, `arm_conversations?select=*&tenant_id=eq.${tid}&order=updated_at.desc&limit=80`),
+        sbSafeGet(env, `arm_handoff_events?select=*&tenant_id=eq.${tid}&resolved_at=is.null&limit=80`),
+        sbSafeGet(env, `arm_messages?select=conversation_id,sender_type,created_at&tenant_id=eq.${tid}&sender_type=eq.human&order=created_at.desc&limit=200`),
+      ]);
+      const handoffByConv = Object.fromEntries(openHandoffs.map((h) => [h.conversation_id, h]));
+      const lastHumanByConv = {};
+      for (const m of recentMsgs) {
+        if (m.conversation_id && !lastHumanByConv[m.conversation_id]) lastHumanByConv[m.conversation_id] = m.created_at;
+      }
+      const contactIds = [...new Set(convs.map((c) => c.contact_id).filter((id) => isValidUuid(id)))];
+      const contacts = contactIds.length
+        ? await sbSafeGet(env, `arm_contacts?select=id,external_id,full_name,channel,funnel_stage&tenant_id=eq.${tid}&id=in.(${contactIds.join(',')})`)
+        : [];
+      const contactsMap = Object.fromEntries(contacts.map((c) => [c.id, c]));
+
+      let escalatedCount = 0;
+      let rotatedCount = 0;
+      let curCfg = { ...inmoCfg };
+
+      for (const c of convs) {
+        const ct = contactsMap[c.contact_id] || null;
+        const deal = projectConversationToDeal(c, ct, handoffByConv[c.id] || null, null, curCfg, lastHumanByConv[c.id] || null);
+        if (!deal.sla?.breached) continue;
+        const lastEscMs = deal.sla.escalated_at ? new Date(deal.sla.escalated_at).getTime() : 0;
+        if (lastEscMs && (Date.now() - lastEscMs) < 30 * 60 * 1000) continue; // cooldown 30 min
+
+        const prevSlots = c.collected_slots && typeof c.collected_slots === 'object' ? { ...c.collected_slots } : {};
+        const prevCrm = prevSlots.inmo_crm && typeof prevSlots.inmo_crm === 'object' ? { ...prevSlots.inmo_crm } : {};
+        let nextAdvisor = deal.advisor;
+        let advisorPhone = '';
+
+        if (rotateOnBreach && curCfg.advisors_directory.length >= 2) {
+          const picked = pickNextAdvisorForOperation(curCfg, deal.operation, deal.advisor);
+          if (picked?.advisor) {
+            nextAdvisor = picked.advisor.name;
+            advisorPhone = picked.advisor.phone || '';
+            curCfg.rr_index = picked.nextIndex;
+            rotatedCount++;
+          }
+        }
+
+        await sbReq(env, 'PATCH', `arm_conversations?id=eq.${encodeURIComponent(c.id)}&tenant_id=eq.${tid}`, {
+          collected_slots: { ...prevSlots, inmo_crm: { ...prevCrm, advisor: nextAdvisor, sla_escalated_at: nowIso } },
+          updated_at: nowIso,
+        }).catch(() => {});
+
+        const targetWa = advisorPhone || brokerWa;
+        if (targetWa) {
+          const cleanLead = String(deal.phone || '').replace(/\D/g, '');
+          const alertTxt = `🔥 *ALERTA SLA (${deal.sla.wait_min} min sin respuesta)* — ${tenant.name}\n👤 *${deal.name}* (${String(deal.operation).toUpperCase()} · BANT ${deal.bant.score}%)\n${deal.budget > 0 ? `💰 ${fmtCurrencyVal(deal.budget, deal.currency)} · ` : ''}Asesor: *${nextAdvisor || 'Sin asignar'}*${cleanLead && !String(deal.phone).startsWith('manual_') ? `\n👉 Responder ya: https://wa.me/${cleanLead}` : ''}`;
+          await sendWaMessage(env, tenant, targetWa, alertTxt).catch(() => {});
+        }
+        escalatedCount++;
+      }
+
+      if (rotatedCount > 0) {
+        const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+        const prevInmo = prevCfg.inmo_config && typeof prevCfg.inmo_config === 'object' ? prevCfg.inmo_config : {};
+        await sbReq(env, 'PATCH', `arm_tenants?id=eq.${tid}`, {
+          agent_config: { ...prevCfg, inmo_config: { ...prevInmo, rr_index: curCfg.rr_index } },
+          updated_at: nowIso,
+        }).catch(() => {});
+      }
+
+      return json({ ok: true, escalated_count: escalatedCount, rotated_count: rotatedCount });
     }
 
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);

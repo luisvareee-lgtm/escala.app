@@ -22,7 +22,7 @@ import {
   isInmoTenant,
 } from './service_profiles.js';
 import { sendMetaCapiEvent } from './meta-capi.js';
-import { buildPropertySheetPdf, getInmoConfig } from './inmo.js';
+import { buildPropertySheetPdf, getInmoConfig, pickNextAdvisorForOperation } from './inmo.js';
 import { buildQuotePdfBuffer } from './quote-pdf.js';
 import { computeTableToken } from './mesa.js';
 import { isValidUuid, phonesMatch, sanitizePostgrestToken } from './security.js';
@@ -675,9 +675,11 @@ async function sendInmoAdvisorWaAlert(env, tenant, {
   bantScore = 0,
   visitWhen = '',
   isVip = false,
+  advisorName = '',
+  overrideTargetWa = '',
 } = {}) {
   const ic = tenant?.agent_config?.inmo_config || {};
-  const targetWa = String(ic.advisor_alert_whatsapp || tenant?.owner_whatsapp || '').replace(/\D/g, '');
+  const targetWa = String(overrideTargetWa || ic.advisor_alert_whatsapp || tenant?.owner_whatsapp || '').replace(/\D/g, '');
   const phoneNumberId = String(tenant?.wa_phone_number_id || env.WA_PHONE_NUMBER_ID || '').trim();
   const accessToken = String(tenant?.wa_access_token || env.WA_ACCESS_TOKEN || '').trim();
   if (!targetWa || !phoneNumberId || !accessToken) return false;
@@ -691,6 +693,7 @@ async function sendInmoAdvisorWaAlert(env, tenant, {
     propertyTitle ? `🏠 Unidad: ${propertyTitle}` : '',
     zone ? `📍 Zona: ${zone}` : '',
     fmtBud ? `💰 Presupuesto: *${fmtBud}*` : '',
+    advisorName ? `🤝 Asesor asignado: *${advisorName}*` : '',
     visitWhen ? `📅 Visita confirmada: *${visitWhen}*` : '',
     cleanLead ? `\n👉 Abrir chat: https://wa.me/${cleanLead}` : '',
   ].filter(Boolean).join('\n');
@@ -1825,9 +1828,30 @@ async function executeArmTool(env, toolName, args, ctx) {
           capiEvents.push({ event_name: 'Lead', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
         }
       }
+      let assignedAdvisor = String(prevCrm.advisor || '').trim();
+      let assignedAdvisorPhone = '';
+      const fullInmoCfg = getInmoConfig(ctx.tenant);
+      if ((qualified || score >= 50) && !assignedAdvisor && fullInmoCfg.round_robin_enabled && fullInmoCfg.advisors_directory.length > 0) {
+        const picked = pickNextAdvisorForOperation(fullInmoCfg, op, '');
+        if (picked?.advisor) {
+          assignedAdvisor = picked.advisor.name;
+          assignedAdvisorPhone = picked.advisor.phone || '';
+          const prevTenantCfg = ctx.tenant?.agent_config && typeof ctx.tenant.agent_config === 'object' ? ctx.tenant.agent_config : {};
+          const prevTenantInmo = prevTenantCfg.inmo_config && typeof prevTenantCfg.inmo_config === 'object' ? prevTenantCfg.inmo_config : {};
+          await supabaseRest(env, 'arm_tenants', {
+            method: 'PATCH',
+            params: { id: `eq.${ctx.tenantId}` },
+            body: {
+              agent_config: { ...prevTenantCfg, inmo_config: { ...prevTenantInmo, rr_index: picked.nextIndex } },
+              updated_at: new Date().toISOString(),
+            },
+          }).catch(() => {});
+        }
+      }
+
       let advisorAlertedAt = prevCrm.advisor_alerted_at || '';
       if (qualified && !advisorAlertedAt) {
-        const sentAdv = await sendInmoAdvisorWaAlert(ctx.tenant ? env : env, ctx.tenant, {
+        const sentAdv = await sendInmoAdvisorWaAlert(env, ctx.tenant, {
           title: (Boolean(mergedSlots.es_inversor || prevCrm.is_vip || (cur === 'USD' && bud >= 200000)) ? 'LEAD VIP CALIFICADO' : 'LEAD CALIFICADO BANT'),
           leadName: args.customer_name || ctx.contactName || 'Interesado',
           leadPhone: ctx.externalUserId,
@@ -1838,6 +1862,8 @@ async function executeArmTool(env, toolName, args, ctx) {
           propertyTitle: mergedSlots.propiedad_interes || prevCrm.property_title || '',
           bantScore: score,
           isVip: Boolean(mergedSlots.es_inversor || prevCrm.is_vip || (cur === 'USD' && bud >= 200000)),
+          advisorName: assignedAdvisor,
+          overrideTargetWa: assignedAdvisorPhone,
         }).catch(() => false);
         if (sentAdv) advisorAlertedAt = new Date().toISOString();
       }
@@ -1858,6 +1884,7 @@ async function executeArmTool(env, toolName, args, ctx) {
         is_vip: Boolean(mergedSlots.es_inversor || prevCrm.is_vip || (cur === 'USD' && bud >= 200000)),
         bant_score: score,
         meets_floor: meetsFloor,
+        ...(assignedAdvisor ? { advisor: assignedAdvisor } : {}),
         capi_events: capiEvents.slice(-8),
         ...(advisorAlertedAt ? { advisor_alerted_at: advisorAlertedAt } : {}),
       };
@@ -3485,6 +3512,80 @@ export async function runArmOrchestrator(env, input) {
             priority: 'rojo',
             reason: `documento_procesal_${detectedType.toLowerCase()}`,
             summary_3_lines: `Ingresó ${detectedType.replace(/_/g, ' ')} por WhatsApp. Revisar plazo procesal en /arm-inbox -> Expedientes.`,
+          },
+        }).catch(() => {});
+      }
+    }
+  }
+
+  // 5b-inmo. Carpeta Documental OCR de Alquileres automática (DNI, Recibos de sueldo + ingreso neto, Garantía/Caución) (v53)
+  if (isInmoTenant(tenant) && (effectiveMediaType === 'image' || effectiveMediaType === 'document') && effectiveMessage) {
+    const docMatch = effectiveMessage.match(/\b(DNI_TITULAR|RECIBO_SUELDO_INGRESOS|GARANTIA_O_CAUCION|COMPROBANTE_RESERVA)\b/i);
+    if (docMatch) {
+      const tag = docMatch[1].toUpperCase();
+      const keyMap = {
+        DNI_TITULAR: 'dni',
+        RECIBO_SUELDO_INGRESOS: 'recibos',
+        GARANTIA_O_CAUCION: 'garantia',
+      };
+      const targetKey = keyMap[tag] || '';
+      const nowIso = new Date().toISOString();
+      const prevSlots = conversation.collected_slots && typeof conversation.collected_slots === 'object' ? { ...conversation.collected_slots } : {};
+      const prevCrm = prevSlots.inmo_crm && typeof prevSlots.inmo_crm === 'object' ? { ...prevSlots.inmo_crm } : {};
+      const prevDos = prevCrm.rental_dossier && typeof prevCrm.rental_dossier === 'object' ? { ...prevCrm.rental_dossier } : {};
+      const baseList = Array.isArray(prevDos.checklist) && prevDos.checklist.length > 0
+        ? prevDos.checklist
+        : [
+            { key: 'dni', label: 'DNI titular (frente y dorso)', done: false },
+            { key: 'recibos', label: 'Últimos recibos de sueldo / ingresos demostrables', done: false },
+            { key: 'garantia', label: 'Garantía propietaria o seguro de caución', done: false },
+            { key: 'informes', label: 'Informes de dominio / verificación crediticia', done: false },
+          ];
+
+      let detectedIncome = Number(prevDos.detected_income_ars || 0);
+      if (tag === 'RECIBO_SUELDO_INGRESOS') {
+        const netMatch = effectiveMessage.match(/(?:neto|a\s+cobrar|l[ií]quido|haber(?:es)?)[^\d]{0,24}\$?\s*(\d{1,3}(?:[.,]\d{3})+|\d{5,8})/i);
+        if (netMatch) {
+          const parsedNet = Number(String(netMatch[1]).replace(/[.,]/g, ''));
+          if (Number.isFinite(parsedNet) && parsedNet >= 100000 && parsedNet <= 50000000) {
+            detectedIncome = Math.max(detectedIncome, parsedNet);
+          }
+        }
+      }
+
+      const nextList = baseList.map((it) =>
+        it.key === targetKey
+          ? { ...it, done: true, received_at: nowIso, snippet: effectiveMessage.replace(/\s+/g, ' ').slice(0, 130) }
+          : it
+      );
+      const nextDossier = {
+        ...prevDos,
+        checklist: nextList,
+        detected_income_ars: detectedIncome,
+        status: nextList.every((x) => x.done) ? 'en_revision' : (prevDos.status || 'pendiente'),
+        updated_at: nowIso,
+      };
+      const nextSlots = {
+        ...prevSlots,
+        ultimo_documento_alquiler: tag,
+        inmo_crm: { ...prevCrm, operation: prevCrm.operation || (targetKey ? 'alquiler' : prevCrm.operation), rental_dossier: nextDossier },
+      };
+      conversation.collected_slots = nextSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: nextSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      if (tag === 'COMPROBANTE_RESERVA') {
+        await supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'rojo',
+            reason: 'comprobante_reserva_inmo',
+            summary_3_lines: 'Ingresó comprobante de reserva/seña por WhatsApp. Verificar acreditación y bloquear unidad en /arm-inmo.',
           },
         }).catch(() => {});
       }
