@@ -1,8 +1,8 @@
-// Motor de Automatizaciones Fase 2 (/api/arm/cron-automations) — v29
+// Motor de Automatizaciones Fase 2 (/api/arm/cron-automations) — v53.6 (Vocabulario Adaptativo por Rubro + Seguridad)
 // Ejecuta secuencialmente (una llamada a la vez):
 // 1) Vencimiento de pre-reservas pending > 10 min
-// 2) Recordatorios automáticos 24h y 2h antes (con botones nativos Confirmo / Reprogramar dentro de 24h o plantilla Meta fuera de 24h)
-// 3) Seguimiento automático a leads que consultaron y no agendaron (4h–22h, 100% gratis dentro de la ventana de 24h de Meta)
+// 2) Recordatorios automáticos 24h y 2h antes adaptados por rubro (cita / visita / reserva / turno)
+// 3) Seguimiento automático consultivo a leads que consultaron y no agendaron (4h–22h, 100% gratis dentro de la ventana de 24h de Meta)
 // 4) Detección / disparo de reactivación de clientes antiguos según ciclo del rubro
 
 import {
@@ -10,12 +10,19 @@ import {
   AGENDA_HINT_RE,
   detectServiceSubvertical,
   resolveServiceMode,
+  isInmoTenant,
+  isLegalTenant,
 } from './service_profiles.js';
+import { timingSafeEqualStr, isValidSlug } from './security.js';
 
 const GRAPH_API_VERSION = 'v22.0';
 const AR_OFFSET_MS = -3 * 60 * 60 * 1000;
 const DAY_SHORT_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos']);
+const APPOINTMENT_VERTICALS = new Set([
+  'veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos',
+  'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora', 'propiedades',
+  'estudio_juridico', 'juridico', 'abogados', 'legal',
+]);
 const REACTIVATION_DAYS_BY_SUB = {
   salud: 180,
   estetica: 30,
@@ -23,6 +30,8 @@ const REACTIVATION_DAYS_BY_SUB = {
   tecnicos: 365,
   alquileres: 45,
   eventos: 330,
+  inmobiliaria: 60,
+  juridico: 120,
   general: 90,
 };
 
@@ -30,7 +39,52 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, x-arm-key, x-arm-cron-key, x-arm-tenant',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'same-origin',
 };
+
+function getCronBookingVocab(tenant, mode = 'in_shop') {
+  if (mode === 'on_site') {
+    return {
+      sub: 'tecnicos',
+      noun: 'visita',
+      poss: 'tu visita',
+      fallbackService: 'Visita técnica',
+    };
+  }
+  if (isInmoTenant(tenant)) {
+    return {
+      sub: 'inmobiliaria',
+      noun: 'cita',
+      poss: 'tu cita',
+      fallbackService: 'Cita inmobiliaria',
+    };
+  }
+  if (isLegalTenant(tenant)) {
+    return {
+      sub: 'juridico',
+      noun: 'cita',
+      poss: 'tu cita',
+      fallbackService: 'Entrevista jurídica',
+    };
+  }
+  const sub = detectServiceSubvertical(tenant);
+  if (sub === 'alquileres' || sub === 'eventos') {
+    return {
+      sub,
+      noun: 'reserva',
+      poss: 'tu reserva',
+      fallbackService: 'Reserva',
+    };
+  }
+  return {
+    sub,
+    noun: 'turno',
+    poss: 'tu turno',
+    fallbackService: 'Turno',
+  };
+}
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -87,9 +141,11 @@ function isAgendaTenant(tenant) {
   const v = String(tenant.vertical || '').toLowerCase().trim();
   const full = `${v} ${tenant.name || ''} ${tenant.slug || ''}`;
   const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
-  if (NON_AGENDA_RE.test(v) || mods.kitchen_kds === true) return false;
+  const cfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+  if (NON_AGENDA_RE.test(v) || mods.kitchen_kds === true || cfg.modules_enabled?.kitchen_kds === true) return false;
+  if (cfg.queue_mode === true || cfg.modules_enabled?.virtual_queue === true || mods.virtual_queue === true) return false;
   if (APPOINTMENT_VERTICALS.has(v) || AGENDA_HINT_RE.test(full)) return true;
-  return mods.appointments === true || tenant.agent_config?.modules_enabled?.appointments === true;
+  return mods.appointments === true || cfg.modules_enabled?.appointments === true;
 }
 
 function buildRecipientCandidates(toNumber) {
@@ -212,18 +268,30 @@ async function runForTenant(env, tenant, { dryRun = false } = {}) {
       if (!is24hSlot && !is2hSlot) continue;
 
       const mode = ap.service_mode || resolveServiceMode(tenant);
+      const vocab = getCronBookingVocab(tenant, mode);
       const whenLabel = formatArDateTime(ap.starts_at);
       const insideWindow = await isInsideFree24hWindow(env, tenant.id, ap.customer_phone);
 
       let sentOk = false;
       if (insideWindow) {
-        const bodyText = mode === 'on_site'
-          ? (is2hSlot
-              ? `Hola ${ap.customer_name}, en un ratito pasamos por tu domicilio (*${whenLabel}*) por ${ap.service_title}. ¿Nos confirmás si estás disponible?`
-              : `Hola ${ap.customer_name}, te recordamos la visita a tu domicilio de ${tenant.name} el *${whenLabel}* por ${ap.service_title}. ¿Confirmás disponibilidad?`)
-          : (is2hSlot
-              ? `Hola ${ap.customer_name}, te recordamos tu turno hoy en ${tenant.name} a las *${whenLabel}* (${ap.service_title}). ¿Confirmás asistencia?`
-              : `Hola ${ap.customer_name}, te recordamos tu turno en ${tenant.name} para el *${whenLabel}* (${ap.service_title}). ¿Nos confirmás asistencia?`);
+        let bodyText = '';
+        if (mode === 'on_site') {
+          bodyText = is2hSlot
+            ? `Hola ${ap.customer_name}, en un ratito pasamos por tu domicilio (*${whenLabel}*) por ${ap.service_title}. ¿Nos confirmás si estás disponible?`
+            : `Hola ${ap.customer_name}, te recordamos la visita a tu domicilio de ${tenant.name} el *${whenLabel}* por ${ap.service_title}. ¿Confirmás disponibilidad?`;
+        } else if (vocab.noun === 'cita') {
+          bodyText = is2hSlot
+            ? `Hola ${ap.customer_name}, te recordamos tu cita hoy con ${tenant.name} (*${whenLabel}* · ${ap.service_title}). ¿Confirmás asistencia?`
+            : `Hola ${ap.customer_name}, te recordamos tu cita con ${tenant.name} para el *${whenLabel}* (${ap.service_title}). ¿Nos confirmás asistencia?`;
+        } else if (vocab.noun === 'reserva') {
+          bodyText = is2hSlot
+            ? `Hola ${ap.customer_name}, te recordamos tu reserva hoy en ${tenant.name} (*${whenLabel}* · ${ap.service_title}). ¿Confirmás asistencia?`
+            : `Hola ${ap.customer_name}, te recordamos tu reserva en ${tenant.name} para el *${whenLabel}* (${ap.service_title}). ¿Nos confirmás asistencia?`;
+        } else {
+          bodyText = is2hSlot
+            ? `Hola ${ap.customer_name}, te recordamos tu turno hoy en ${tenant.name} (*${whenLabel}* · ${ap.service_title}). ¿Confirmás asistencia?`
+            : `Hola ${ap.customer_name}, te recordamos tu turno en ${tenant.name} para el *${whenLabel}* (${ap.service_title}). ¿Nos confirmás asistencia?`;
+        }
 
         if (dryRun) {
           sentOk = true;
@@ -258,7 +326,7 @@ async function runForTenant(env, tenant, { dryRun = false } = {}) {
                   type: 'body',
                   parameters: [
                     { type: 'text', text: String(ap.customer_name || 'Cliente').slice(0, 60) },
-                    { type: 'text', text: String(ap.service_title || 'Turno').slice(0, 60) },
+                    { type: 'text', text: String(ap.service_title || vocab.fallbackService).slice(0, 60) },
                     { type: 'text', text: whenLabel },
                   ],
                 },
@@ -320,11 +388,23 @@ async function runForTenant(env, tenant, { dryRun = false } = {}) {
       )) || [];
       if (existingAps.length > 0) continue;
 
-      const greetingName = contact.full_name ? ` ${contact.full_name.split(' ')[0]}` : '';
+      const rawFirst = String(contact.full_name || '').trim().split(/\s+/)[0] || '';
+      const greetingName = rawFirst && !/^(cliente|usuario|user|lead|\d+)$/i.test(rawFirst) ? ` ${rawFirst}` : '';
       const mode = resolveServiceMode(tenant, slots);
-      const followText = mode === 'on_site'
-        ? `Hola${greetingName}, ¿cómo va? Te escribo por tu consulta en ${tenant.name}. Si todavía necesitás coordinar la visita, avisame por acá y te paso los horarios libres.`
-        : `Hola${greetingName}, ¿cómo va? Te escribo por tu consulta en ${tenant.name}. Si querés reservar lugar, escribime *"horarios"* y te muestro los turnos disponibles al instante.`;
+      const vocab = getCronBookingVocab(tenant, mode);
+
+      let followText = '';
+      if (mode === 'on_site') {
+        followText = `Hola${greetingName}, ¿cómo va? Te escribo por tu consulta en ${tenant.name}. Si todavía necesitás coordinar la visita técnica, avisame por acá y te paso los horarios libres.`;
+      } else if (vocab.sub === 'inmobiliaria') {
+        followText = `Hola${greetingName}, ¿cómo andás? Te escribo por tu consulta con ${tenant.name}. Si te quedó alguna duda sobre las propiedades, querés que te pase la ficha en PDF o coordinar una cita, avisame tranquilo por acá.`;
+      } else if (vocab.sub === 'juridico') {
+        followText = `Hola${greetingName}, ¿cómo estás? Te escribimos desde ${tenant.name} en seguimiento de tu consulta. Si ya pudiste reunir la documentación o querés coordinar una cita con el estudio, avisanos por acá.`;
+      } else if (vocab.noun === 'reserva') {
+        followText = `Hola${greetingName}, ¿cómo va? Te escribo por tu consulta en ${tenant.name}. Si todavía querés chequear disponibilidad para tu reserva, escribime *"horarios"* y te muestro las opciones libres.`;
+      } else {
+        followText = `Hola${greetingName}, ¿cómo va? Te escribo por tu consulta en ${tenant.name}. Si querés reservar lugar, escribime *"horarios"* y te muestro los turnos disponibles al instante.`;
+      }
 
       if (dryRun) {
         report.followups_sent++;
@@ -440,8 +520,8 @@ function checkCronAuth(request, env) {
   ).trim();
 
   if (!provided) return false;
-  if (expectedCron && provided === expectedCron) return true;
-  if (expectedAdmin && provided === expectedAdmin) return true;
+  if (expectedCron && timingSafeEqualStr(provided, expectedCron)) return true;
+  if (expectedAdmin && timingSafeEqualStr(provided, expectedAdmin)) return true;
   return false;
 }
 
@@ -464,6 +544,7 @@ async function handleRun(request, env) {
     const targetSlug = String(body.tenantSlug || url.searchParams.get('tenant') || request.headers.get('x-arm-tenant') || '').trim();
     const dryRun = body.dryRun === true || url.searchParams.get('dryRun') === '1';
 
+    if (targetSlug && !isValidSlug(targetSlug)) return json({ ok: false, error: 'tenantSlug inválido.' }, 400);
     let query = 'arm_tenants?select=*&is_active=eq.true&limit=50';
     if (targetSlug) query = `arm_tenants?select=*&slug=eq.${encodeURIComponent(targetSlug)}&limit=1`;
 
