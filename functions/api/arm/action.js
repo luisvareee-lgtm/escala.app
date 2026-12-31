@@ -696,7 +696,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     const requestedSlug = String(body.tenantSlug || request.headers.get('x-arm-tenant') || env.WA_DEFAULT_TENANT_SLUG || '').trim();
-    const isConvAction = ['pause_bot', 'resume_bot', 'archive_chat', 'unarchive_chat', 'send_reply', 'send_review_request'].includes(action);
+    const isConvAction = ['pause_bot', 'resume_bot', 'archive_chat', 'unarchive_chat', 'send_reply', 'send_review_request', 'update_contact_profile'].includes(action);
 
     if (!isValidSlug(requestedSlug)) {
       return json({ ok: false, error: 'Clave o negocio inválido.' }, 401);
@@ -1184,6 +1184,44 @@ export async function onRequestPost({ request, env }) {
         updated_at: nowIso,
       });
       return json({ ok: true, status: 'ai_active' });
+    }
+
+    if (action === 'update_contact_profile') {
+      if (!isValidUuid(conv.contact_id)) {
+        return json({ ok: false, error: 'Contacto inválido.' }, 400);
+      }
+      const allowedStages = ['nuevo', 'calificando', 'cotizado', 'derivado', 'vendido', 'frio'];
+      const cleanName = String(body.fullName ?? '').trim().slice(0, 120);
+      const cleanStage = allowedStages.includes(body.funnelStage) ? body.funnelStage : null;
+      const cleanType = String(body.customerType ?? '').trim().slice(0, 60);
+      const cleanMemory = String(body.memorySummary ?? '').trim().slice(0, 1500);
+      const cleanTags = Array.isArray(body.smartTags)
+        ? body.smartTags.map((t) => String(t || '').trim().slice(0, 32)).filter(Boolean).slice(0, 12)
+        : String(body.smartTagsCsv ?? '')
+            .split(/[,;\n]+/)
+            .map((t) => t.trim().slice(0, 32))
+            .filter(Boolean)
+            .slice(0, 12);
+
+      const patchBody = {
+        last_interaction_at: nowIso,
+        customer_type: cleanType || null,
+        memory_summary: cleanMemory || null,
+        smart_tags: cleanTags,
+      };
+      if (cleanName) patchBody.full_name = cleanName;
+      if (cleanStage) patchBody.funnel_stage = cleanStage;
+
+      const updated = await sbReq(
+        env,
+        'PATCH',
+        `arm_contacts?id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}`,
+        patchBody
+      );
+      return json({
+        ok: true,
+        contact: Array.isArray(updated) && updated[0] ? updated[0] : patchBody,
+      });
     }
 
     const dispatchChannelText = async (contact, msgBody) => {
