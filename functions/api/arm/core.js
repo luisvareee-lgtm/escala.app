@@ -303,13 +303,29 @@ function formatArDateTimeLabel(isoStr) {
   return `${DAY_SHORT_ES[p.dow]} ${pad2(p.day)}/${pad2(p.month)} a las ${pad2(p.hour)}:${pad2(p.minute)} hs`;
 }
 
-function buildConfirmButtonsInteractive(appointmentId, whenLabel, serviceLabel, serviceMode = 'in_shop') {
-  const isOnSite = serviceMode === 'on_site';
-  const srv = String(serviceLabel || (isOnSite ? 'la visita' : 'tu turno')).trim();
-  const btnTitle = isOnSite ? 'Confirmar visita' : 'Confirmar turno';
-  const bodyTxt = isOnSite
+
+function getBookingTerm(tenant, serviceMode = 'in_shop') {
+  if (serviceMode === 'on_site') {
+    return { noun: 'visita', article: 'la visita', poss: 'tu visita', btn: 'Confirmar visita', confirmed: '¡Visita confirmada!' };
+  }
+  if (isInmoTenant(tenant) || isLegalTenant(tenant)) {
+    return { noun: 'cita', article: 'la cita', poss: 'tu cita', btn: 'Confirmar cita', confirmed: '¡Cita confirmada!' };
+  }
+  const txt = `${tenant?.vertical || ''} ${tenant?.name || ''} ${tenant?.slug || ''}`.toLowerCase();
+  if (/cancha|futbol|padel|peloter|salon|alquiler|event/.test(txt)) {
+    return { noun: 'reserva', article: 'la reserva', poss: 'tu reserva', btn: 'Confirmar reserva', confirmed: '¡Reserva confirmada!' };
+  }
+  return { noun: 'turno', article: 'el turno', poss: 'tu turno', btn: 'Confirmar turno', confirmed: '¡Turno confirmado!' };
+}
+
+function buildConfirmButtonsInteractive(appointmentId, whenLabel, serviceLabel, serviceMode = 'in_shop', tenant = null) {
+  const bt = getBookingTerm(tenant, serviceMode);
+  const isFem = bt.noun === 'visita' || bt.noun === 'cita' || bt.noun === 'reserva';
+  const srv = String(serviceLabel || bt.poss).trim();
+  const btnTitle = bt.btn;
+  const bodyTxt = serviceMode === 'on_site'
     ? `Te reservé temporalmente la visita (${srv}) para el ${whenLabel} (válido por ${HOLD_TTL_MINUTES} min). Tocá *${btnTitle}* para dejarla agendada:`
-    : `Te reservé temporalmente ${srv} para el ${whenLabel} (válido por ${HOLD_TTL_MINUTES} min). Tocá *${btnTitle}* para dejarlo fijo en agenda:`;
+    : `Te reservé temporalmente ${bt.article} (${srv}) para el ${whenLabel} (válido por ${HOLD_TTL_MINUTES} min). Tocá *${btnTitle}* para dejarl${isFem ? 'a' : 'o'} fij${isFem ? 'a' : 'o'} en agenda:`;
 
   return {
     type: 'button',
@@ -4395,8 +4411,10 @@ export async function runArmOrchestrator(env, input) {
           })
         : null;
       const resLabel = ap.professional_name ? ` (${ap.professional_name})` : '';
+      const bt = getBookingTerm(tenant, activeMode);
+      const pron = (bt.noun === 'cita' || bt.noun === 'visita' || bt.noun === 'reserva') ? 'la' : 'lo';
       return saveAiAndReturn(
-        `¡Turno confirmado! Te esperamos el *${whenLabel}* para ${ap.service_title}${resLabel}. Si más adelante necesitás cambiarlo o cancelarlo, escribime por acá. ¡Gracias!`,
+        `${bt.confirmed} Te esperamos el *${whenLabel}* por ${ap.service_title}${resLabel}. Si más adelante necesitás cambiar${pron} o cancelar${pron}, escribime por acá. ¡Gracias!`,
         depositCta,
         { locationPayload: extractTenantLocationPin(tenant) }
       );
@@ -4437,8 +4455,10 @@ export async function runArmOrchestrator(env, input) {
       // CANDADO ANTI-TOQUE ACCIDENTAL: si ya tiene turno confirmado y NO pidió cambiarlo, bloquear!
       if (activeConfirmed && !isRescheduleUnlocked) {
         const whenLabel = formatArDateTimeLabel(activeConfirmed.starts_at);
+        const bt = getBookingTerm(tenant, resolveServiceMode(tenant, currentSlots));
+        const isFem = bt.noun === 'cita' || bt.noun === 'visita' || bt.noun === 'reserva';
         return saveAiAndReturn(
-          `Ya tenés tu turno confirmado para el *${whenLabel}* (${activeConfirmed.service_title}), así que no hice ningún cambio.\nSi querés reprogramarlo o cancelarlo, escribime *"quiero cambiar mi turno"* o *"cancelar turno"*.`
+          `Ya tenés ${bt.poss} confirmad${isFem ? 'a' : 'o'} para el *${whenLabel}* (${activeConfirmed.service_title}), así que no hice ningún cambio.\nSi querés reprogramarl${isFem ? 'a' : 'o'} o cancelarl${isFem ? 'a' : 'o'}, escribime *"quiero cambiar mi ${bt.noun}"* o *"cancelar ${bt.noun}"*.`
         );
       }
 
@@ -4527,7 +4547,7 @@ export async function runArmOrchestrator(env, input) {
 
       const whenLabel = formatArDateTimeLabel(apRow.starts_at);
       const activeMode = resolveServiceMode(tenant, pendingSlots);
-      const confirmButtons = buildConfirmButtonsInteractive(saved.id, whenLabel, serviceTitle, activeMode);
+      const confirmButtons = buildConfirmButtonsInteractive(saved.id, whenLabel, serviceTitle, activeMode, tenant);
       return saveAiAndReturn(
         `Pre-reservé ${serviceTitle} para el ${whenLabel} (válido ${HOLD_TTL_MINUTES} min).`,
         confirmButtons,
