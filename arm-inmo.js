@@ -470,6 +470,7 @@
             <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <span class="op-tag ${op.cls}">${esc(op.text)}</span>
               <span>${esc(p.title)}</span>
+              ${Array.isArray(p.media_urls) && p.media_urls.length ? '<span class="mini-pill capi">📷 Foto</span>' : ''}
             </div>
             <div style="font-size:12px;color:var(--muted);margin-top:3px;">${esc(p.description || '')}</div>
           </div>
@@ -829,6 +830,7 @@
             zone: $('apZone')?.value?.trim() || '',
             rooms: $('apRooms')?.value?.trim() || '',
             description: $('apDesc')?.value?.trim() || '',
+            photo_url: $('apPhotoUrl')?.value?.trim() || '',
           }),
         });
         $('addPropForm').reset();
