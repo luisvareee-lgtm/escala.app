@@ -82,8 +82,6 @@ export function isTableMenuAllowed(tenant) {
 // ===========================================================================
 // SALÓN (MOZO/CUENTA) + CAJA POR TURNO + CUPONES + CLIENTES FRECUENTES (v51)
 // ===========================================================================
-const AR_OFFSET_MS = -3 * 60 * 60 * 1000;
-
 function getArWeekdayNow() {
   return new Date(Date.now() + AR_OFFSET_MS).getUTCDay();
 }
