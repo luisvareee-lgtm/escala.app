@@ -3523,21 +3523,6 @@ export async function runArmOrchestrator(env, input) {
           }).catch(() => {});
           return saveAiAndReturn('¡Dale! ¿Cómo es tu nombre así te anoto en la fila y te paso tu número?');
         }
-        if (!hasRealCustomerName(contact.full_name)) {
-          const nextSlots = {
-            ...currentSlots,
-            pending_queue_join: true,
-            pending_queue_barber: preSelected || qCfg.barbers[0] || 'Cualquiera',
-            pending_queue_service: qCfg.default_service || 'Corte',
-          };
-          conversation.collected_slots = nextSlots;
-          await supabaseRest(env, 'arm_conversations', {
-            method: 'PATCH',
-            params: { id: `eq.${conversation.id}` },
-            body: { collected_slots: nextSlots, updated_at: new Date().toISOString() },
-          }).catch(() => {});
-          return saveAiAndReturn('¡Dale! ¿Cómo es tu nombre así te anoto en la fila y te doy tu número?');
-        }
         const res = await createQueueTicket(env, tenant, {
           customerName: String(contact.full_name || 'Cliente').trim(),
           customerPhone: input.externalUserId || null,

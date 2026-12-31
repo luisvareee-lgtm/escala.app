@@ -240,50 +240,6 @@ PERFIL OPERATIVO — EVENTOS / CATERING / MÚSICA / SHOW:
 `.trim();
   }
 
-  if (isCorralonTenant(tenant)) {
-    return `Analizá esta imagen o documento enviado por WhatsApp al corralón / ferretería "${tenant.name}" en Argentina.
-1) Clasificá el tipo: LISTA_OBRA_MANUSCRITA, LISTA_IMPRESA, COMPROBANTE_PAGO, FOTO_MATERIAL u OTRO.
-2) Si es una LISTA_OBRA_MANUSCRITA o LISTA_IMPRESA, transcribí CADA renglón con cantidad, unidad e interpretación técnica usando el glosario de obra argentino:
-   - "b. cem." / "cem" / "L.N." / "Avell." / "Holcim" = Bolsa de cemento (50 kg salvo que diga 25 kg)
-   - "cal" / "cal hid." / "milagro" = Bolsa de cal hidráulica / aérea
-   - "ar. fina" / "ar. gr." / "m3 ar." / "bols. ar." = Arena fina o gruesa (indicar si pide m3 o bolsón)
-   - "p. part." / "piedra" / "canto rod." = Piedra partida / canto rodado (m3 o bolsón)
-   - "h° 4.2/6/8/10/12" / "Ø 8" / "fid 8" / "var." = Hierro aletado / redondo del diámetro indicado (barras de 12 m)
-   - "est." / "estribos" = Estribos de hierro (con medida ej. 15x15)
-   - "malla" / "sima" / "15x15" = Malla electrosoldada Sima
-   - "lad. h. 8/12/18" / "hueco 12" / "común" / "portante" = Ladrillos (especificar medida y cantidad)
-   - "klau" / "weber" / "peg." = Pegamento para cerámico / porcelanato (indicar kg si figura)
-   - "hidr." / "cere." / "ceresita" = Hidrófugo en pasta/líquido (kg o litros)
-   - "al. rec." / "alambre" = Alambre recocido (kg) · "cl." / "clavos" = Clavos punta París (pulgadas y kg)
-   - Ignorá ítems tachados. Si un número o palabra es genuinamente indescifrable, agregá [dudoso] al final de ese renglón sin inventar.
-3) Si es un COMPROBANTE_PAGO (transferencia/depósito): extraé monto, fecha/hora, emisor, destinatario/alias/CBU y número de operación (modo "${receiptMode}", solo pre-validación, nunca confirmar acreditación).
-4) Si es FOTO_MATERIAL: identificá el material, pieza o envase visible para buscar equivalente en catálogo.
-Respondé en lista limpia, ordenada y concisa en texto plano.`;
-  }
-
-  if (sub === 'juridico') {
-    return `Analizá esta imagen o PDF enviado por WhatsApp al estudio jurídico "${tenant.name}" en Argentina.
-1) Clasificá el tipo exacto: CEDULA_JUDICIAL_PROVEIDO, CARTA_DOCUMENTO_TCL, ORDEN_MEDICA, PRESUPUESTO_PRESTADOR, CERTIFICADO_LICENCIA_MEDICA, CREDENCIAL_OBRA_SOCIAL_CUD, RECIBO_SUELDO, COMPROBANTE_PAGO u OTRO.
-2) Extraé con precisión literal todos los datos visibles (sin inventar jamás datos borrosos; marcá "[ilegible]" si no se distingue):
-   - Fecha de emisión, recepción o disponibilidad (clave para plazos y vigencias).
-   - Fecha de vencimiento o plazo mencionado (ej: "traslado por 5 días", "48 horas", "válido hasta 31/12/2026", "presupuesto válido 15 días").
-   - Si es CEDULA_JUDICIAL_PROVEIDO: Juzgado/Tribunal, Jurisdicción (PJN Nación, PBA SCBA o CABA), N° de expediente, carátula, si menciona carácter urgente/habilitación de feria, qué resolvió el juez y qué acción exige.
-   - Si es ORDEN_MEDICA o CERTIFICADO_LICENCIA_MEDICA: profesional firmante, matrícula si figura, diagnóstico o práctica indicada, cantidad/frecuencia y vigencia.
-   - Si es PRESUPUESTO_PRESTADOR: prestador/ortopedia/centro, detalle del insumo o prestación, importe total, moneda y validez de oferta.
-   - Si es CARTA_DOCUMENTO_TCL: remitente, destinatario, fecha de imposición/recepción y síntesis del emplazamiento o negativa.
-   - Si es COMPROBANTE_PAGO: monto, fecha/hora, emisor, destinatario y operación (modo "${receiptMode}", solo pre-validación).
-3) PROHIBIDO emitir dictámenes jurídicos, calcular vencimientos definitivos ni dar consejos médicos. Respondé en texto plano, estructurado y preciso.`;
-  }
-
-  if (sub === 'inmobiliaria') {
-    return `Analizá esta imagen o PDF enviado por WhatsApp a la inmobiliaria "${tenant.name}".
-1) Clasificá el tipo: CAPTURA_PORTAL_PROPIEDAD, PLANO_UNIDAD, RECIBO_SUELDO_INGRESOS, GARANTIA_O_CAUCION, DNI_TITULAR, COMPROBANTE_RESERVA u OTRO.
-2) Si es captura de portal (ZonaProp, Argenprop, Mercado Libre, Instagram), transcribí dirección/barrio, precio, moneda, ambientes y código visible para identificar qué propiedad consulta.
-3) Si es recibo de sueldo o comprobante de ingresos para alquiler, extraé empleador, período y haber neto visible (sin emitir dictámenes definitivos).
-4) Si es comprobante de seña/reserva, extraé monto, moneda, fecha/hora, emisor y operación (modo "${receiptMode}", solo pre-validación).
-No inventes texto borroso; marcá "[ilegible]" si no se distingue. Respondé en texto plano, ordenado y conciso.`;
-  }
-
   if (sub === 'tecnicos') {
     return `
 PERFIL OPERATIVO — SERVICIO TÉCNICO / REPARACIONES DEL HOGAR:
@@ -368,6 +324,50 @@ PERFIL OPERATIVO — INMOBILIARIA & DESARROLLADORA (CALIFICACIÓN BANT + AGENDA 
 export function buildMediaVisionPrompt(tenant, guardrails = {}) {
   const sub = detectServiceSubvertical(tenant);
   const receiptMode = guardrails.receipt_vision_mode || 'pre_validate_only';
+
+  if (isCorralonTenant(tenant)) {
+    return `Analizá esta imagen o documento enviado por WhatsApp al corralón / ferretería "${tenant.name}" en Argentina.
+1) Clasificá el tipo: LISTA_OBRA_MANUSCRITA, LISTA_IMPRESA, COMPROBANTE_PAGO, FOTO_MATERIAL u OTRO.
+2) Si es una LISTA_OBRA_MANUSCRITA o LISTA_IMPRESA, transcribí CADA renglón con cantidad, unidad e interpretación técnica usando el glosario de obra argentino:
+   - "b. cem." / "cem" / "L.N." / "Avell." / "Holcim" = Bolsa de cemento (50 kg salvo que diga 25 kg)
+   - "cal" / "cal hid." / "milagro" = Bolsa de cal hidráulica / aérea
+   - "ar. fina" / "ar. gr." / "m3 ar." / "bols. ar." = Arena fina o gruesa (indicar si pide m3 o bolsón)
+   - "p. part." / "piedra" / "canto rod." = Piedra partida / canto rodado (m3 o bolsón)
+   - "h° 4.2/6/8/10/12" / "Ø 8" / "fid 8" / "var." = Hierro aletado / redondo del diámetro indicado (barras de 12 m)
+   - "est." / "estribos" = Estribos de hierro (con medida ej. 15x15)
+   - "malla" / "sima" / "15x15" = Malla electrosoldada Sima
+   - "lad. h. 8/12/18" / "hueco 12" / "común" / "portante" = Ladrillos (especificar medida y cantidad)
+   - "klau" / "weber" / "peg." = Pegamento para cerámico / porcelanato (indicar kg si figura)
+   - "hidr." / "cere." / "ceresita" = Hidrófugo en pasta/líquido (kg o litros)
+   - "al. rec." / "alambre" = Alambre recocido (kg) · "cl." / "clavos" = Clavos punta París (pulgadas y kg)
+   - Ignorá ítems tachados. Si un número o palabra es genuinamente indescifrable, agregá [dudoso] al final de ese renglón sin inventar.
+3) Si es un COMPROBANTE_PAGO (transferencia/depósito): extraé monto, fecha/hora, emisor, destinatario/alias/CBU y número de operación (modo "${receiptMode}", solo pre-validación, nunca confirmar acreditación).
+4) Si es FOTO_MATERIAL: identificá el material, pieza o envase visible para buscar equivalente en catálogo.
+Respondé en lista limpia, ordenada y concisa en texto plano.`;
+  }
+
+  if (sub === 'juridico') {
+    return `Analizá esta imagen o PDF enviado por WhatsApp al estudio jurídico "${tenant.name}" en Argentina.
+1) Clasificá el tipo exacto: CEDULA_JUDICIAL_PROVEIDO, CARTA_DOCUMENTO_TCL, ORDEN_MEDICA, PRESUPUESTO_PRESTADOR, CERTIFICADO_LICENCIA_MEDICA, CREDENCIAL_OBRA_SOCIAL_CUD, RECIBO_SUELDO, COMPROBANTE_PAGO u OTRO.
+2) Extraé con precisión literal todos los datos visibles (sin inventar jamás datos borrosos; marcá "[ilegible]" si no se distingue):
+   - Fecha de emisión, recepción o disponibilidad (clave para plazos y vigencias).
+   - Fecha de vencimiento o plazo mencionado (ej: "traslado por 5 días", "48 horas", "válido hasta 31/12/2026", "presupuesto válido 15 días").
+   - Si es CEDULA_JUDICIAL_PROVEIDO: Juzgado/Tribunal, Jurisdicción (PJN Nación, PBA SCBA o CABA), N° de expediente, carátula, si menciona carácter urgente/habilitación de feria, qué resolvió el juez y qué acción exige.
+   - Si es ORDEN_MEDICA o CERTIFICADO_LICENCIA_MEDICA: profesional firmante, matrícula si figura, diagnóstico o práctica indicada, cantidad/frecuencia y vigencia.
+   - Si es PRESUPUESTO_PRESTADOR: prestador/ortopedia/centro, detalle del insumo o prestación, importe total, moneda y validez de oferta.
+   - Si es CARTA_DOCUMENTO_TCL: remitente, destinatario, fecha de imposición/recepción y síntesis del emplazamiento o negativa.
+   - Si es COMPROBANTE_PAGO: monto, fecha/hora, emisor, destinatario y operación (modo "${receiptMode}", solo pre-validación).
+3) PROHIBIDO emitir dictámenes jurídicos, calcular vencimientos definitivos ni dar consejos médicos. Respondé en texto plano, estructurado y preciso.`;
+  }
+
+  if (sub === 'inmobiliaria') {
+    return `Analizá esta imagen o PDF enviado por WhatsApp a la inmobiliaria "${tenant.name}".
+1) Clasificá el tipo: CAPTURA_PORTAL_PROPIEDAD, PLANO_UNIDAD, RECIBO_SUELDO_INGRESOS, GARANTIA_O_CAUCION, DNI_TITULAR, COMPROBANTE_RESERVA u OTRO.
+2) Si es captura de portal (ZonaProp, Argenprop, Mercado Libre, Instagram), transcribí dirección/barrio, precio, moneda, ambientes y código visible para identificar qué propiedad consulta.
+3) Si es recibo de sueldo o comprobante de ingresos para alquiler, extraé empleador, período y haber neto visible (sin emitir dictámenes definitivos).
+4) Si es comprobante de seña/reserva, extraé monto, moneda, fecha/hora, emisor y operación (modo "${receiptMode}", solo pre-validación).
+No inventes texto borroso; marcá "[ilegible]" si no se distingue. Respondé en texto plano, ordenado y conciso.`;
+  }
 
   if (sub === 'tecnicos') {
     return `Analizá esta imagen o documento enviado por WhatsApp al servicio técnico "${tenant.name}".
