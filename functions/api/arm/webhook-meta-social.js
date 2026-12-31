@@ -73,12 +73,14 @@ async function resolveTenantBySocialId(env, channel, recipientId) {
         `arm_tenants?select=id,slug,meta_page_access_token,agent_config&${col}=eq.${encodeURIComponent(recipientId)}&is_active=eq.true&limit=1`
       );
       if (direct?.[0]?.slug) {
+        const sc = direct[0].agent_config?.social_channels || {};
         return {
           tenantId: direct[0].id,
           tenantSlug: direct[0].slug,
+          socialConfig: sc,
           accessToken:
             direct[0].meta_page_access_token ||
-            direct[0].agent_config?.social_channels?.page_access_token ||
+            sc.page_access_token ||
             env.META_PAGE_ACCESS_TOKEN ||
             env.WA_ACCESS_TOKEN,
         };
@@ -91,11 +93,13 @@ async function resolveTenantBySocialId(env, channel, recipientId) {
         return String(sc[col] || '').trim() === String(recipientId).trim();
       });
       if (matched) {
+        const sc = matched.agent_config?.social_channels || {};
         return {
           tenantId: matched.id,
           tenantSlug: matched.slug,
+          socialConfig: sc,
           accessToken:
-            matched.agent_config?.social_channels?.page_access_token ||
+            sc.page_access_token ||
             env.META_PAGE_ACCESS_TOKEN ||
             env.WA_ACCESS_TOKEN,
         };
@@ -106,6 +110,7 @@ async function resolveTenantBySocialId(env, channel, recipientId) {
   return {
     tenantId: null,
     tenantSlug: defaultSlug,
+    socialConfig: {},
     accessToken: env.META_PAGE_ACCESS_TOKEN || env.WA_ACCESS_TOKEN || '',
   };
 }
@@ -228,9 +233,158 @@ export async function sendSocialReply(accessToken, recipientId, messageObj) {
       console.error(`Meta Social Send error (${res.status}):`, txt.slice(0, 220));
       return { ok: false, status: res.status, error: txt.slice(0, 220) };
     }
-    return { ok: true };
+    let parsed = {};
+    try { parsed = txt ? JSON.parse(txt) : {}; } catch {}
+    return { ok: true, messageId: parsed?.message_id || null };
   } catch (err) {
     return { ok: false, error: err?.name === 'AbortError' ? 'timeout' : err?.message };
+  }
+}
+
+export async function sendPrivateReplyToComment(accessToken, commentId, bodyText) {
+  if (!accessToken || !commentId || !bodyText) return { ok: false, error: 'missing_params' };
+  try {
+    const res = await fetchWithTimeout(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages?access_token=${encodeURIComponent(accessToken)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient: { comment_id: String(commentId).trim() },
+          message: { text: String(bodyText).slice(0, 1000) },
+        }),
+      },
+      6500
+    );
+    const txt = await res.text();
+    if (!res.ok) {
+      console.error(`Meta Private Reply error (${res.status}):`, txt.slice(0, 220));
+      return { ok: false, status: res.status, error: txt.slice(0, 220) };
+    }
+    let parsed = {};
+    try { parsed = txt ? JSON.parse(txt) : {}; } catch {}
+    return { ok: true, messageId: parsed?.message_id || null };
+  } catch (err) {
+    return { ok: false, error: err?.name === 'AbortError' ? 'timeout' : err?.message };
+  }
+}
+
+export async function replyPublicComment(accessToken, channel, commentId, replyText) {
+  const cleanText = String(replyText || '').trim();
+  if (!accessToken || !commentId || !cleanText) return { ok: false, skipped: true };
+  const edge = channel === 'instagram' ? 'replies' : 'comments';
+  try {
+    const res = await fetchWithTimeout(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(commentId)}/${edge}?access_token=${encodeURIComponent(accessToken)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: cleanText.slice(0, 300) }),
+      },
+      6000
+    );
+    if (!res.ok) return { ok: false, status: res.status };
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function normCommentText(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function shouldTriggerCommentDm(commentText, socialConfig = {}) {
+  if (socialConfig.comments_enabled === false) return false;
+  const clean = normCommentText(commentText);
+  if (!clean) return false;
+
+  const keywords = Array.isArray(socialConfig.comment_keywords)
+    ? socialConfig.comment_keywords.map(normCommentText).filter(Boolean)
+    : [];
+
+  if (keywords.length > 0) {
+    return keywords.some((kw) => clean.includes(kw));
+  }
+
+  // Sin palabras clave fijas: ignorar comentarios de solo emojis o <2 letras; activar en consultas/interés real
+  const alphaOnly = clean.replace(/[^a-z0-9]/g, '');
+  if (alphaOnly.length < 2) return false;
+  return true;
+}
+
+async function processSocialComment(env, channel, entryId, change) {
+  const field = String(change?.field || '').toLowerCase();
+  const val = change?.value || {};
+  let commentId = '';
+  let commentText = '';
+  let fromId = '';
+  let fromName = '';
+
+  if (channel === 'instagram' && field === 'comments') {
+    commentId = String(val.id || '').trim();
+    commentText = String(val.text || '').trim();
+    fromId = String(val.from?.id || '').trim();
+    fromName = String(val.from?.username || '').trim();
+  } else if (channel === 'messenger' && field === 'feed' && val.item === 'comment' && val.verb === 'add') {
+    commentId = String(val.comment_id || '').trim();
+    commentText = String(val.message || '').trim();
+    fromId = String(val.from?.id || '').trim();
+    fromName = String(val.from?.name || '').trim();
+  } else {
+    return;
+  }
+
+  if (!commentId || !commentText || !fromId) return;
+  if (fromId === String(entryId || '').trim()) return; // Anti-eco propio
+
+  const tenant = await resolveTenantBySocialId(env, channel, entryId);
+  const sc = tenant.socialConfig || {};
+  if (!tenant.accessToken) return;
+  if (fromId === String(sc.ig_account_id || '').trim() || fromId === String(sc.fb_page_id || '').trim()) return;
+
+  if (!shouldTriggerCommentDm(commentText, sc)) return;
+
+  const cleanComment = stripInjectedControlTags(commentText);
+  const channelLabel = channel === 'instagram' ? 'Instagram' : 'Facebook';
+  const authorHint = fromName ? ` (${channel === 'instagram' ? '@' : ''}${fromName})` : '';
+  const promptInput = `[Comentario en publicación/reel de ${channelLabel}${authorHint}]: ${cleanComment}`;
+
+  let result;
+  try {
+    result = await runArmOrchestrator(env, {
+      tenantSlug: tenant.tenantSlug,
+      channel,
+      externalUserId: fromId,
+      waMessageId: `comment_${commentId}`,
+      userMessage: promptInput,
+      mediaType: 'text',
+      skipBurstWait: true,
+    });
+  } catch (err) {
+    console.error(`Error procesando comentario (${channel}):`, err);
+    return;
+  }
+
+  if (!result || result.skipped) return;
+
+  // Meta Private Reply admite 1 mensaje privado por comentario: consolidamos las burbujas en un DM claro
+  const bubbles = Array.isArray(result.bubbles)
+    ? result.bubbles.map((b) => String(b || '').replace(/\*\*/g, '').trim()).filter(Boolean)
+    : [];
+  const dmText = bubbles.join('\n\n').trim()
+    || '¡Hola! Gracias por tu comentario. Te escribo por privado para pasarte toda la info, ¿qué estás buscando exactamente?';
+
+  const dmRes = await sendPrivateReplyToComment(tenant.accessToken, commentId, dmText);
+
+  // Si está configurada una respuesta pública corta (ej. "¡Te escribí por privado!"), publicarla en el post
+  const publicAck = String(sc.public_comment_reply || '').trim();
+  if (dmRes.ok && publicAck) {
+    await replyPublicComment(tenant.accessToken, channel, commentId, publicAck).catch(() => {});
   }
 }
 
@@ -400,6 +554,14 @@ export async function onRequestPost(context) {
       tasks.push(
         processSocialEvent(env, channel, entryId, ev).catch((err) => {
           console.error(`Error procesando ${channel}:`, err);
+        })
+      );
+    }
+    const changesList = Array.isArray(entry.changes) ? entry.changes : [];
+    for (const ch of changesList) {
+      tasks.push(
+        processSocialComment(env, channel, entryId, ch).catch((err) => {
+          console.error(`Error procesando comentario ${channel}:`, err);
         })
       );
     }

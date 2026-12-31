@@ -235,6 +235,32 @@ export function buildResultsPdfBuffer(report, { showMoney = false } = {}) {
     y -= 12;
   }
 
+  // --- 4a. Desglose por Canal (WhatsApp · Instagram · Messenger) ---
+  const chb = report?.channel_breakdown;
+  if (chb && chb.total > 0) {
+    drawSectionTitle('Distribución de Consultas por Canal');
+    const chRows = [
+      ['WhatsApp Business', `${chb.whatsapp?.count || 0} (${chb.whatsapp?.pct || 0}%)`],
+      ['Instagram DM & Historias', `${chb.instagram?.count || 0} (${chb.instagram?.pct || 0}%)`],
+      ['Facebook Messenger', `${chb.messenger?.count || 0} (${chb.messenger?.pct || 0}%)`],
+    ];
+    if (chb.from_comments > 0 || chb.from_stories > 0) {
+      chRows.push([
+        'Origen orgánico en redes (Comentarios -> DM / Historias)',
+        `${chb.from_comments || 0} coment. · ${chb.from_stories || 0} historias`,
+      ]);
+    }
+    for (let i = 0; i < chRows.length; i++) {
+      ensureSpace(22);
+      if (i % 2 === 1) drawRect(ML, y - 20, CONTENT_W, 20, '0.97 0.98 0.99');
+      drawLine(ML, y - 20, ML + CONTENT_W, y - 20, '0.89 0.90 0.92', 0.5);
+      pushText(chRows[i][0], ML + 10, y - 13, { size: 8.6 });
+      pushText(chRows[i][1], ML + CONTENT_W - 10, y - 13, { size: 8.8, bold: true, rgb: '0.10 0.11 0.14', align: 'right' });
+      y -= 20;
+    }
+    y -= 10;
+  }
+
   // --- 4b. Mapa de Demanda y Sugerencias del Asesor IA ---
   const pk = report?.peak_map;
   if (pk && pk.total_events > 0) {

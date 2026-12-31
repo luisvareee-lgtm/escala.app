@@ -260,6 +260,7 @@ async function generateVerticalAiAdvisor(env, report) {
     resumen: report.summary_cards,
     indicadores_rubro: report.vertical_metrics,
     reputacion: report.reputation_metrics,
+    canales: report.channel_breakdown || null,
     horas_pico: {
       dia_mas_fuerte: report.peak_map?.busiest_day,
       dia_mas_flojo: report.peak_map?.slowest_day,
@@ -342,14 +343,24 @@ async function buildTenantReport(env, tenant, days = 90) {
   const tid = encodeURIComponent(tenant.id);
 
   // Consultar todas las fuentes en paralelo (con fallback limpio si una tabla opcional no existe)
-  const [convs, msgs, handoffs, orders, appointments, queueTickets] = await Promise.all([
-    sbSafeGet(env, `arm_conversations?select=id,status,collected_slots,created_at,updated_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
+  const [convs, contactsAll, msgs, handoffs, orders, appointments, queueTickets] = await Promise.all([
+    sbSafeGet(env, `arm_conversations?select=id,contact_id,status,collected_slots,created_at,updated_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
+    sbSafeGet(env, `arm_contacts?select=id,channel&tenant_id=eq.${tid}&limit=2000`),
     sbSafeGet(env, `arm_messages?select=id,conversation_id,sender_type,media_type,content,created_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&order=created_at.asc&limit=2500`),
     sbSafeGet(env, `arm_handoff_events?select=id,conversation_id,priority,reason,resolved_at,created_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=600`),
     sbSafeGet(env, `arm_orders?select=id,order_number,fulfillment_type,table_number,order_status,payment_method,payment_status,fraud_status,total_amount,items,created_at,updated_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
     sbSafeGet(env, `arm_appointments?select=id,status,source,reminder_confirmed_at,starts_at,created_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
     sbSafeGet(env, `arm_queue_tickets?select=id,status,source,on_the_way_at,called_at,completed_at,review_sent_at,created_at&tenant_id=eq.${tid}&created_at=gte.${encodeURIComponent(sinceIso)}&limit=1000`),
   ]);
+
+  const channelByContact = new Map((contactsAll || []).map((ct) => [ct.id, String(ct.channel || 'whatsapp').toLowerCase()]));
+  const chCounts = { whatsapp: 0, instagram: 0, messenger: 0 };
+  for (const c of convs) {
+    const rawCh = channelByContact.get(c.contact_id) || 'whatsapp';
+    if (rawCh === 'instagram') chCounts.instagram += 1;
+    else if (rawCh === 'messenger' || rawCh === 'facebook') chCounts.messenger += 1;
+    else chCounts.whatsapp += 1;
+  }
 
   const baseline = getBaseline(tenant);
   const category = detectReportCategory(tenant, {
@@ -371,6 +382,8 @@ async function buildTenantReport(env, tenant, days = 90) {
   let imageDocCount = 0;
   let revGoodCount = 0;
   let revBadCount = 0;
+  let fromCommentsCount = 0;
+  let fromStoriesCount = 0;
 
   // Tiempo de respuesta (primer mensaje usuario -> primera respuesta IA por conversación)
   const firstUserByConv = new Map();
@@ -384,6 +397,8 @@ async function buildTenantReport(env, tenant, days = 90) {
       const txt = String(m.content || '');
       if (/\[rev_good\]|\[tbl_ok:/i.test(txt)) revGoodCount++;
       if (/\[rev_bad\]/i.test(txt)) revBadCount++;
+      if (/\[Comentario en publicaci[oó]n\/reel/i.test(txt)) fromCommentsCount++;
+      if (/\[(?:Respondi[oó]|Comparti[oó]) (?:a )?una Historia/i.test(txt)) fromStoriesCount++;
       if (m.conversation_id && !firstUserByConv.has(m.conversation_id) && Number.isFinite(tMs)) {
         firstUserByConv.set(m.conversation_id, tMs);
       }
@@ -709,6 +724,14 @@ async function buildTenantReport(env, tenant, days = 90) {
     before_after: beforeAfter,
     vertical_metrics: verticalMetrics,
     reputation_metrics: reputationMetrics,
+    channel_breakdown: {
+      total: totalConvs,
+      whatsapp: { count: chCounts.whatsapp, pct: totalConvs > 0 ? Math.round((chCounts.whatsapp / totalConvs) * 100) : 0 },
+      instagram: { count: chCounts.instagram, pct: totalConvs > 0 ? Math.round((chCounts.instagram / totalConvs) * 100) : 0 },
+      messenger: { count: chCounts.messenger, pct: totalConvs > 0 ? Math.round((chCounts.messenger / totalConvs) * 100) : 0 },
+      from_comments: fromCommentsCount,
+      from_stories: fromStoriesCount,
+    },
     peak_map: computePeakActivityMap(
       category.key === 'gastronomia' && orders.length > 0
         ? orders

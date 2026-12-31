@@ -174,6 +174,19 @@ export async function onRequestGet({ request, env }) {
         google_review_url: cfg.review_config?.google_review_url || cfg.reviews?.google_review_url || '',
         message_template: cfg.review_config?.message_template || cfg.reviews?.message_template || '',
       },
+      social_config: (() => {
+        const sc = cfg.social_channels && typeof cfg.social_channels === 'object' ? cfg.social_channels : {};
+        const tok = String(rawTenant.meta_page_access_token || sc.page_access_token || '').trim();
+        return {
+          ig_account_id: String(rawTenant.ig_account_id || sc.ig_account_id || '').trim(),
+          fb_page_id: String(rawTenant.fb_page_id || sc.fb_page_id || '').trim(),
+          has_page_token: Boolean(tok),
+          token_masked: tok ? `${tok.slice(0, 6)}...${tok.slice(-4)}` : '',
+          comments_enabled: sc.comments_enabled !== false,
+          comment_keywords: Array.isArray(sc.comment_keywords) ? sc.comment_keywords : [],
+          public_comment_reply: String(sc.public_comment_reply || '').trim(),
+        };
+      })(),
     };
 
     if (conversationId) {
@@ -242,7 +255,7 @@ export async function onRequestGet({ request, env }) {
     if (contactIds.length > 0) {
       const contacts = await sbGet(
         env,
-        `arm_contacts?select=id,external_id,full_name,customer_type,funnel_stage,smart_tags,last_interaction_at&tenant_id=eq.${encodeURIComponent(tenant.id)}&id=in.(${contactIds.join(',')})`
+        `arm_contacts?select=id,external_id,full_name,channel,customer_type,funnel_stage,smart_tags,last_interaction_at&tenant_id=eq.${encodeURIComponent(tenant.id)}&id=in.(${contactIds.join(',')})`
       );
       contactsMap = Object.fromEntries(contacts.map((c) => [c.id, c]));
     }

@@ -1,4 +1,5 @@
 import { getEnabledModules } from './vertical-profiles.js';
+import { sendSocialReply } from './webhook-meta-social.js';
 import {
   timingSafeEqualStr,
   isValidUuid,
@@ -847,6 +848,59 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
+    // 3b. Guardar configuración de Redes Sociales (Instagram DM, Messenger y Comentarios -> DM)
+    if (action === 'update_social_config') {
+      const currentConfig = tenant.agent_config && typeof tenant.agent_config === 'object'
+        ? tenant.agent_config
+        : {};
+      const prevSc = currentConfig.social_channels && typeof currentConfig.social_channels === 'object'
+        ? currentConfig.social_channels
+        : {};
+
+      const igId = String(body.igAccountId || '').replace(/[^0-9]/g, '').trim().slice(0, 40);
+      const fbId = String(body.fbPageId || '').replace(/[^0-9]/g, '').trim().slice(0, 40);
+      const newToken = String(body.pageAccessToken || '').trim();
+      const keywords = String(body.commentKeywordsCsv || '')
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 25);
+      const publicReply = String(body.publicCommentReply || '').trim().slice(0, 240);
+
+      const nextSc = {
+        ...prevSc,
+        ig_account_id: igId,
+        fb_page_id: fbId,
+        page_access_token: newToken || prevSc.page_access_token || '',
+        comments_enabled: body.commentsEnabled !== false,
+        comment_keywords: keywords,
+        public_comment_reply: publicReply,
+        updated_at: new Date().toISOString(),
+      };
+
+      await sbReq(env, 'PATCH', `arm_tenants?id=eq.${encodeURIComponent(tenant.id)}`, {
+        agent_config: {
+          ...currentConfig,
+          social_channels: nextSc,
+        },
+        updated_at: new Date().toISOString(),
+      });
+
+      const tok = nextSc.page_access_token || '';
+      return json({
+        ok: true,
+        social_config: {
+          ig_account_id: nextSc.ig_account_id,
+          fb_page_id: nextSc.fb_page_id,
+          has_page_token: Boolean(tok),
+          token_masked: tok ? `${tok.slice(0, 6)}...${tok.slice(-4)}` : '',
+          comments_enabled: nextSc.comments_enabled !== false,
+          comment_keywords: nextSc.comment_keywords,
+          public_comment_reply: nextSc.public_comment_reply,
+        },
+      });
+    }
+
     // 4. Listar catálogo actual del tenant
     if (action === 'list_catalog') {
       const items = await sbReq(
@@ -1046,6 +1100,39 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, status: 'ai_active' });
     }
 
+    const dispatchChannelText = async (contact, msgBody) => {
+      const ch = String(contact?.channel || 'whatsapp').toLowerCase();
+      if (ch === 'instagram' || ch === 'messenger' || ch === 'facebook') {
+        const pageToken = String(
+          tenant.meta_page_access_token ||
+          tenant.agent_config?.social_channels?.page_access_token ||
+          env.META_PAGE_ACCESS_TOKEN ||
+          ''
+        ).trim();
+        if (!pageToken) {
+          return {
+            ok: false,
+            status: 400,
+            error: `Falta configurar el Page Access Token de Meta en Menú → Redes IG / FB para responder por ${ch === 'instagram' ? 'Instagram DM' : 'Messenger'}.`,
+          };
+        }
+        const socialRes = await sendSocialReply(pageToken, contact.external_id, { text: msgBody });
+        if (!socialRes.ok) {
+          return { ok: false, status: 502, error: socialRes.error || `Error enviando mensaje por ${ch}` };
+        }
+        return { ok: true, waMessageId: socialRes.messageId || null, channel: ch };
+      }
+
+      const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
+      const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
+      if (!phoneNumberId || !accessToken) {
+        return { ok: false, status: 500, error: 'Falta wa_phone_number_id en arm_tenants o WA_ACCESS_TOKEN en Cloudflare.' };
+      }
+      const waRes = await sendWaText(phoneNumberId, accessToken, contact.external_id, msgBody);
+      if (!waRes.ok) return { ok: false, status: 502, error: waRes.error };
+      return { ok: true, waMessageId: waRes.waMessageId || null, channel: 'whatsapp' };
+    };
+
     if (action === 'send_review_request') {
       const cfg = tenant.agent_config && typeof tenant.agent_config === 'object'
         ? tenant.agent_config
@@ -1061,17 +1148,11 @@ export async function onRequestPost({ request, env }) {
       const contacts = await sbReq(
         env,
         'GET',
-        `arm_contacts?select=id,external_id,full_name&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`
+        `arm_contacts?select=id,external_id,full_name,channel&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`
       );
       const contact = contacts?.[0];
       if (!contact) {
         return json({ ok: false, error: 'No se encontró el contacto de la conversación.' }, 404);
-      }
-
-      const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
-      const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
-      if (!phoneNumberId || !accessToken) {
-        return json({ ok: false, error: 'Falta wa_phone_number_id en arm_tenants o WA_ACCESS_TOKEN en Cloudflare.' }, 500);
       }
 
       const reviewText = buildReviewMessage(
@@ -1079,9 +1160,9 @@ export async function onRequestPost({ request, env }) {
         contact.full_name,
         reviewUrl
       );
-      const sent = await sendWaText(phoneNumberId, accessToken, contact.external_id, reviewText);
+      const sent = await dispatchChannelText(contact, reviewText);
       if (!sent.ok) {
-        return json({ ok: false, error: sent.error }, 502);
+        return json({ ok: false, error: sent.error }, sent.status || 502);
       }
 
       await sbReq(env, 'POST', 'arm_messages', {
@@ -1103,7 +1184,7 @@ export async function onRequestPost({ request, env }) {
         updated_at: nowIso,
       });
 
-      return json({ ok: true, wa_message_id: sent.waMessageId, review_requested_at: nowIso });
+      return json({ ok: true, channel: sent.channel, wa_message_id: sent.waMessageId, review_requested_at: nowIso });
     }
 
     if (action === 'send_reply') {
@@ -1113,22 +1194,16 @@ export async function onRequestPost({ request, env }) {
       const contacts = await sbReq(
         env,
         'GET',
-        `arm_contacts?select=id,external_id,full_name&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`
+        `arm_contacts?select=id,external_id,full_name,channel&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`
       );
       const contact = contacts?.[0];
       if (!contact) {
         return json({ ok: false, error: 'No se encontró el contacto de la conversación' }, 404);
       }
 
-      const phoneNumberId = tenant.wa_phone_number_id || env.WA_PHONE_NUMBER_ID;
-      const accessToken = tenant.wa_access_token || env.WA_ACCESS_TOKEN;
-      if (!phoneNumberId || !accessToken) {
-        return json({ ok: false, error: 'Falta wa_phone_number_id en arm_tenants o WA_ACCESS_TOKEN en Cloudflare.' }, 500);
-      }
-
-      const sent = await sendWaText(phoneNumberId, accessToken, contact.external_id, cleanText);
+      const sent = await dispatchChannelText(contact, cleanText);
       if (!sent.ok) {
-        return json({ ok: false, error: sent.error }, 502);
+        return json({ ok: false, error: sent.error }, sent.status || 502);
       }
 
       await sbReq(env, 'POST', 'arm_messages', {
@@ -1145,7 +1220,7 @@ export async function onRequestPost({ request, env }) {
         updated_at: nowIso,
       });
 
-      return json({ ok: true, wa_message_id: sent.waMessageId, status: 'human_paused' });
+      return json({ ok: true, channel: sent.channel, wa_message_id: sent.waMessageId, status: 'human_paused' });
     }
 
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);
