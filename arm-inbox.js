@@ -194,7 +194,7 @@
 
   function formatMsgHtml(rawText) {
     let text = String(rawText || '')
-      .replace(/\s*\[(?:q_way|q_cancel|q_status|q_barber|slot_iso|confirm_ap|change_ap|rem_ok|rem_resched|res_pick|wa_flow_submit):[^\]]+\]/gi, '')
+      .replace(/\s*\[(?:q_way|q_cancel|q_status|q_barber|slot_iso|confirm_ap|change_ap|rem_ok|rem_resched|res_pick|tbl_ok|tbl_more|tbl_help|wa_flow_submit):[^\]]+\]/gi, '')
       .replace(/\s*\[(?:rev_good|rev_bad)\]/gi, '')
       .trim();
     let tagHtml = '';
@@ -1072,7 +1072,12 @@
     return { code: 'WA', cls: 'ch-wa', name: 'WhatsApp' };
   }
 
+  function isArchivedConv(c) {
+    return c.status === 'closed';
+  }
+
   function isHumanNeeded(c) {
+    if (isArchivedConv(c)) return false;
     return c.status !== 'ai_active' || Boolean(c.open_handoff);
   }
 
@@ -1091,12 +1096,15 @@
   }
 
   function renderList() {
-    const handoffConvs = state.conversations.filter(isHumanNeeded);
-    const aiConvs = state.conversations.filter((c) => !isHumanNeeded(c));
+    const activeConvs = state.conversations.filter((c) => !isArchivedConv(c));
+    const archivedConvs = state.conversations.filter(isArchivedConv);
+    const handoffConvs = activeConvs.filter(isHumanNeeded);
+    const aiConvs = activeConvs.filter((c) => !isHumanNeeded(c));
 
     setText('cntHandoff', String(handoffConvs.length));
     setText('cntAi', String(aiConvs.length));
-    setText('cntAll', String(state.conversations.length));
+    setText('cntAll', String(activeConvs.length));
+    setText('cntArchived', String(archivedConvs.length));
 
     const hasSocial = state.conversations.some((c) => {
       const ch = String(c.contact?.channel || 'whatsapp').toLowerCase();
@@ -1104,9 +1112,10 @@
     });
     toggleHidden('channelFilterBar', !hasSocial);
 
-    let list = state.conversations;
+    let list = activeConvs;
     if (state.filter === 'handoff') list = handoffConvs;
     if (state.filter === 'ai') list = aiConvs;
+    if (state.filter === 'archived') list = archivedConvs;
     if (state.channelFilter !== 'all') {
       list = list.filter((c) => String(c.contact?.channel || 'whatsapp').toLowerCase() === state.channelFilter);
     }
@@ -1126,12 +1135,15 @@
         : (contact.external_id || c.id.slice(0, 8));
       const prio = c.open_handoff?.priority;
       const isUrgent = prio === 'rojo';
-      const isPaused = c.status !== 'ai_active';
-      const dotClass = isUrgent ? 'urgent' : (isPaused ? 'paused' : '');
+      const isClosed = isArchivedConv(c);
+      const isPaused = c.status === 'human_paused';
+      const dotClass = isClosed ? '' : (isUrgent ? 'urgent' : (isPaused ? 'paused' : ''));
 
-      const badgeHtml = isPaused
-        ? `<span class="badge ${isUrgent ? 'badge-rose' : 'badge-amber'}">${isUrgent ? 'Urgente' : 'Pausado'}</span>`
-        : (c.open_handoff ? '<span class="badge badge-rose">Alerta</span>' : '');
+      const badgeHtml = isClosed
+        ? '<span class="badge">Archivado</span>'
+        : (isPaused
+            ? `<span class="badge ${isUrgent ? 'badge-rose' : 'badge-amber'}">${isUrgent ? 'Urgente' : 'Pausado'}</span>`
+            : (c.open_handoff ? `<span class="badge ${isUrgent ? 'badge-rose' : 'badge-amber'}">${isUrgent ? 'Urgente' : 'Aviso'}</span>` : ''));
 
       const reason = c.open_handoff?.reason
         || Object.entries(c.collected_slots || {})
@@ -1295,18 +1307,34 @@
     setText('chatTitle', hasRealName ? contact.full_name : (contact?.external_id || conversation.id));
     toggleHidden('chatTestPill', !isSimulatedNumber(contact?.external_id));
 
-    const isPaused = conversation.status !== 'ai_active';
+    const isClosed = conversation.status === 'closed';
+    const isPaused = conversation.status === 'human_paused';
     const dotEl = $('chatStatusDot');
     if (dotEl) dotEl.className = `inline-dot ${isPaused ? 'paused' : ''}`;
     setText(
       'chatSublineText',
-      isPaused
-        ? `Atención humana · ${contact?.external_id || ''}`
-        : `Bot activo · ${contact?.external_id || ''}`
+      isClosed
+        ? `Archivado · ${contact?.external_id || ''}`
+        : (isPaused
+            ? `Atención humana · ${contact?.external_id || ''}`
+            : `Bot activo · ${contact?.external_id || ''}`)
     );
 
-    toggleHidden('btnPause', isPaused);
-    toggleHidden('btnResume', !isPaused && !openHandoff);
+    toggleHidden('btnPause', isPaused || isClosed);
+    toggleHidden('btnResume', isClosed || (!isPaused && !openHandoff));
+    const resumeBtn = $('btnResume');
+    if (resumeBtn && !isClosed) {
+      resumeBtn.textContent = (!isPaused && openHandoff) ? '✓ Resolver aviso' : 'Activar bot';
+    }
+    const archBtn = $('btnArchive');
+    if (archBtn) {
+      archBtn.classList.remove('hidden');
+      archBtn.dataset.mode = isClosed ? 'unarchive' : 'archive';
+      archBtn.textContent = isClosed ? 'Reabrir' : 'Archivar';
+      archBtn.title = isClosed
+        ? 'Volver a mover esta conversación a la bandeja activa'
+        : 'Archivar chat (se conserva en historial y Resultados)';
+    }
 
     const slots = Object.entries(conversation.collected_slots || {})
       .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '');
@@ -1377,7 +1405,7 @@
   async function runAction(action, extra = {}) {
     if (!state.selectedId) return;
     try {
-      await apiPost('/api/arm/action', {
+      const res = await apiPost('/api/arm/action', {
         action,
         conversationId: state.selectedId,
         operatorName: state.operator,
@@ -1385,8 +1413,21 @@
       });
 
       if (action === 'pause_bot') showToast('Bot pausado en este chat.', 'info');
-      if (action === 'resume_bot') showToast('Bot reactivado.', 'success');
+      if (action === 'resume_bot') {
+        showToast(res?.resolved_only ? 'Aviso marcado como resuelto.' : 'Bot reactivado.', 'success');
+      }
+      if (action === 'archive_chat') showToast('Chat archivado (conservado en Archivados y Resultados).', 'info');
+      if (action === 'unarchive_chat') showToast('Chat reabierto en bandeja activa.', 'success');
       if (action === 'send_review_request') showToast('Link de reseña enviado por WhatsApp.', 'success');
+
+      if (action === 'archive_chat') {
+        closeMobileChat();
+        state.selectedId = null;
+        toggleHidden('activeChat', true);
+        toggleHidden('emptyChat', false);
+        await loadList();
+        return;
+      }
 
       await Promise.all([loadList(), selectConversation(state.selectedId, true)]);
     } catch (err) {
@@ -4436,6 +4477,10 @@
       on('btnBackMobile', 'click', closeMobileChat);
       on('btnPause', 'click', () => runAction('pause_bot').catch(() => {}));
       on('btnResume', 'click', () => runAction('resume_bot').catch(() => {}));
+      on('btnArchive', 'click', () => {
+        const mode = $('btnArchive')?.dataset?.mode || 'archive';
+        runAction(mode === 'unarchive' ? 'unarchive_chat' : 'archive_chat').catch(() => {});
+      });
 
       on('searchInput', 'input', (e) => {
         state.search = e.target.value.trim();
