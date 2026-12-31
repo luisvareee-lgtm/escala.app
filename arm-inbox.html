@@ -1248,6 +1248,402 @@
       .search-kbd { display: none; }
     }
 
+
+    /* =====================================================================
+       LINEAR COMMAND CENTER: COLLAPSIBLE LEFT NAV + RIGHT CLIENT DRAWER (v53.3)
+       ===================================================================== */
+    main.cmd-layout {
+      --nav-w: 224px;
+      grid-template-columns: var(--nav-w) 336px 1fr;
+      transition: grid-template-columns 200ms var(--ease-ui);
+    }
+    main.cmd-layout.nav-collapsed {
+      --nav-w: 60px;
+    }
+
+    /* Hide redundant topbar module pills when left Linear sidebar is active */
+    .topbar-legacy-hidden {
+      display: none !important;
+    }
+
+    .nav-mobile-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 48;
+      background: var(--backdrop);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms var(--ease-ui);
+    }
+    .nav-mobile-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .nav-rail {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+      z-index: 25;
+      user-select: none;
+    }
+    .nav-rail-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .nav-group-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      padding: 2px 10px 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: opacity 160ms var(--ease-ui), height 160ms var(--ease-ui), padding 160ms var(--ease-ui);
+    }
+    main.nav-collapsed .nav-group-label {
+      opacity: 0;
+      height: 0;
+      padding: 0;
+    }
+    main.nav-collapsed .nav-group + .nav-group {
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .nav-item {
+      position: relative;
+      width: 100%;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-soft);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 10px;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 160ms var(--ease-ui), color 160ms var(--ease-ui), border-color 160ms var(--ease-ui);
+    }
+    .nav-item:hover {
+      background: var(--ghost-hover);
+      color: var(--strong);
+      border-color: transparent;
+    }
+    .nav-item.active {
+      background: var(--surface-elevated);
+      color: var(--strong);
+      border-color: var(--border-strong);
+      box-shadow: inset 2px 0 0 var(--emerald);
+      font-weight: 600;
+    }
+    .nav-item.gold-accent { color: #e5c56b; }
+    .nav-item.gold-accent:hover { background: rgba(217, 182, 92, 0.12); color: #f3d783; }
+    .nav-item.emerald-accent { color: var(--emerald-ink); }
+    .nav-item.amber-accent { color: var(--amber-ink); }
+    .nav-item.violet-accent { color: #c084fc; }
+    .nav-item.blue-accent { color: var(--blue-ink); }
+    .nav-item.danger-accent { color: var(--rose-ink); }
+
+    .nav-item-text {
+      flex: 1;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: opacity 150ms var(--ease-ui);
+    }
+    .nav-item-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--badge-bg);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+      flex-shrink: 0;
+    }
+    .nav-item-pill.hot {
+      background: var(--amber-soft);
+      border-color: rgba(245, 158, 11, 0.35);
+      color: var(--amber-ink);
+    }
+    .nav-item-pill.on {
+      background: var(--emerald-soft);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: var(--emerald-ink);
+    }
+    main.nav-collapsed .nav-item {
+      justify-content: center;
+      padding: 0;
+    }
+    main.nav-collapsed .nav-item-text,
+    main.nav-collapsed .nav-item-pill {
+      display: none;
+    }
+
+    /* Floating tooltip on collapsed desktop rail */
+    @media (min-width: 861px) {
+      main.nav-collapsed .nav-rail {
+        overflow: visible;
+      }
+      main.nav-collapsed .nav-rail-scroll {
+        overflow: visible;
+      }
+      main.nav-collapsed .nav-item[data-tip]::after {
+        content: attr(data-tip);
+        position: absolute;
+        left: calc(100% + 10px);
+        top: 50%;
+        transform: translateY(-50%) translateX(-4px);
+        padding: 5px 9px;
+        border-radius: 7px;
+        background: var(--menu-bg);
+        border: 1px solid var(--border-strong);
+        color: var(--strong);
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        box-shadow: var(--shadow-pop);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 80;
+        transition: opacity 150ms var(--ease-ui), transform 150ms var(--ease-ui);
+      }
+      main.nav-collapsed .nav-item[data-tip]:hover::after {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+      }
+    }
+
+    .nav-rail-foot {
+      padding: 8px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .nav-collapse-ico {
+      transition: transform 200ms var(--ease-ui);
+    }
+    main.nav-collapsed .nav-collapse-ico {
+      transform: rotate(180deg);
+    }
+
+    /* Right-Side Client Profile Slide-Over Drawer */
+    .cd-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      background: rgba(3, 5, 10, 0.56);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      display: flex;
+      justify-content: flex-end;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms var(--ease-ui);
+    }
+    .cd-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .cd-panel {
+      width: min(440px, 100vw);
+      height: 100dvh;
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border-left: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-pop);
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 280ms var(--ease-spring);
+    }
+    .cd-backdrop.open .cd-panel {
+      transform: translateX(0);
+    }
+    .cd-head {
+      padding: 15px 16px 13px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .cd-head-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+    .cd-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 14px;
+      color: #ffffff;
+      background: #334155;
+      flex-shrink: 0;
+    }
+    .cd-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--strong);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cd-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+      flex-wrap: wrap;
+    }
+    .cd-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .cd-quick-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .cd-section {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .cd-sec-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .cd-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .cd-slots-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .cd-slot-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .cd-slot-k {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .cd-slot-v {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .cd-tags-preview {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 860px) {
+      main.cmd-layout,
+      main.cmd-layout.nav-collapsed {
+        grid-template-columns: 1fr;
+      }
+      .nav-rail {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: min(272px, 84vw);
+        z-index: 52;
+        transform: translateX(-100%);
+        transition: transform 240ms var(--ease-spring);
+        box-shadow: var(--shadow-pop);
+      }
+      .nav-rail.open-mobile {
+        transform: translateX(0);
+      }
+      .nav-rail.open-mobile .nav-item {
+        justify-content: flex-start;
+        padding: 0 11px;
+      }
+      .nav-rail.open-mobile .nav-item-text,
+      .nav-rail.open-mobile .nav-item-pill {
+        display: inline-flex;
+      }
+      .nav-rail.open-mobile .nav-group-label {
+        opacity: 1;
+        height: auto;
+        padding: 2px 10px 5px;
+      }
+      #btnNavCollapseDesktop {
+        display: none;
+      }
+      .cd-grid-2,
+      .cd-slots-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
   </style>
 </head>
 <body>
@@ -1256,6 +1652,9 @@
   <div class="app-shell">
     <header>
       <div class="brand">
+        <button type="button" class="btn-ghost btn-icon hidden" id="btnToggleNavSidebar" aria-label="Abrir o colapsar navegación" title="Menú lateral ([)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
         <div class="brand-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
         </div>
@@ -1273,35 +1672,35 @@
         </button>
 
         <div class="controls hidden" id="headerControls">
-          <a href="/arm-cocina" class="btn-ghost btn-sm hidden" id="btnGoKitchen" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Abrir pantalla de comandas y cocina">
+          <a href="/arm-cocina" class="btn-ghost btn-sm hidden topbar-legacy-hidden" id="btnGoKitchen" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Abrir pantalla de comandas y cocina">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
             <span class="hide-mobile">Comandas</span>
           </a>
-          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoAgenda" style="display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Abrir agenda de turnos en este panel">
+          <button type="button" class="btn-ghost btn-sm hidden topbar-legacy-hidden" id="btnGoAgenda" style="display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Abrir agenda de turnos en este panel">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             <span class="hide-mobile">Agenda</span>
           </button>
-          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoQueue" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(16,185,129,0.35);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--emerald-ink);" title="Abrir Fila Virtual en vivo (Barberías / sin turno previo)">
+          <button type="button" class="btn-ghost btn-sm hidden topbar-legacy-hidden" id="btnGoQueue" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(16,185,129,0.35);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--emerald-ink);" title="Abrir Fila Virtual en vivo (Barberías / sin turno previo)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span class="hide-mobile">Fila</span>
           </button>
-          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoTables" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(245,158,11,0.38);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--amber-ink);" title="Carta QR por Mesa + Seguridad Antifraude">
+          <button type="button" class="btn-ghost btn-sm hidden topbar-legacy-hidden" id="btnGoTables" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(245,158,11,0.38);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--amber-ink);" title="Carta QR por Mesa + Seguridad Antifraude">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
             <span class="hide-mobile">Mesas</span>
           </button>
-          <a href="/arm-inmo" class="btn-ghost btn-sm hidden" id="btnGoInmo" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(217,182,92,0.45);border-radius:8px;padding:6px 9px;font-size:12px;color:#e5c56b;" title="Abrir tablero CRM Kanban Inmobiliario">
+          <a href="/arm-inmo" class="btn-ghost btn-sm hidden topbar-legacy-hidden" id="btnGoInmo" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(217,182,92,0.45);border-radius:8px;padding:6px 9px;font-size:12px;color:#e5c56b;" title="Abrir tablero CRM Kanban Inmobiliario">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
             <span class="hide-mobile">CRM Inmo</span>
           </a>
-          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoLegal" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(168,85,247,0.42);border-radius:8px;padding:6px 9px;font-size:12px;color:#c084fc;" title="Expedientes, Cédulas PDF y Vencimientos Procesales">
+          <button type="button" class="btn-ghost btn-sm hidden topbar-legacy-hidden" id="btnGoLegal" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(168,85,247,0.42);border-radius:8px;padding:6px 9px;font-size:12px;color:#c084fc;" title="Expedientes, Cédulas PDF y Vencimientos Procesales">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
             <span class="hide-mobile">Expedientes</span>
           </button>
-          <button type="button" class="btn-ghost btn-sm hidden" id="btnGoResults" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(59,130,246,0.38);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--blue-ink);" title="Resultados operativos y reporte PDF">
+          <button type="button" class="btn-ghost btn-sm hidden topbar-legacy-hidden" id="btnGoResults" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(59,130,246,0.38);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--blue-ink);" title="Resultados operativos y reporte PDF">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
             <span class="hide-mobile">Resultados</span>
           </button>
-          <a href="/arm-prospector" class="btn-ghost btn-sm hidden" id="btnGoProspector" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Prospector de Google Maps (Solo Admin)">
+          <a href="/arm-prospector" class="btn-ghost btn-sm hidden topbar-legacy-hidden" id="btnGoProspector" style="text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--text-soft);" title="Prospector de Google Maps (Solo Admin)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <span class="hide-mobile">Prospector</span>
           </a>
@@ -1384,7 +1783,108 @@
       </form>
     </div>
 
-    <main id="appMain" class="hidden">
+    <div id="navMobileBackdrop" class="nav-mobile-backdrop" aria-hidden="true"></div>
+    <main id="appMain" class="cmd-layout hidden">
+      <nav class="nav-rail" id="appNavSidebar" aria-label="Navegación principal">
+        <div class="nav-rail-scroll">
+          <div class="nav-group">
+            <div class="nav-group-label">Operación</div>
+            <button type="button" class="nav-item active" id="navInbox" data-tip="Bandeja de chats">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+              <span class="nav-item-text">Bandeja</span>
+              <span class="nav-item-pill hidden" id="navInboxPill">0</span>
+            </button>
+
+            <a href="/arm-inmo" class="nav-item gold-accent hidden" id="navGoInmo" data-tip="CRM Inmobiliario">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+              <span class="nav-item-text">CRM Inmo</span>
+            </a>
+
+            <a href="/arm-cocina" class="nav-item hidden" id="navGoKitchen" data-tip="Comandas y Cocina">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+              <span class="nav-item-text">Comandas</span>
+            </a>
+
+            <button type="button" class="nav-item hidden" id="navGoAgenda" data-tip="Agenda de turnos">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span class="nav-item-text">Agenda</span>
+            </button>
+
+            <button type="button" class="nav-item emerald-accent hidden" id="navGoQueue" data-tip="Fila Virtual">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span class="nav-item-text">Fila Virtual</span>
+            </button>
+
+            <button type="button" class="nav-item amber-accent hidden" id="navGoTables" data-tip="Mesas QR y Caja">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              <span class="nav-item-text">Mesas QR</span>
+            </button>
+
+            <button type="button" class="nav-item violet-accent hidden" id="navGoLegal" data-tip="Expedientes y Plazos">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              <span class="nav-item-text">Expedientes</span>
+            </button>
+          </div>
+
+          <div class="nav-group">
+            <div class="nav-group-label">Crecimiento</div>
+            <button type="button" class="nav-item blue-accent hidden" id="navGoResults" data-tip="Resultados y PDF">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              <span class="nav-item-text">Resultados</span>
+            </button>
+
+            <button type="button" class="nav-item" id="navCatalog" data-tip="Catálogo y Precios">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+              <span class="nav-item-text">Catálogo</span>
+            </button>
+
+            <button type="button" class="nav-item" id="navReviews" data-tip="Reseñas de Google">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span class="nav-item-text">Reseñas</span>
+              <span class="nav-item-pill hidden" id="navReviewPill">OK</span>
+            </button>
+          </div>
+
+          <div class="nav-group">
+            <div class="nav-group-label">Canales e IA</div>
+            <button type="button" class="nav-item" id="navVoice" data-tip="Voz y Estilo IA">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              <span class="nav-item-text">Voz e IA</span>
+              <span class="nav-item-pill" id="navVoicePill">Texto</span>
+            </button>
+
+            <button type="button" class="nav-item" id="navSocial" data-tip="Instagram y Messenger">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
+              <span class="nav-item-text">Redes IG / FB</span>
+              <span class="nav-item-pill on hidden" id="navSocialPill">ON</span>
+            </button>
+          </div>
+
+          <div class="nav-group hidden" id="navAdminGroup">
+            <div class="nav-group-label">Admin</div>
+            <button type="button" class="nav-item" id="navDemos" data-tip="Cambiar o crear Demo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span class="nav-item-text">Demos</span>
+            </button>
+
+            <a href="/arm-prospector" class="nav-item" id="navProspector" data-tip="Prospector Google Maps">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span class="nav-item-text">Prospector</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="nav-rail-foot">
+          <button type="button" class="nav-item" id="btnNavCollapseDesktop" data-tip="Expandir barra ([)">
+            <svg class="nav-collapse-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
+            <span class="nav-item-text">Colapsar menú</span>
+          </button>
+          <button type="button" class="nav-item danger-accent" id="navLogout" data-tip="Cerrar sesión">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span class="nav-item-text">Salir</span>
+          </button>
+        </div>
+      </nav>
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-top">
           <div class="search-wrap">
@@ -1447,6 +1947,9 @@
               <button type="button" class="btn-amber btn-sm hidden" id="btnPause">Pausar</button>
               <button type="button" class="btn-emerald btn-sm hidden" id="btnResume">Activar bot</button>
               <button type="button" class="btn-ghost btn-sm hidden" id="btnArchive" style="border:1px solid var(--border);" title="Archivar o reabrir conversación">Archivar</button>
+              <button type="button" class="btn-ghost btn-icon" id="btnToggleContactDrawer" aria-label="Abrir ficha del cliente" title="Ficha del cliente (i)" style="border:1px solid var(--border);">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+              </button>
             </div>
           </div>
 
@@ -2469,8 +2972,107 @@
     </form>
   </div>
 
+
+  <!-- Slide-Over Drawer Derecho: Ficha del Cliente (todos los rubros · v53.3) -->
+  <div id="contactDrawerBackdrop" class="cd-backdrop" role="dialog" aria-modal="true" aria-labelledby="cdTitle">
+    <aside class="cd-panel" id="contactDrawerPanel">
+      <div class="cd-head">
+        <div class="cd-head-left">
+          <div class="cd-avatar" id="cdAvatar">WA</div>
+          <div style="min-width:0;">
+            <div class="cd-title" id="cdTitle">Cliente</div>
+            <div class="cd-sub">
+              <span class="ch-pill ch-wa" id="cdChannelPill">WA</span>
+              <span id="cdPhoneText">-</span>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+          <button type="button" class="btn-ghost btn-icon" id="btnCdCopyPhone" title="Copiar contacto">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <a href="#" target="_blank" rel="noopener" id="lnkCdWaDirect" class="btn-ghost btn-icon hidden" title="Abrir en WhatsApp" style="display:inline-flex;align-items:center;justify-content:center;color:var(--emerald-ink);text-decoration:none;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </a>
+          <button type="button" class="btn-ghost btn-icon" id="btnCloseContactDrawer" aria-label="Cerrar ficha">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="cd-body">
+        <div class="cd-quick-bar">
+          <span class="badge" id="cdStatusBadge">Bot activo</span>
+          <button type="button" class="btn-sm" id="btnCdToggleBot">Pausar bot</button>
+          <button type="button" class="btn-sm" id="btnCdReview">Pedir reseña</button>
+          <a href="/arm-inmo" class="btn-sm hidden" id="lnkCdOpenInmo" style="text-decoration:none;border:1px solid rgba(217,182,92,0.45);color:#e5c56b;display:inline-flex;align-items:center;gap:5px;border-radius:8px;padding:6px 10px;">CRM Inmo</a>
+        </div>
+
+        <div id="cdHandoffCard" class="handoff-box hidden" style="display:flex;flex-direction:column;gap:8px;">
+          <div id="cdHandoffText"></div>
+          <button type="button" class="btn-emerald btn-sm" id="btnCdResolveHandoff" style="align-self:flex-start;">Resolver aviso y activar bot</button>
+        </div>
+
+        <form id="contactProfileForm" class="cd-section">
+          <div class="cd-sec-title">
+            <span>Ficha editable del cliente</span>
+            <span style="font-size:10px;color:var(--emerald-ink);text-transform:none;letter-spacing:0;">Sincronizado con memoria IA</span>
+          </div>
+          <div class="field">
+            <label for="cdFullName">Nombre completo</label>
+            <input id="cdFullName" type="text" placeholder="Nombre del cliente" />
+          </div>
+          <div class="cd-grid-2">
+            <div class="field">
+              <label for="cdFunnelStage">Etapa comercial</label>
+              <select id="cdFunnelStage">
+                <option value="nuevo">Nuevo</option>
+                <option value="calificando">Calificando</option>
+                <option value="cotizado">Cotizado</option>
+                <option value="derivado">Derivado</option>
+                <option value="vendido">Vendido / Cerrado</option>
+                <option value="frio">Frío / Seguimiento</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cdCustomerType">Perfil / Tipo</label>
+              <input id="cdCustomerType" type="text" placeholder="Ej: Mayorista, VIP, Particular" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="cdSmartTags">Etiquetas CRM (separadas por coma)</label>
+            <input id="cdSmartTags" type="text" placeholder="Ej: zona sur, urgente, referido" />
+            <div id="cdTagsPreview" class="cd-tags-preview" style="margin-top:4px;"></div>
+          </div>
+          <div class="field">
+            <label for="cdMemorySummary">Memoria y notas internas (la IA lee esto antes de responder)</label>
+            <textarea id="cdMemorySummary" rows="3" placeholder="Ej: Prefiere que le escriban después de las 17 hs, busca 2 ambientes con balcón o es cliente frecuente..."></textarea>
+          </div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="submit" class="btn-primary btn-sm" id="btnSaveContactProfile">Guardar ficha</button>
+          </div>
+        </form>
+
+        <div class="cd-section">
+          <div class="cd-sec-title">
+            <span>Datos capturados en esta charla</span>
+            <span id="cdSlotsCount">0</span>
+          </div>
+          <div id="cdSlotsGrid" class="cd-slots-grid"></div>
+        </div>
+
+        <div class="cd-section">
+          <div class="cd-sec-title">
+            <span>Historial de derivaciones</span>
+          </div>
+          <div id="cdHandoffsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
   <script
-    src="/arm-inbox.js?v=53.2"
+    src="/arm-inbox.js?v=53.3"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

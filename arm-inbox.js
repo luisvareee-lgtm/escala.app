@@ -65,6 +65,8 @@
     selectedConv: null,
     selectedContact: null,
     selectedHandoff: null,
+    selectedHandoffs: [],
+    navCollapsed: storageGet('arm_nav_collapsed', '0') === '1',
     lastMsgSignature: '',
     voiceConfig: { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' },
     reviewConfig: { google_review_url: '', message_template: '' },
@@ -268,6 +270,12 @@
       lbl.textContent = `Voz: ${modeLabels[vc.mode] || 'Solo texto'}`;
       if (btn) btn.classList.remove('warn-item');
     }
+    const navPill = $('navVoicePill');
+    if (navPill) {
+      const shortLbl = { off: 'Texto', mirror: 'Espejo', always: 'Voz' }[vc.mode] || 'Texto';
+      navPill.textContent = shortLbl;
+      navPill.classList.toggle('on', vc.mode === 'mirror' || vc.mode === 'always');
+    }
   }
 
   function updateReviewHeaderButton() {
@@ -275,6 +283,7 @@
     if (!lbl) return;
     const hasUrl = Boolean(String(state.reviewConfig?.google_review_url || '').trim());
     lbl.textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
+    toggleHidden('navReviewPill', !hasUrl);
   }
 
   const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal', 'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora']);
@@ -491,6 +500,15 @@
     const showResults = state.accessRole === 'admin' || Boolean(state.resultsEnabled);
     toggleHidden('btnGoResults', !showResults);
     toggleHidden('btnResultsMenu', !showResults);
+    // Sincronizar Sidebar Lateral Linear (todos los rubros)
+    toggleHidden('navGoKitchen', !Boolean(mods.kitchen_kds));
+    toggleHidden('navGoAgenda', !showAgenda);
+    toggleHidden('navGoQueue', !showQueue);
+    toggleHidden('navGoTables', !showTables);
+    toggleHidden('navGoLegal', !showLegal);
+    toggleHidden('navGoInmo', !showInmo);
+    toggleHidden('navGoResults', !showResults);
+    toggleHidden('navAdminGroup', state.accessRole !== 'admin');
     renderQuickRepliesForVertical();
   }
 
@@ -1133,6 +1151,12 @@
     const aiConvs = activeConvs.filter((c) => !isHumanNeeded(c));
 
     setText('cntHandoff', String(handoffConvs.length));
+    const navPill = $('navInboxPill');
+    if (navPill) {
+      navPill.textContent = String(handoffConvs.length);
+      navPill.classList.toggle('hidden', handoffConvs.length === 0);
+      navPill.classList.toggle('hot', handoffConvs.length > 0);
+    }
     setText('cntAi', String(aiConvs.length));
     setText('cntAll', String(activeConvs.length));
     setText('cntArchived', String(archivedConvs.length));
@@ -1260,6 +1284,7 @@
       state.socialConfig = data.tenant.social_config;
       const connected = Boolean(state.socialConfig.ig_account_id || state.socialConfig.fb_page_id);
       setText('socialMenuLabel', connected ? 'Redes IG / FB (activo)' : 'Redes IG / FB');
+      toggleHidden('navSocialPill', !connected);
     }
     setText('syncLabel', `Actualizado ${fmtTime(new Date().toISOString())}`);
     renderList();
@@ -1310,6 +1335,165 @@
     }
   }
 
+
+  // --- Linear Left Sidebar & Right Client Profile Drawer (v53.3) ---
+  function applyNavCollapsed(collapsed, persist = true) {
+    state.navCollapsed = Boolean(collapsed);
+    const mainEl = $('appMain');
+    if (mainEl) mainEl.classList.toggle('nav-collapsed', state.navCollapsed);
+    if (persist) storageSet('arm_nav_collapsed', state.navCollapsed ? '1' : '0');
+    const colBtn = $('btnNavCollapseDesktop');
+    if (colBtn) colBtn.setAttribute('data-tip', state.navCollapsed ? 'Expandir barra ([)' : 'Colapsar menú ([)');
+    setTimeout(moveInboxTabIndicator, 220);
+  }
+
+  function openMobileNavDrawer() {
+    $('appNavSidebar')?.classList.add('open-mobile');
+    $('navMobileBackdrop')?.classList.add('open');
+  }
+
+  function closeMobileNavDrawer() {
+    $('appNavSidebar')?.classList.remove('open-mobile');
+    $('navMobileBackdrop')?.classList.remove('open');
+  }
+
+  function toggleNavSidebar() {
+    if (window.innerWidth <= 860) {
+      if ($('appNavSidebar')?.classList.contains('open-mobile')) closeMobileNavDrawer();
+      else openMobileNavDrawer();
+    } else {
+      applyNavCollapsed(!state.navCollapsed, true);
+    }
+  }
+
+  function renderContactDrawer() {
+    const conv = state.selectedConv;
+    const contact = state.selectedContact;
+    const openHandoff = state.selectedHandoff;
+    if (!conv || !contact) return;
+
+    const hasRealName = contact.full_name && !/^(cliente|usuario|sin nombre)$/i.test(contact.full_name);
+    const titleStr = hasRealName ? contact.full_name : (contact.external_id || conv.id.slice(0, 8));
+    const chMeta = getChannelMeta(contact.channel);
+    const avatarEl = $('cdAvatar');
+    if (avatarEl) {
+      avatarEl.textContent = getInitials(contact);
+      avatarEl.style.background = getAvatarColor(contact.external_id || conv.id);
+    }
+    setText('cdTitle', titleStr);
+    const pillEl = $('cdChannelPill');
+    if (pillEl) {
+      pillEl.className = `ch-pill ${chMeta.cls}`;
+      pillEl.textContent = chMeta.code;
+    }
+    setText('cdPhoneText', contact.external_id || 'Sin teléfono');
+
+    const cleanDigits = String(contact.external_id || '').replace(/\D/g, '');
+    const waLnk = $('lnkCdWaDirect');
+    if (waLnk) {
+      const showWa = chMeta.code === 'WA' && cleanDigits.length >= 8 && !isSimulatedNumber(cleanDigits);
+      waLnk.href = showWa ? `https://wa.me/${cleanDigits}` : '#';
+      waLnk.classList.toggle('hidden', !showWa);
+    }
+
+    const isClosed = conv.status === 'closed';
+    const isPaused = conv.status === 'human_paused';
+    const stBadge = $('cdStatusBadge');
+    if (stBadge) {
+      stBadge.className = `badge ${isClosed ? '' : (isPaused ? 'badge-amber' : 'badge-emerald')}`;
+      stBadge.textContent = isClosed ? 'Archivado' : (isPaused ? 'Atención humana' : 'Bot activo');
+    }
+    const toggleBtn = $('btnCdToggleBot');
+    if (toggleBtn) {
+      toggleBtn.textContent = isClosed ? 'Reabrir chat' : (isPaused ? 'Activar bot' : 'Pausar bot');
+      toggleBtn.className = isPaused || isClosed ? 'btn-emerald btn-sm' : 'btn-amber btn-sm';
+    }
+    toggleHidden('lnkCdOpenInmo', detectPanelVerticalProfile() !== 'inmobiliaria');
+
+    // Open handoff card
+    const hCard = $('cdHandoffCard');
+    if (hCard) {
+      if (openHandoff) {
+        const isRed = String(openHandoff.priority || '').toLowerCase() === 'rojo';
+        hCard.className = `handoff-box ${isRed ? '' : 'amber'}`;
+        setText('cdHandoffText', `${openHandoff.reason || 'Derivación'}\n${openHandoff.summary_3_lines || ''}`.trim());
+        hCard.classList.remove('hidden');
+      } else {
+        hCard.classList.add('hidden');
+      }
+    }
+
+    // Editable profile form (avoid clobbering while user is actively typing inside the drawer)
+    const activeEl = document.activeElement;
+    const editingDrawer = activeEl && $('contactProfileForm')?.contains(activeEl);
+    if (!editingDrawer) {
+      if ($('cdFullName')) $('cdFullName').value = hasRealName ? contact.full_name : '';
+      if ($('cdFunnelStage')) $('cdFunnelStage').value = contact.funnel_stage || 'nuevo';
+      if ($('cdCustomerType')) $('cdCustomerType').value = contact.customer_type || '';
+      const tagsArr = Array.isArray(contact.smart_tags) ? contact.smart_tags : [];
+      if ($('cdSmartTags')) $('cdSmartTags').value = tagsArr.join(', ');
+      if ($('cdMemorySummary')) $('cdMemorySummary').value = contact.memory_summary || '';
+      const tagsPrev = $('cdTagsPreview');
+      if (tagsPrev) {
+        tagsPrev.innerHTML = tagsArr.map((t) => `<span class="badge badge-blue">${esc(t)}</span>`).join('');
+      }
+    }
+
+    // Structured captured slots (hide bulky nested objects like inmo_crm / rental_dossier)
+    const rawSlots = conv.collected_slots && typeof conv.collected_slots === 'object' ? conv.collected_slots : {};
+    const flatSlots = Object.entries(rawSlots).filter(([k, v]) => {
+      if (v === null || v === undefined || typeof v === 'object') return false;
+      if (/^(booking_|active_appointment|pending_appointment|flow_completed|advisor_alerted)/i.test(k)) return false;
+      return String(v).trim() !== '';
+    });
+    setText('cdSlotsCount', String(flatSlots.length));
+    const slotsGrid = $('cdSlotsGrid');
+    if (slotsGrid) {
+      slotsGrid.innerHTML = flatSlots.length
+        ? flatSlots.map(([k, v]) => {
+            const niceVal = k === 'review_requested_at' ? fmtTime(v) : String(v);
+            return `
+              <div class="cd-slot-card">
+                <span class="cd-slot-k">${esc(k.replace(/_/g, ' '))}</span>
+                <span class="cd-slot-v">${esc(niceVal)}</span>
+              </div>
+            `;
+          }).join('')
+        : '<div style="grid-column:1/-1;font-size:12px;color:var(--muted);">Aún no hay datos capturados en esta conversación.</div>';
+    }
+
+    // Handoff history timeline
+    const hList = $('cdHandoffsList');
+    if (hList) {
+      const hs = Array.isArray(state.selectedHandoffs) ? state.selectedHandoffs : [];
+      hList.innerHTML = hs.length
+        ? hs.slice(0, 8).map((h) => {
+            const resolved = Boolean(h.resolved_at);
+            return `
+              <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:3px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong style="color:var(--text);font-size:12px;">${esc(h.reason || 'Derivación')}</strong>
+                  <span class="badge ${resolved ? 'badge-emerald' : (h.priority === 'rojo' ? 'badge-rose' : 'badge-amber')}">${resolved ? 'Resuelto' : (h.priority === 'rojo' ? 'Urgente' : 'Abierto')}</span>
+                </div>
+                ${h.summary_3_lines ? `<div style="font-size:11.5px;color:var(--muted);line-height:1.38;">${esc(h.summary_3_lines)}</div>` : ''}
+                <div style="font-size:10.5px;color:var(--muted);">${esc(fmtRelativeTime(h.created_at))}</div>
+              </div>
+            `;
+          }).join('')
+        : 'Sin derivaciones registradas en este chat.';
+    }
+  }
+
+  function openContactDrawer() {
+    if (!state.selectedId) return showToast('Seleccioná una conversación primero.', 'info', 2200);
+    renderContactDrawer();
+    $('contactDrawerBackdrop')?.classList.add('open');
+  }
+
+  function closeContactDrawer() {
+    $('contactDrawerBackdrop')?.classList.remove('open');
+  }
+
   async function selectConversation(id, silent = false) {
     const changed = state.selectedId !== id;
     state.selectedId = id;
@@ -1326,7 +1510,9 @@
     state.selectedConv = conversation;
     state.selectedContact = contact;
     state.selectedHandoff = openHandoff;
+    state.selectedHandoffs = Array.isArray(handoffs) ? handoffs : [];
     updateChatReviewButton();
+    if ($('contactDrawerBackdrop')?.classList.contains('open')) renderContactDrawer();
 
     toggleHidden('emptyChat', true);
     toggleHidden('activeChat', false);
@@ -1743,6 +1929,8 @@
       toggleHidden('appMain', false);
       toggleHidden('headerControls', false);
       toggleHidden('liveBadge', false);
+      toggleHidden('btnToggleNavSidebar', false);
+      applyNavCollapsed(state.navCollapsed, false);
       requestAnimationFrame(moveInboxTabIndicator);
 
       if (state.timer) clearInterval(state.timer);
@@ -3534,6 +3722,84 @@
         applyTheme(state.theme === 'dark' ? 'light' : 'dark', true);
       });
 
+      // Linear Left Sidebar Navigation
+      on('btnToggleNavSidebar', 'click', toggleNavSidebar);
+      on('btnNavCollapseDesktop', 'click', () => applyNavCollapsed(!state.navCollapsed, true));
+      on('navMobileBackdrop', 'click', closeMobileNavDrawer);
+      on('navInbox', 'click', () => {
+        closeMobileNavDrawer();
+        closeMobileChat();
+      });
+      on('navGoAgenda', 'click', () => { closeMobileNavDrawer(); openAgendaModal(); });
+      on('navGoQueue', 'click', () => { closeMobileNavDrawer(); openQueueModal(); });
+      on('navGoTables', 'click', () => { closeMobileNavDrawer(); openTablesModal(); });
+      on('navGoLegal', 'click', () => { closeMobileNavDrawer(); openLegalModal(); });
+      on('navGoResults', 'click', () => { closeMobileNavDrawer(); openResultsModal(); });
+      on('navCatalog', 'click', () => { closeMobileNavDrawer(); openCatalogModal(); });
+      on('navReviews', 'click', () => { closeMobileNavDrawer(); openReviewModal(); });
+      on('navVoice', 'click', () => { closeMobileNavDrawer(); openVoiceModal(); });
+      on('navSocial', 'click', () => { closeMobileNavDrawer(); openSocialModal(); });
+      on('navDemos', 'click', () => { closeMobileNavDrawer(); openDemoModal(); });
+      on('navLogout', 'click', () => $('btnLogout')?.click());
+
+      // Right Client Profile Slide-Over Drawer
+      on('btnToggleContactDrawer', 'click', openContactDrawer);
+      on('btnCloseContactDrawer', 'click', closeContactDrawer);
+      on('contactDrawerBackdrop', 'click', (e) => {
+        if (e.target === $('contactDrawerBackdrop')) closeContactDrawer();
+      });
+      on('btnCdCopyPhone', 'click', async () => {
+        const phone = state.selectedContact?.external_id;
+        if (!phone) return;
+        try {
+          await navigator.clipboard.writeText(phone);
+          showToast(`Contacto copiado: ${phone}`, 'info', 2200);
+        } catch {}
+      });
+      on('btnCdToggleBot', 'click', () => {
+        const st = state.selectedConv?.status;
+        if (st === 'closed') runAction('unarchive_chat').catch(() => {});
+        else if (st === 'human_paused') runAction('resume_bot').catch(() => {});
+        else runAction('pause_bot').catch(() => {});
+      });
+      on('btnCdReview', 'click', () => {
+        closeContactDrawer();
+        $('btnSendReview')?.click();
+      });
+      on('btnCdResolveHandoff', 'click', () => runAction('resume_bot').catch(() => {}));
+      on('cdSmartTags', 'input', (e) => {
+        const tags = String(e.target.value || '').split(/[,;]+/).map((s) => s.trim()).filter(Boolean).slice(0, 12);
+        const prev = $('cdTagsPreview');
+        if (prev) prev.innerHTML = tags.map((t) => `<span class="badge badge-blue">${esc(t)}</span>`).join('');
+      });
+      on('contactProfileForm', 'submit', async (e) => {
+        e.preventDefault();
+        if (!state.selectedId) return;
+        const btn = $('btnSaveContactProfile');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          const res = await apiPost('/api/arm/action', {
+            action: 'update_contact_profile',
+            conversationId: state.selectedId,
+            fullName: $('cdFullName')?.value?.trim() || '',
+            funnelStage: $('cdFunnelStage')?.value || 'nuevo',
+            customerType: $('cdCustomerType')?.value?.trim() || '',
+            smartTagsCsv: $('cdSmartTags')?.value?.trim() || '',
+            memorySummary: $('cdMemorySummary')?.value?.trim() || '',
+          });
+          if (res.contact) {
+            state.selectedContact = { ...(state.selectedContact || {}), ...res.contact };
+          }
+          showToast('Ficha del cliente guardada y sincronizada con la IA.', 'success');
+          await Promise.all([loadList(), selectConversation(state.selectedId, true)]);
+          renderContactDrawer();
+        } catch (err) {
+          showToast(err.message, 'error', 6000);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar ficha'; }
+        }
+      });
+
       on('btnGoAgenda', 'click', openAgendaModal);
       on('btnGoQueue', 'click', openQueueModal);
       on('btnGoTables', 'click', openTablesModal);
@@ -4539,6 +4805,7 @@
           state.socialConfig = res.social_config;
           const connected = Boolean(res.social_config?.ig_account_id || res.social_config?.fb_page_id);
           setText('socialMenuLabel', connected ? 'Redes IG / FB (activo)' : 'Redes IG / FB');
+          toggleHidden('navSocialPill', !connected);
           closeSocialModal();
           showToast('Configuración de Instagram, Messenger y Comentarios guardada.', 'success');
         } catch (err) {
@@ -4908,13 +5175,27 @@
       });
 
       document.addEventListener('keydown', (e) => {
-        if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+        const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+        if (!inField && e.key === '/') {
           e.preventDefault();
           $('searchInput')?.focus();
           return;
         }
+        if (!inField && e.key === '[') {
+          e.preventDefault();
+          toggleNavSidebar();
+          return;
+        }
+        if (!inField && e.key.toLowerCase() === 'i' && state.selectedId) {
+          e.preventDefault();
+          if ($('contactDrawerBackdrop')?.classList.contains('open')) closeContactDrawer();
+          else openContactDrawer();
+          return;
+        }
         if (e.key === 'Escape') {
           closeMoreMenu();
+          closeMobileNavDrawer();
+          closeContactDrawer();
           if ($('demoModalBackdrop') && !$('demoModalBackdrop').classList.contains('hidden')) closeDemoModal();
           if ($('voiceModalBackdrop') && !$('voiceModalBackdrop').classList.contains('hidden')) closeVoiceModal();
           if ($('socialModalBackdrop') && !$('socialModalBackdrop').classList.contains('hidden')) closeSocialModal();
