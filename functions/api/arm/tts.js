@@ -315,9 +315,38 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
     if (!voiceId) return { ok: false, error: 'Falta ELEVENLABS_VOICE_ID' };
     const preferredModel = String(voiceConfig.model || env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5').trim();
     const isMulti = /multilingual/i.test(preferredModel);
-    const firstTimeout = isMulti ? 5200 : TTS_TIMEOUT_MS;
+    const firstTimeout = isMulti ? (voiceConfig.preferMp3 ? 7200 : 5400) : TTS_TIMEOUT_MS;
 
+    const preferMp3 = Boolean(voiceConfig.preferMp3);
     const tryModel = async (mdl, tout) => {
+      if (preferMp3) {
+        let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, true, tout);
+        if (res.ok) {
+          return {
+            ok: true,
+            buffer: await res.arrayBuffer(),
+            mimeType: 'audio/mpeg',
+            filename: 'prueba-voz.mp3',
+            isVoiceNote: false,
+            modelUsed: mdl,
+          };
+        }
+        if (res.status === 400 || res.status === 422) {
+          res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, false, 4000);
+          if (res.ok) {
+            return {
+              ok: true,
+              buffer: await res.arrayBuffer(),
+              mimeType: 'audio/mpeg',
+              filename: 'prueba-voz.mp3',
+              isVoiceNote: false,
+              modelUsed: mdl,
+            };
+          }
+        }
+        return { ok: false, error: `ElevenLabs ${res.status} (${mdl}): ${(await res.text()).slice(0, 180)}` };
+      }
+
       let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'opus_48000_64', voiceConfig, true, tout);
       if (res.ok) {
         return {
@@ -383,7 +412,7 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
             instructions:
               voiceConfig.instructions ||
               (VOICE_PROFILES[voiceConfig.profile]?.openai_instructions || VOICE_PROFILES.calido_proactivo.openai_instructions),
-            response_format: 'opus',
+            response_format: voiceConfig.preferMp3 ? 'mp3' : 'opus',
           }),
         },
         TTS_TIMEOUT_MS
@@ -396,9 +425,9 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
       return {
         ok: true,
         buffer: await res.arrayBuffer(),
-        mimeType: 'audio/ogg',
-        filename: 'nota-voz.ogg',
-        isVoiceNote: true,
+        mimeType: voiceConfig.preferMp3 ? 'audio/mpeg' : 'audio/ogg',
+        filename: voiceConfig.preferMp3 ? 'prueba-voz.mp3' : 'nota-voz.ogg',
+        isVoiceNote: !voiceConfig.preferMp3,
       };
     } catch (err) {
       return { ok: false, error: err.name === 'AbortError' ? 'OpenAI TTS timeout (>5s)' : err.message };

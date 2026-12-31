@@ -780,6 +780,7 @@ export async function onRequestPost({ request, env }) {
         style: body.ttsStyle !== '' && body.ttsStyle !== null && body.ttsStyle !== undefined ? Number(body.ttsStyle) : null,
         speed: body.ttsSpeed !== '' && body.ttsSpeed !== null && body.ttsSpeed !== undefined ? Number(body.ttsSpeed) : null,
         instructions: String(body.ttsInstructions || '').trim(),
+        preferMp3: true,
       });
       if (!ttsRes?.ok || !ttsRes.buffer) {
         return json({ ok: false, error: ttsRes?.error || 'No se pudo generar el audio de prueba.' }, 502);
