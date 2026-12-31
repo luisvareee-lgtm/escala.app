@@ -2,7 +2,7 @@
 // v23: Usa eleven_flash_v2_5 por defecto (~5x más rápido que multilingual_v2, con soporte nativo 'es'),
 //      baja timeouts a 5s para evitar cortes en Cloudflare y caer a texto al instante si ElevenLabs demora.
 const GRAPH_API_VERSION = 'v22.0';
-const TTS_TIMEOUT_MS = 5000;
+const TTS_TIMEOUT_MS = 6000;
 const UPLOAD_TIMEOUT_MS = 4500;
 
 async function fetchWithTimeout(url, options, timeoutMs = TTS_TIMEOUT_MS) {
@@ -143,10 +143,14 @@ export function cleanTextForSpeech(bubbles) {
   });
 
   text = text
-    .replace(/\b1\s*m3\b/gi, 'un metro cúbico')
-    .replace(/\b(\d+)\s*m3\b/gi, '$1 metros cúbicos')
-    .replace(/\b1\s*m2\b/gi, 'un metro cuadrado')
-    .replace(/\b(\d+)\s*m2\b/gi, '$1 metros cuadrados')
+    .replace(/\b1\s*m[3³]\b/gi, 'un metro cúbico')
+    .replace(/\b(\d+)\s*m[3³]\b/gi, '$1 metros cúbicos')
+    .replace(/\b1\s*m[2²]\b/gi, 'un metro cuadrado')
+    .replace(/\b(\d+)\s*m[2²]\b/gi, '$1 metros cuadrados')
+    .replace(/\b(\d+)\s*amb\.?\b/gi, '$1 ambientes')
+    .replace(/\b(\d+(?:[.,]\d+)?)\s*%/g, '$1 por ciento')
+    .replace(/\bc\/\s*/gi, 'con ')
+    .replace(/\bs\/\s*/gi, 'sin ')
     .replace(/\b1\s*kg\.?\b/gi, 'un kilo')
     .replace(/\b(\d+)\s*kg\.?\b/gi, '$1 kilos')
     .replace(/\b(\d+)\s*(?:grs|gr)\.?\b/gi, '$1 gramos')
@@ -157,10 +161,18 @@ export function cleanTextForSpeech(bubbles) {
     .replace(/\bARS\b/g, 'pesos')
     .replace(/\bUSD\b/g, 'dólares')
     .replace(/\b(?:x|X)\s*(\d+)/g, 'por $1')
+    .replace(/[•·—–]/g, ', ')
+    .replace(/(?:^|\n)\s*[-*]\s+/g, ', ')
     .replace(/\n+/g, '. ')
+    .replace(/\s*,\s*,\s*/g, ', ')
     .replace(/\s+/g, ' ')
     .replace(/\.{2,}/g, '.')
+    .replace(/\.\s*,/g, '.')
     .trim();
+
+  if (text && !/[.?!…]$/.test(text)) {
+    text += '.';
+  }
 
   return text;
 }
@@ -170,23 +182,24 @@ export function shouldSendAsVoice({ mode, incomingMediaType, bubbles }) {
   if (mode === 'mirror' && incomingMediaType !== 'audio') return false;
 
   const fullText = cleanTextForSpeech(bubbles);
-  if (!fullText || fullText.length > 420) return false;
+  if (!fullText || fullText.length > 480) return false;
 
   const raw = (bubbles || []).join(' ');
-  const priceCount = (raw.match(/\$\s?\d/g) || []).length;
-  if (/https?:\/\/|cbu|cvu|alias/i.test(raw) || priceCount >= 2) return false;
+  const priceCount = (raw.match(/(?:\$|USD|US\$|U\$S)\s?\d/gi) || []).length;
+  if (/https?:\/\/|cbu|cvu|alias/i.test(raw) || priceCount >= 3) return false;
 
   return true;
 }
 
 async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, includeSpeed = true, timeoutMs = TTS_TIMEOUT_MS) {
+  // Calibración v52.4: voz más cálida, humana y expresiva (menos robótica y sin cortes secos al final)
   const voiceSettings = {
-    stability: 0.62,
-    similarity_boost: 0.78,
-    style: 0.0,
+    stability: 0.46,
+    similarity_boost: 0.80,
+    style: 0.16,
     use_speaker_boost: true,
   };
-  if (includeSpeed) voiceSettings.speed = 0.96;
+  if (includeSpeed) voiceSettings.speed = 0.98;
 
   const payload = {
     text,
@@ -199,7 +212,7 @@ async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, incl
   }
 
   return fetchWithTimeout(
-    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}&optimize_streaming_latency=3`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}&optimize_streaming_latency=2`,
     {
       method: 'POST',
       headers: {
@@ -271,7 +284,7 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
             input: text,
             instructions:
               voiceConfig.instructions ||
-              'Hablá en español argentino rioplatense (Buenos Aires), tono cercano, claro y pausado al decir precios, horarios y cantidades.',
+              'Hablá en español argentino rioplatense (Buenos Aires), con tono cálido, amigable, tranquilo y consultivo —como un buen asesor de confianza, sin apurar ni sonar robótico— haciendo pausas naturales en las comas y al mencionar precios u horarios.',
             response_format: 'opus',
           }),
         },

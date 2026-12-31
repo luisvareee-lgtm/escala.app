@@ -22,6 +22,7 @@ import {
   isInmoTenant,
 } from './service_profiles.js';
 import { sendMetaCapiEvent } from './meta-capi.js';
+import { buildPropertySheetPdf, getInmoConfig } from './inmo.js';
 import { buildQuotePdfBuffer } from './quote-pdf.js';
 import { computeTableToken } from './mesa.js';
 import { isValidUuid, phonesMatch, sanitizePostgrestToken } from './security.js';
@@ -906,6 +907,27 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
         },
       });
     }
+    if (channel === 'whatsapp' && isInmoTenant(tenant)) {
+      tools.push({
+        type: 'function',
+        function: {
+          name: 'send_property_sheet_pdf',
+          description:
+            'Genera y envía por WhatsApp la Ficha Comercial PDF oficial de una propiedad del catálogo con su descripción real y plan estimado de financiación o ingreso de alquiler. INVOCALA apenas el cliente pida PDF, ficha técnica, folleto, resumen para compartir con su familia o detalle completo de una unidad.',
+          parameters: {
+            type: 'object',
+            properties: {
+              external_sku_id: { type: 'string', description: 'SKU exacto de la propiedad obtenido de search_knowledge (preferido).' },
+              property_title: { type: 'string', description: 'Título de la propiedad si no recordás el SKU.' },
+              operation: { type: 'string', enum: ['venta', 'pozo', 'alquiler'], description: 'Operación de la unidad.' },
+              down_payment_pct: { type: 'number', description: 'Porcentaje de anticipo (ej: 35).' },
+              installments: { type: 'number', description: 'Cantidad de cuotas (ej: 36).' },
+            },
+            required: [],
+          },
+        },
+      });
+    }
   }
 
   tools.push({
@@ -1425,7 +1447,7 @@ async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
     .toLowerCase();
 
   const prompt = isAudio
-    ? `Transcribí con máxima fidelidad al español argentino este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). Respetá exactamente cantidades, productos, pesos, horarios, barrios y modismos locales sin inventar palabras. Si está vacío o es completamente inaudible, respondé exactamente "[AUDIO_INAUDIBLE]". Devolvé únicamente la transcripción.`
+    ? `Transcribí con máxima fidelidad al español argentino este audio de WhatsApp enviado por un cliente a "${tenant.name}" (rubro: ${tenant.vertical || 'general'}). Aunque el audio sea muy corto (1 a 3 segundos, ej. un barrio, "sí", "zona sur", "dale"), transcribilo exactamente respetando cantidades, monedas, barrios y modismos locales sin inventar. Respondé "[AUDIO_INAUDIBLE]" únicamente si es silencio absoluto o ruido sin ninguna palabra reconocible. Devolvé solo la transcripción.`
     : buildMediaVisionPrompt(tenant, guardrails);
 
   for (const model of candidateQueue) {
@@ -1546,7 +1568,16 @@ async function executeArmTool(env, toolName, args, ctx) {
           'No se encontraron ítems para esa búsqueda en el catálogo oficial. Si ya revisaste toda la base (query "") y esa categoría o producto no existe, decile claramente al cliente que no trabajan ese producto/categoría.',
       });
     }
-    return JSON.stringify({ found: true, items });
+    return JSON.stringify({
+      found: true,
+      items,
+      ...(isInmoTenant(ctx.tenant)
+        ? {
+            strict_note:
+              'Usá ÚNICAMENTE los datos escritos en estos ítems. NO inventes barrio, cercanía, cochera, m², cocina ni placards que no figuren acá. Si un ítem tiene media_urls con fotos, podés usar send_verified_media; si pide ficha o PDF, usá send_property_sheet_pdf.',
+          }
+        : {}),
+    });
   }
 
   if (toolName === 'calculate_totals') {
@@ -1644,6 +1675,105 @@ async function executeArmTool(env, toolName, args, ctx) {
       filename: pdf.filename,
       instruction:
         `Presupuesto PDF (${pdf.quoteNumber}) generado y encolado para enviarse automáticamente por WhatsApp debajo de tu mensaje. Mencioná brevemente el total (${formatMoney(calc.grandTotal, calc.currency)}) y avisá que le adjuntás el PDF oficial listo para reenviar o confirmar.`,
+    });
+  }
+
+  if (toolName === 'send_property_sheet_pdf') {
+    if (!isInmoTenant(ctx.tenant)) {
+      return JSON.stringify({ ok: false, error: 'Herramienta exclusiva para inmobiliarias.' });
+    }
+    const sku = String(args.external_sku_id || '').trim();
+    const titleHint = String(args.property_title || ctx.collectedSlots?.propiedad_interes || '').trim();
+
+    let prop = null;
+    if (sku) {
+      const rows = (await supabaseRest(env, 'arm_knowledge_items', {
+        params: {
+          select: 'external_sku_id,title,description,price,currency,metadata,media_urls',
+          tenant_id: `eq.${ctx.tenantId}`,
+          external_sku_id: `eq.${sanitizePostgrestToken(sku, 60)}`,
+          is_active: 'eq.true',
+          limit: '1',
+        },
+      }).catch(() => [])) || [];
+      prop = rows[0] || null;
+    }
+    if (!prop) {
+      const allProps = (await supabaseRest(env, 'arm_knowledge_items', {
+        params: {
+          select: 'external_sku_id,title,description,price,currency,metadata,media_urls',
+          tenant_id: `eq.${ctx.tenantId}`,
+          item_type: 'neq.policy',
+          is_active: 'eq.true',
+          limit: '20',
+        },
+      }).catch(() => [])) || [];
+      if (titleHint) {
+        const low = titleHint.toLowerCase();
+        prop = allProps.find((p) => String(p.title || '').toLowerCase().includes(low.slice(0, 18))) || allProps[0] || null;
+      } else {
+        prop = allProps[0] || null;
+      }
+    }
+
+    if (!prop) {
+      return JSON.stringify({ ok: false, error: 'No encontré una propiedad activa en la cartera para armar la ficha.' });
+    }
+
+    const inmoCfg = getInmoConfig(ctx.tenant);
+    const crm = ctx.collectedSlots?.inmo_crm || {};
+    const op = String(
+      args.operation ||
+      prop.metadata?.operacion ||
+      crm.operation ||
+      (/alquil/i.test(prop.title) ? 'alquiler' : (/pozo/i.test(prop.title) ? 'pozo' : 'venta'))
+    ).toLowerCase();
+
+    const dealObj = {
+      name: ctx.contactName || ctx.collectedSlots?.customer_name || 'Cliente',
+      phone: ctx.externalUserId || '',
+      operation: op,
+      currency: prop.currency || (op === 'alquiler' ? 'ARS' : 'USD'),
+      budget: Number(prop.price || crm.budget || 0),
+      zone: prop.metadata?.zona || crm.zone || ctx.collectedSlots?.zona_interes || '',
+      rooms: prop.metadata?.ambientes || crm.rooms || ctx.collectedSlots?.tipologia_ambientes || '',
+      timing: crm.timing || ctx.collectedSlots?.plazo_compra || '',
+      advisor: crm.advisor || '',
+      property_title: prop.title,
+      notes: prop.description || '',
+    };
+
+    const downPct = Number(args.down_payment_pct || prop.metadata?.anticipo_pct || inmoCfg.default_down_payment_pct || 35);
+    const installments = Number(args.installments || prop.metadata?.cuotas || inmoCfg.default_installments || 36);
+    const pdfBytes = buildPropertySheetPdf({
+      tenantName: ctx.tenant?.name || 'Inmobiliaria',
+      deal: dealObj,
+      property: prop,
+      downPct,
+      installments,
+      inmoCfg,
+    });
+
+    const safeFile = `Ficha-${String(prop.external_sku_id || prop.title || 'Propiedad').replace(/[^a-z0-9]+/gi, '-').slice(0, 32)}.pdf`;
+    ctx.documentPayload = {
+      buffer: pdfBytes,
+      mimeType: 'application/pdf',
+      filename: safeFile,
+      caption: `${prop.title} — ${ctx.tenant?.name || 'Ficha Comercial'}`,
+    };
+
+    // Si además la propiedad tiene fotos cargadas, encolarlas también
+    if (Array.isArray(prop.media_urls) && prop.media_urls.length > 0 && ctx.mediaQueue.length === 0) {
+      ctx.mediaQueue.push(...prop.media_urls.slice(0, 3));
+    }
+
+    return JSON.stringify({
+      ok: true,
+      filename: safeFile,
+      property_title: prop.title,
+      photos_attached: Array.isArray(prop.media_urls) ? prop.media_urls.length : 0,
+      instruction:
+        `Ficha Comercial PDF ("${safeFile}") generada y encolada para enviarse por WhatsApp debajo de tu mensaje. Avisale con amabilidad que le adjuntás el PDF con todo el detalle real para que lo mire tranquilo o lo comparta con su familia, sin apurarlo.`,
     });
   }
 
@@ -2846,13 +2976,13 @@ function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligibl
 
   const voiceSection = voiceEligible
     ? `
-MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR HUMANO):
-- El cliente espera una respuesta que se va a convertir en nota de voz real.
-- Cuando respondas consultas generales, horarios, stock o 1 solo precio (sin links ni CBU):
-  * Escribí UNA SOLA burbuja fluida (sin usar "|||") de máximo 320 caracteres (~15 segundos de audio).
-  * Redactá tal como se habla por WhatsApp: frases naturales con pausas usando comas y puntos, sin guiones, sin paréntesis, sin códigos SKU ni listas con viñetas.
-  * Evitá sonar a locutor: hablá como alguien real del mostrador que responde mientras trabaja.
-- Excepción inteligente: si tenés que pasar un presupuesto con 2 o más productos/precios, un link o datos bancarios, escribilo claro y ordenado en texto.
+MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR CÁLIDO Y HUMANO):
+- Tu respuesta se va a convertir en nota de voz real.
+- Cuando respondas consultas generales, horarios, orientación o hasta 2 precios (sin links ni CBU):
+  * Escribí UNA SOLA burbuja fluida y cálida (sin usar "|||") de máximo 380 caracteres (~18 segundos de audio).
+  * Hablá pausado, amable y respetuoso —como un buen asesor de confianza— usando comas para respirar y cerrando siempre cada frase con cortesía completa (JAMÁS termines cortante tipo "¿o qué?").
+  * Sin guiones, sin paréntesis, sin códigos SKU ni listas con viñetas.
+- Excepción inteligente: si tenés que pasar 3 o más precios, un link o datos bancarios, escribilo ordenado en texto.
 `
     : `
 FORMATO ESCRITO:
@@ -4475,7 +4605,12 @@ export async function runArmOrchestrator(env, input) {
   const isQueueOnlyMode = isVirtualQueueEnabled(tenant);
   const isConfirmedLocked = toolCtx.collectedSlots?.booking_state === 'confirmed';
   const flowCfgFallback = channel === 'whatsapp' ? getTenantFlowConfig(tenant) : null;
-  const userAskedBookingIntent = /disponib|qu[eé]\s+horarios|sacar\s+turno|pedir\s+turno|quiero\s+(un\s+)?turno|quer[ií]a\s+(un\s+)?turno|turno\s+para|agendar|reservar|cambiar\s+(el\s+|mi\s+)?turno|reprogramar/i.test(effectiveMessage);
+  const isDeferringClient = /lo\s+charlo|con\s+mi\s+familia|con\s+mi\s+pareja|despu[eé]s\s+te\s+aviso|m[aá]s\s+adelante|solo\s+(?:estoy\s+)?(?:mirando|averiguando|consultando)/i.test(effectiveMessage);
+  const userAskedBookingIntent = !isDeferringClient && (
+    isInmoTenant(tenant)
+      ? /(?:agendar|coordinar|programar|sacar)\s+(?:una?\s+)?(?:visita|reuni[oó]n|cita)|pasar\s+a\s+verl[ao]|ir\s+a\s+verl[ao]|qu[eé]\s+horarios?\s+(?:tienen|hay)|horarios?\s+para\s+visitar|reprogramar\s+(?:la\s+|mi\s+)?visita/i.test(effectiveMessage)
+      : /(?:horarios?\s+disponibles?|disponibilidad\s+(?:de\s+)?(?:turnos?|horarios?|visitas?)|qu[eé]\s+horarios|sacar\s+turno|pedir\s+turno|quiero\s+(?:un\s+)?turno|quer[ií]a\s+(?:un\s+)?turno|turno\s+para|agendar\s+(?:un\s+|una\s+)?(?:turno|visita|cita)|coordinar\s+(?:una?\s+)?visita|reservar\s+(?:un\s+|una\s+)?(?:turno|cancha|horario)|cambiar\s+(?:el\s+|mi\s+)?turno|reprogramar)/i.test(effectiveMessage)
+  );
 
   // Si tiene Flow configurado y todavía no lo completó, disparar el Flow en vez de la lista de horarios
   if (

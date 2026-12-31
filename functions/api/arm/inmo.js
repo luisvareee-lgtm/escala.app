@@ -10,6 +10,7 @@ import {
   checkRateLimit,
   recordRateLimitHit,
   clearRateLimit,
+  sanitizeHttpsUrlList,
 } from './security.js';
 import { isInmoTenant } from './service_profiles.js';
 import { getMetaCapiConfig, sendMetaCapiEvent } from './meta-capi.js';
@@ -402,7 +403,7 @@ function wrapPdfLines(text, maxChars = 76) {
   return lines;
 }
 
-function buildPropertySheetPdf({ tenantName, deal, property, downPct = 35, installments = 36, inmoCfg = {} }) {
+export function buildPropertySheetPdf({ tenantName, deal, property, downPct = 35, installments = 36, inmoCfg = {} }) {
   const ops = [];
   const W = 595;
   const H = 842;
@@ -928,7 +929,7 @@ export async function onRequestPost({ request, env }) {
           anticipo_pct: Number(body.down_payment_pct || inmoCfg.default_down_payment_pct),
           cuotas: Number(body.installments || inmoCfg.default_installments),
         },
-        media_urls: [],
+        media_urls: sanitizeHttpsUrlList(Array.isArray(body.photo_urls) ? body.photo_urls : [body.photo_url], 4),
         is_active: true,
       });
 

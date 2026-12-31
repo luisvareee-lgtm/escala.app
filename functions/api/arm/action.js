@@ -196,13 +196,12 @@ const DEMO_VERTICAL_PRESETS = {
   inmobiliaria: {
     label: 'Inmobiliaria / Desarrolladora (CRM + BANT)',
     vertical: 'inmobiliaria',
-    assistant_role: 'asesor inmobiliario de admisión y calificación comercial',
+    assistant_role: 'asesor inmobiliario consultivo y cercano',
     required_slots: [
       { key: 'operacion', label: 'Operación (Compra, Pozo/Inversión, Alquiler o Tasación)' },
       { key: 'zona_interes', label: 'Barrio o zona buscada' },
       { key: 'tipologia_ambientes', label: 'Tipo de propiedad y cantidad de ambientes' },
-      { key: 'presupuesto_usd', label: 'Presupuesto aproximado y si cuenta con anticipo o crédito' },
-      { key: 'plazo_compra', label: 'Plazo estimado para concretar la operación' },
+      { key: 'presupuesto_usd', label: 'Presupuesto aproximado (solo cuando fluya naturalmente)' },
     ],
     handoff_triggers: [
       { code: 'inversor_vip', priority: 'rojo', description: 'Inversor interesado en varias unidades, piso entero o compra al contado de alto valor' },
@@ -210,13 +209,14 @@ const DEMO_VERTICAL_PRESETS = {
       { code: 'tasacion_propiedad', priority: 'amarillo', description: 'Propietario solicita tasación para vender o poner en alquiler su inmueble' },
     ],
     custom_instructions:
-      'Hablá como un corredor inmobiliario profesional de Buenos Aires. Calificá operación, zona, presupuesto y plazo antes de abrir la agenda de visitas. Ante inversores multi-unidad u ofertas firmes derivá de inmediato con prioridad rojo.',
+      'Hablá como un asesor inmobiliario argentino cálido, paciente y transparente. Escuchá primero qué zona y tipo de propiedad busca antes de pasar precios o requisitos. Nunca inventes barrios, cocheras ni detalles que no estén en el catálogo; ofrecé la Ficha PDF cuando quiera revisarlo tranquilo o compartirlo con su familia.',
     starter_items: [
-      { sku: 'DEP-2AMB-PZ', title: 'Depto 2 ambientes en pozo con balcón (48 m²) — Entrega 18 meses', price: 78000, stock: 6, desc: 'Ubicación céntrica. Anticipo 35% + 36 cuotas en USD o pesificadas por CAC. Ideal inversión.', type: 'product', currency: 'USD' },
-      { sku: 'DEP-3AMB-CR', title: 'Depto 3 ambientes luminoso con cochera (74 m²) — Apto Crédito', price: 129000, stock: 2, desc: 'Escritura inmediata, balcón corrido, bajas expensas. Apto crédito hipotecario UVA.', type: 'product', currency: 'USD' },
-      { sku: 'CASA-4AMB', title: 'Casa 4 ambientes con parque y parrilla (185 m²)', price: 195000, stock: 1, desc: '3 dormitorios (1 en suite), quincho cubierto y entrada para 2 autos.', type: 'product', currency: 'USD' },
-      { sku: 'ALQ-2AMB', title: 'Alquiler 2 ambientes moderno con balcón', price: 520000, stock: 1, desc: 'Expensas $75.000. Contrato 24 meses, ajuste cuatrimestral por ICL. Requiere ingresos demostrables + garantía propietaria o caución.', type: 'product', currency: 'ARS' },
-      { sku: 'POL-FIN', title: 'Financiación y visitas', price: 0, stock: 999, desc: 'Unidades en pozo con anticipo desde 35% y hasta 36 cuotas. Visitas presenciales con turno previo confirmado.', type: 'policy', currency: 'USD' },
+      { sku: 'DEP-2AMB-PZ', title: 'Depto 2 ambientes en pozo con balcón (48 m²) — Adrogué Centro', price: 78000, stock: 6, desc: 'Barrio Adrogué Centro, a 4 cuadras de la estación. Entrega estimada 18 meses. Anticipo 35% + 36 cuotas en USD o CAC. Sin cochera incluida (cocheras optativas desde USD 14.000).', type: 'product', currency: 'USD' },
+      { sku: 'DEP-3AMB-CR', title: 'Depto 3 ambientes luminoso con cochera (74 m²) — Lomas de Zamora', price: 129000, stock: 2, desc: 'Las Lomitas, Lomas de Zamora. Piso 4 al frente, balcón corrido, cocina separada y cochera cubierta. Escritura inmediata, apto crédito hipotecario UVA. Expensas $115.000.', type: 'product', currency: 'USD' },
+      { sku: 'CASA-4AMB', title: 'Casa 4 ambientes con parque y quincho (185 m²) — Adrogué Residencial', price: 195000, stock: 1, desc: 'Zona residencial arbolada de Adrogué. 3 dormitorios (1 en suite), parque con parrilla, quincho cubierto y cochera para 2 autos.', type: 'product', currency: 'USD' },
+      { sku: 'ALQ-2AMB-ADR', title: 'Alquiler 2 ambientes luminoso con balcón (46 m²) — Adrogué', price: 520000, stock: 1, desc: 'Ubicado en Adrogué a 5 cuadras de Av. Espora. Living-comedor con balcón al frente, dormitorio con placard, baño completo. Sin cochera. Expensas $75.000. Contrato 24 meses, ajuste cuatrimestral ICL.', type: 'product', currency: 'ARS' },
+      { sku: 'ALQ-3AMB-LOM', title: 'Alquiler 3 ambientes con patio (68 m²) — Banfield / Lomas', price: 690000, stock: 1, desc: 'Ubicado en Banfield Oeste, planta baja al frente. 2 dormitorios, cocina comedor diario y patio propio con lavadero. Acepta mascota chica. Expensas $60.000. Contrato 24 meses, ajuste cuatrimestral ICL.', type: 'product', currency: 'ARS' },
+      { sku: 'POL-FIN', title: 'Condiciones de financiación, alquileres y visitas', price: 0, stock: 999, desc: 'Pozo con anticipo desde 35% y hasta 36 cuotas. Alquileres con ingresos demostrables y garantía propietaria o seguro de caución. Visitas presenciales coordinadas con turno previo.', type: 'policy', currency: 'USD' },
     ],
   },
 };
