@@ -1553,6 +1553,8 @@
   }
 
   function closeVoiceModal() {
+    const player = $('voicePreviewPlayer');
+    if (player) { try { player.pause(); } catch {} }
     toggleHidden('voiceModalBackdrop', true);
   }
 
@@ -4441,9 +4443,30 @@
             ttsInstructions: $('inpVoiceInstructions')?.value?.trim() || '',
             sampleText: $('inpVoicePreviewText')?.value?.trim() || '',
           });
-          const audio = new Audio(`data:${res.mime_type || 'audio/ogg'};base64,${res.audio_base64}`);
-          await audio.play();
-          showToast(`Reproduciendo prueba (${res.model_used || $('selVoiceProvider')?.value || 'TTS'}).`, 'success', 2600);
+          const binStr = atob(res.audio_base64 || '');
+          const bytes = new Uint8Array(binStr.length);
+          for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+          const blob = new Blob([bytes], { type: res.mime_type || 'audio/mpeg' });
+          if (state.previewAudioUrl) {
+            try { URL.revokeObjectURL(state.previewAudioUrl); } catch {}
+          }
+          const objUrl = URL.createObjectURL(blob);
+          state.previewAudioUrl = objUrl;
+          const player = $('voicePreviewPlayer');
+          if (player) {
+            player.src = objUrl;
+            player.classList.remove('hidden');
+            player.load();
+            try {
+              await player.play();
+              showToast(`Reproduciendo prueba (${res.model_used || $('selVoiceProvider')?.value || 'TTS'}).`, 'success', 2800);
+            } catch {
+              showToast('Audio listo abajo: tocá Play en el reproductor para escucharlo.', 'info', 4000);
+            }
+          } else {
+            const audio = new Audio(objUrl);
+            await audio.play();
+          }
         } catch (err) {
           showToast(err.message, 'error', 6000);
         } finally {

@@ -1360,6 +1360,7 @@
           <input id="inpVoicePreviewText" type="text" placeholder="Frase de prueba (opcional)" />
           <button type="button" class="btn-emerald btn-sm" id="btnPreviewVoice">▶ Escuchar</button>
         </div>
+        <audio id="voicePreviewPlayer" controls preload="auto" class="hidden" style="width:100%;height:36px;margin-top:4px;"></audio>
       </div>
 
       <div class="modal-actions">
@@ -2161,7 +2162,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=52.6"
+    src="/arm-inbox.js?v=53.1"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

@@ -12,14 +12,29 @@
     return String(s ?? '').replace(/[&<>"']/g, (ch) => map[ch]);
   }
 
+  const SVG = {
+    star: '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+    clock: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    cal: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+    file: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+    check: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    arrowRight: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
+    camera: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+    radar: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+    chart: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+    send: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+    close: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    inbox: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
+  };
+
   const STAGES = [
-    { key: 'consulta', label: 'Consulta', accent: 'accent-consulta', next: 'calificando' },
-    { key: 'calificando', label: 'Calificando BANT', accent: 'accent-calificando', next: 'calificado' },
-    { key: 'calificado', label: 'Calificado', accent: 'accent-calificado', next: 'visita' },
-    { key: 'visita', label: 'Visita Agendada', accent: 'accent-visita', next: 'negociacion' },
-    { key: 'negociacion', label: 'Negociación / Reserva', accent: 'accent-negociacion', next: 'cerrado' },
-    { key: 'cerrado', label: 'Cerrado / Vendido', accent: 'accent-cerrado', next: '', secondary: true },
-    { key: 'descartado', label: 'Seguimiento / Desc.', accent: 'accent-descartado', next: '', secondary: true },
+    { key: 'consulta', label: 'Consulta', short: 'Consulta', accent: 'accent-consulta', next: 'calificando' },
+    { key: 'calificando', label: 'Calificando BANT', short: 'BANT', accent: 'accent-calificando', next: 'calificado' },
+    { key: 'calificado', label: 'Calificado', short: 'Calificado', accent: 'accent-calificado', next: 'visita' },
+    { key: 'visita', label: 'Visita Agendada', short: 'Visita', accent: 'accent-visita', next: 'negociacion' },
+    { key: 'negociacion', label: 'Negociación', short: 'Reserva', accent: 'accent-negociacion', next: 'cerrado' },
+    { key: 'cerrado', label: 'Cerrado / Vendido', short: 'Cerrado', accent: 'accent-cerrado', next: '', secondary: true },
+    { key: 'descartado', label: 'Seguimiento', short: 'Seguim.', accent: 'accent-descartado', next: '', secondary: true },
   ];
 
   const OP_LABELS = {
@@ -39,19 +54,34 @@
     onlyBant: false,
     onlySla: false,
     showClosed: false,
-    radar: { pending_total: 0, by_property: {}, top_matches: [] },
-    propertyStats: {},
-    radarSelectedSku: 'all',
     search: '',
     mobileStage: 'consulta',
+    drawerTab: 'bant',
     tenantMeta: null,
     config: null,
     deals: [],
     properties: [],
+    propertyStats: {},
+    radar: { pending_total: 0, by_property: {}, top_matches: [] },
+    radarSelectedSku: 'all',
     selectedDealId: null,
     dragDealId: null,
+    firstLoaded: false,
     timer: null,
   };
+
+  function openModal(id) {
+    const el = $(id);
+    if (el) el.classList.add('open');
+  }
+  function closeModal(id) {
+    const el = $(id);
+    if (el) el.classList.remove('open');
+  }
+  function isModalOpen(id) {
+    const el = $(id);
+    return Boolean(el && el.classList.contains('open'));
+  }
 
   function applyTheme(next, persist = true) {
     const t = next === 'light' ? 'light' : 'dark';
@@ -59,7 +89,7 @@
     document.documentElement.setAttribute('data-theme', t);
     if (persist) sSet('arm_theme', t);
     const meta = $('metaThemeColor');
-    if (meta) meta.setAttribute('content', t === 'light' ? '#f4f6f9' : '#06070b');
+    if (meta) meta.setAttribute('content', t === 'light' ? '#f4f6f9' : '#05060a');
     toggleHidden('iconSun', t !== 'dark');
     toggleHidden('iconMoon', t === 'dark');
   }
@@ -70,7 +100,7 @@
     if (!stack) return;
     const el = document.createElement('div');
     el.className = `toast ${type}`;
-    el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="btn-ghost btn-sm" style="padding:2px 6px;">✕</button>`;
+    el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="btn-ghost btn-sm" style="padding:3px;">${SVG.close}</button>`;
     el.querySelector('button')?.addEventListener('click', () => el.remove());
     stack.appendChild(el);
     if (ttl > 0) setTimeout(() => { if (el.isConnected) el.remove(); }, ttl);
@@ -80,6 +110,14 @@
     const val = Math.round(Number(n) || 0);
     const s = val.toLocaleString('es-AR');
     return cur === 'USD' ? `USD ${s}` : `$${s}`;
+  }
+
+  function getInitials(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return 'LD';
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return clean.slice(0, 2).toUpperCase();
   }
 
   function fmtRel(iso) {
@@ -92,6 +130,28 @@
     return `${Math.floor(hrs / 24)}d`;
   }
 
+  function animateValue(elId, targetNum, formatter) {
+    const el = $(elId);
+    if (!el) return;
+    const end = Math.round(Number(targetNum) || 0);
+    const prev = Number(el.dataset.numVal || 0);
+    el.dataset.numVal = String(end);
+    if (prev === end && el.textContent.trim() !== '') {
+      el.textContent = formatter(end);
+      return;
+    }
+    const startMs = performance.now();
+    const dur = 420;
+    const tick = (now) => {
+      const p = Math.min(1, (now - startMs) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const cur = Math.round(prev + (end - prev) * eased);
+      el.textContent = formatter(cur);
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
   function moveSegIndicator(containerId, indicatorId) {
     const wrap = $(containerId);
     const ind = $(indicatorId);
@@ -100,6 +160,27 @@
     if (!active) return;
     ind.style.width = `${active.offsetWidth}px`;
     ind.style.transform = `translateX(${active.offsetLeft - 3}px)`;
+  }
+
+  function renderKanbanSkeleton() {
+    const grid = $('kanbanGrid');
+    if (!grid) return;
+    grid.innerHTML = STAGES.filter((s) => !s.secondary).map((s) => `
+      <section class="k-col">
+        <div class="k-col-accent ${s.accent}"></div>
+        <div class="k-col-head">
+          <div class="k-col-top">
+            <span class="k-col-title">${esc(s.label)}</span>
+            <span class="k-col-count">-</span>
+          </div>
+          <div class="k-col-vol">Sincronizando...</div>
+        </div>
+        <div class="k-col-list">
+          <div class="skel-card"></div>
+          <div class="skel-card" style="opacity:0.65;"></div>
+        </div>
+      </section>
+    `).join('');
   }
 
   async function apiInmo(path, options = {}) {
@@ -139,21 +220,22 @@
 
   function renderKpis(kpis) {
     const k = kpis || {};
-    setText('kpiUsd', fmtMoney(k.total_usd || 0, 'USD'));
+    animateValue('kpiUsd', k.total_usd || 0, (v) => fmtMoney(v, 'USD'));
     setText('kpiArs', `Alquileres: ${fmtMoney(k.total_ars || 0, 'ARS')} · ${k.active_count || 0} oport.`);
-    setText('kpiQual', String(k.qualified_count || 0));
+    animateValue('kpiQual', k.qualified_count || 0, (v) => String(v));
     setText('kpiQualRate', `${k.qualification_rate || 0}% tasa de calificación`);
     const bar = $('kpiQualBar');
     if (bar) bar.style.width = `${Math.min(100, Number(k.qualification_rate || 0))}%`;
-    setText('kpiVisits', String(k.visits_count || 0));
-    setText('kpiVip', String(k.vip_count || 0));
+    animateValue('kpiVisits', k.visits_count || 0, (v) => String(v));
+    animateValue('kpiVip', k.vip_count || 0, (v) => String(v));
 
     const capi = state.config?.meta_capi || {};
     const capiBtn = $('btnCapiStatus');
     if (capiBtn) {
       capiBtn.classList.toggle('on', Boolean(capi.enabled));
-      setText('capiStatusTxt', capi.enabled ? '● Meta CAPI ON' : 'Meta CAPI: Off');
+      setText('capiStatusTxt', capi.enabled ? 'Meta CAPI Activo' : 'Meta CAPI: Off');
     }
+
     const slaCnt = Number(k.sla_breached_count || 0);
     setText('slaChipCnt', String(slaCnt));
     $('chipSla')?.classList.toggle('sla-alert', slaCnt > 0);
@@ -171,11 +253,11 @@
       : (d.operation === 'tasacion' ? 'Tasación solicitada' : 'Presupuesto a definir');
 
     return `
-      <article class="deal-card ${d.is_vip ? 'vip' : ''}" draggable="true" data-id="${esc(d.id)}" style="animation-delay:${Math.min(idx * 28, 220)}ms;">
+      <article class="deal-card ${d.is_vip ? 'vip' : ''} ${d.sla?.breached ? 'sla-hot' : ''}" draggable="true" data-id="${esc(d.id)}" style="animation-delay:${Math.min(idx * 26, 200)}ms;">
         <div class="d-top">
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
             <span class="op-tag ${op.cls}">${esc(op.text)}</span>
-            ${d.is_vip ? '<span class="vip-tag">★ VIP</span>' : ''}
+            ${d.is_vip ? `<span class="vip-tag">${SVG.star} VIP</span>` : ''}
           </div>
           <span class="d-time">${esc(fmtRel(d.updated_at))}</span>
         </div>
@@ -198,14 +280,14 @@
 
         <div class="d-foot">
           <div class="d-badges">
-            ${d.advisor ? `<span class="mini-pill">${esc(d.advisor)}</span>` : ''}
-            ${d.sla?.breached ? `<span class="mini-pill sla">🔥 SLA ${d.sla.wait_min}m</span>` : ''}
-            ${d.next_visit ? `<span class="mini-pill visit">Visita</span>` : ''}
-            ${d.operation === 'alquiler' && (d.rental_dossier?.done_count || 0) > 0 ? `<span class="mini-pill capi">📄 ${d.rental_dossier.done_count}/${d.rental_dossier.total_count}</span>` : ''}
-            ${hasCapi ? `<span class="mini-pill capi">CAPI ✓</span>` : ''}
+            ${d.advisor ? `<span class="mini-pill"><span class="adv-avatar">${esc(getInitials(d.advisor))}</span>${esc(d.advisor)}</span>` : ''}
+            ${d.sla?.breached ? `<span class="mini-pill sla">${SVG.clock} SLA ${d.sla.wait_min}m</span>` : ''}
+            ${d.next_visit ? `<span class="mini-pill visit">${SVG.cal} Visita</span>` : ''}
+            ${d.operation === 'alquiler' && (d.rental_dossier?.done_count || 0) > 0 ? `<span class="mini-pill capi">${SVG.file} ${d.rental_dossier.done_count}/${d.rental_dossier.total_count}</span>` : ''}
+            ${hasCapi ? `<span class="mini-pill capi">${SVG.check} CAPI</span>` : ''}
           </div>
           ${stObj?.next
-            ? `<button type="button" class="d-adv-btn" data-adv-id="${esc(d.id)}" data-next="${esc(stObj.next)}" title="Avanzar a siguiente etapa">→</button>`
+            ? `<button type="button" class="d-adv-btn" data-adv-id="${esc(d.id)}" data-next="${esc(stObj.next)}" title="Avanzar a siguiente etapa">${SVG.arrowRight}</button>`
             : ''}
         </div>
       </article>
@@ -216,7 +298,6 @@
     const filtered = getFilteredDeals();
     const visibleStages = state.showClosed ? STAGES : STAGES.filter((s) => !s.secondary);
 
-    // Mobile stage pill strip
     const mBar = $('mobileStageBar');
     if (mBar) {
       if (!visibleStages.some((s) => s.key === state.mobileStage)) state.mobileStage = visibleStages[0].key;
@@ -259,13 +340,12 @@
               <div class="k-col-vol">${volParts.length ? esc(volParts.join(' · ')) : 'Sin volumen asignado'}</div>
             </div>
             <div class="k-col-list">
-              ${colDeals.length ? colDeals.map((d, idx) => buildDealCardHtml(d, idx)).join('') : '<div class="k-empty">Arrastrá una tarjeta aquí</div>'}
+              ${colDeals.length ? colDeals.map((d, idx) => buildDealCardHtml(d, idx)).join('') : `<div class="k-empty">${SVG.inbox}<span>Arrastrá una tarjeta aquí</span></div>`}
             </div>
           </section>
         `;
       }).join('');
 
-      // Wire Drag & Drop + Click + Quick Advance
       grid.querySelectorAll('.deal-card').forEach((card) => {
         card.addEventListener('dragstart', (e) => {
           state.dragDealId = card.dataset.id;
@@ -310,7 +390,7 @@
       const tbody = $('execTableBody');
       if (!tbody) return;
       if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:26px;">No hay oportunidades con los filtros actuales.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:28px;">No hay oportunidades con los filtros actuales.</td></tr>';
         return;
       }
       tbody.innerHTML = filtered.map((d) => {
@@ -318,7 +398,7 @@
         const budgetStr = d.budget > 0 ? fmtMoney(d.budget, d.currency) : '-';
         return `
           <tr data-id="${esc(d.id)}">
-            <td><strong>${esc(d.name)}</strong>${d.is_vip ? ' <span class="vip-tag">★ VIP</span>' : ''}<div style="font-size:11px;color:var(--muted);">${esc(d.phone || d.source)}</div></td>
+            <td><strong>${esc(d.name)}</strong>${d.is_vip ? ` <span class="vip-tag">${SVG.star} VIP</span>` : ''}<div style="font-size:11px;color:var(--muted);margin-top:2px;">${esc(d.phone || d.source)}</div></td>
             <td><span class="op-tag ${op.cls}">${esc(op.text)}</span></td>
             <td>${esc([d.zone, d.rooms].filter(Boolean).join(' · ') || d.property_title || '-')}</td>
             <td><strong style="color:var(--gold);">${esc(budgetStr)}</strong></td>
@@ -328,7 +408,7 @@
                 ${STAGES.map((s) => `<option value="${esc(s.key)}" ${d.stage === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
               </select>
             </td>
-            <td>${esc(d.advisor || '-')}</td>
+            <td>${d.advisor ? `<span class="mini-pill"><span class="adv-avatar">${esc(getInitials(d.advisor))}</span>${esc(d.advisor)}</span>` : '<span style="color:var(--muted);">-</span>'}</td>
             <td><button type="button" class="btn-ghost btn-sm tbl-open-dr" data-id="${esc(d.id)}">Abrir</button></td>
           </tr>
         `;
@@ -352,6 +432,10 @@
     const prevStage = deal.stage;
     deal.stage = nextStage;
     renderWorkspace();
+    if (state.selectedDealId === dealId) {
+      if ($('drStage')) $('drStage').value = nextStage;
+      renderDrawerStepper(deal);
+    }
 
     try {
       const res = await apiInmo('/api/arm/inmo', {
@@ -372,6 +456,30 @@
       renderWorkspace();
       showToast(err.message, 'error');
     }
+  }
+
+  function setDrawerTab(tabKey) {
+    state.drawerTab = tabKey || 'bant';
+    document.querySelectorAll('#drTabsBar .dr-tab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.drtab === state.drawerTab);
+    });
+    document.querySelectorAll('.drawer-body .dr-pane').forEach((p) => {
+      p.classList.toggle('hidden', p.dataset.drpane !== state.drawerTab);
+    });
+  }
+
+  function renderDrawerStepper(deal) {
+    const box = $('drStageStepper');
+    if (!box || !deal) return;
+    const mainStages = STAGES.filter((s) => !s.secondary);
+    const curIdx = mainStages.findIndex((s) => s.key === deal.stage);
+    box.innerHTML = mainStages.map((s, idx) => {
+      const cls = idx === curIdx ? 'current' : (curIdx > idx ? 'passed' : '');
+      return `<button type="button" class="step-pill ${cls}" data-step="${esc(s.key)}">${esc(s.short)}</button>`;
+    }).join('');
+    box.querySelectorAll('.step-pill').forEach((b) => {
+      b.addEventListener('click', () => moveDealStage(deal.id, b.dataset.step));
+    });
   }
 
   function refreshDrawerPlanPreview() {
@@ -416,7 +524,6 @@
     box.innerHTML = `Valor: <b>${esc(fmtMoney(price, cur))}</b> · Anticipo (${pct}%): <b style="color:var(--gold);">${esc(fmtMoney(anticipo, cur))}</b><br/>Saldo: ${esc(fmtMoney(saldo, cur))} en <b>${inst} cuotas de ${esc(fmtMoney(cuota, cur))}</b>${roiHtml}`;
   }
 
-
   function refreshIncomeRatioPreview() {
     const box = $('drIncomeRatioBox');
     const deal = state.deals.find((d) => d.id === state.selectedDealId);
@@ -432,17 +539,15 @@
     const ratio = (inc / rent).toFixed(1);
     const ok = Number(ratio) >= target;
     box.innerHTML = ok
-      ? `✓ Ingresos verificados: <b>${ratio}x</b> el alquiler (${esc(fmtMoney(inc, 'ARS'))}) — <b>Cumple criterio ≥${target}x</b>`
-      : `⚠ Ingresos verificados: <b>${ratio}x</b> el alquiler (${esc(fmtMoney(inc, 'ARS'))}) — <b>Debajo del mínimo ${target}x</b> (evaluar co-titular o caución)`;
+      ? `Ingresos verificados: <b>${ratio}x</b> el alquiler (${esc(fmtMoney(inc, 'ARS'))}) — <b>Cumple criterio ≥${target}x</b>`
+      : `Ingresos verificados: <b>${ratio}x</b> el alquiler (${esc(fmtMoney(inc, 'ARS'))}) — <b>Debajo del mínimo ${target}x</b> (evaluar co-titular o caución)`;
     box.style.color = ok ? 'var(--emerald-ink)' : 'var(--amber-ink)';
   }
 
   function renderDrawerDossier(d) {
     const dos = d.rental_dossier || { checklist: [], done_count: 0, total_count: 4, detected_income_ars: 0, status: 'pendiente' };
     const listEl = $('drDossierList');
-    const isRent = d.operation === 'alquiler' || dos.done_count > 0;
-    toggleHidden('drDossierSection', !isRent);
-    setText('drDossierBadge', dos.status === 'aprobada' ? '✓ Carpeta aprobada' : `${dos.done_count}/${dos.total_count} docs`);
+    setText('drDossierBadge', dos.status === 'aprobada' ? 'OK' : `${dos.done_count}/${dos.total_count}`);
     if ($('drDossierIncome')) $('drDossierIncome').value = dos.detected_income_ars || '';
     if ($('drDossierStatus')) $('drDossierStatus').value = dos.status || 'pendiente';
     if (listEl) {
@@ -459,13 +564,29 @@
     refreshIncomeRatioPreview();
   }
 
+  function buildMatchRingSvg(pct) {
+    const r = 17;
+    const c = 2 * Math.PI * r;
+    const offset = c * (1 - Math.min(100, Math.max(0, Number(pct) || 0)) / 100);
+    const stroke = pct >= 80 ? 'var(--emerald)' : 'var(--gold)';
+    return `
+      <div class="match-ring">
+        <svg width="44" height="44" viewBox="0 0 44 44">
+          <circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--border)" stroke-width="3.5" />
+          <circle cx="22" cy="22" r="${r}" fill="none" stroke="${stroke}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" />
+        </svg>
+        <span class="match-ring-val" style="color:${stroke};">${pct}%</span>
+      </div>
+    `;
+  }
+
   function renderRadarModal() {
     const sel = $('radarPropSel');
     const box = $('radarListBox');
     if (!sel || !box) return;
     const byProp = state.radar?.by_property || {};
     const propEntries = Object.values(byProp);
-    sel.innerHTML = `<option value="all">Todas las propiedades (${state.radar?.total_matches || 0} cruces · ${state.radar?.pending_total || 0} sin enviar)</option>` +
+    sel.innerHTML = `<option value="all">Todas las propiedades (${state.radar?.total_matches || 0} cruces · ${state.radar?.pending_total || 0} nuevos)</option>` +
       propEntries.map((p) => `<option value="${esc(p.sku)}" ${state.radarSelectedSku === p.sku ? 'selected' : ''}>${esc(p.title)} (${p.total_matches} cruces · ${p.pending_matches} nuevos)</option>`).join('');
     if (state.radarSelectedSku !== 'all' && !byProp[state.radarSelectedSku]) state.radarSelectedSku = 'all';
     sel.value = state.radarSelectedSku;
@@ -476,28 +597,30 @@
     setText('radarMatchCountBadge', `${list.length} coincidencia${list.length === 1 ? '' : 's'}`);
 
     if (!list.length) {
-      box.innerHTML = '<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:12px;">Sin cruces compatibles todavía. A medida que entren consultas o sumes propiedades en cartera, el Radar las vinculará automáticamente.</div>';
+      box.innerHTML = `<div class="k-empty">${SVG.radar}<span>Sin cruces compatibles todavía. A medida que entren consultas o sumes propiedades en cartera, el Radar las vinculará automáticamente.</span></div>`;
       return;
     }
 
     box.innerHTML = list.map((m) => `
-      <div style="background:var(--surface-elevated);border:1px solid ${m.already_sent ? 'var(--border)' : 'var(--gold-border)'};border-radius:12px;padding:11px 13px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <div style="flex:1;min-width:210px;">
-          <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span>${esc(m.deal_name)}</span>
-            ${m.is_vip ? '<span class="vip-tag">★ VIP</span>' : ''}
-            <span class="mini-pill capi">${m.match_score}% match</span>
-            <span class="mini-pill">hace ${m.days_idle}d</span>
-          </div>
-          <div style="font-size:12px;color:var(--gold);font-weight:600;margin-top:3px;">${esc(m.property_title)} · ${esc(fmtMoney(m.property_price, m.property_currency))}</div>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">
-            ${(m.reasons || []).map((r) => `<span class="mini-pill">${esc(r)}</span>`).join('')}
+      <div style="background:var(--surface-elevated);border:1px solid ${m.already_sent ? 'var(--border)' : 'var(--gold-border)'};border-radius:13px;padding:11px 13px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:11px;flex:1;min-width:220px;">
+          ${buildMatchRingSvg(m.match_score)}
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span>${esc(m.deal_name)}</span>
+              ${m.is_vip ? `<span class="vip-tag">${SVG.star} VIP</span>` : ''}
+              <span class="mini-pill">hace ${m.days_idle}d</span>
+            </div>
+            <div style="font-size:12px;color:var(--gold);font-weight:600;margin-top:2px;">${esc(m.property_title)} · ${esc(fmtMoney(m.property_price, m.property_currency))}</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">
+              ${(m.reasons || []).map((r) => `<span class="mini-pill">${esc(r)}</span>`).join('')}
+            </div>
           </div>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
-          <button type="button" class="btn-ghost btn-sm radar-open-deal" data-id="${esc(m.deal_id)}">Ver ficha</button>
+          <button type="button" class="btn-ghost btn-sm radar-open-deal" data-id="${esc(m.deal_id)}">Ficha</button>
           <button type="button" class="${m.already_sent ? 'btn-sm' : 'btn-emerald btn-sm'} radar-send-wa" data-deal="${esc(m.deal_id)}" data-sku="${esc(m.sku)}" ${m.already_sent ? 'disabled' : ''}>
-            ${m.already_sent ? '✓ Enviado' : 'Enviar por WA'}
+            ${m.already_sent ? `${SVG.check} Enviado` : `${SVG.send} Enviar WA`}
           </button>
         </div>
       </div>
@@ -505,7 +628,7 @@
 
     box.querySelectorAll('.radar-open-deal').forEach((b) => {
       b.addEventListener('click', () => {
-        toggleHidden('radarBackdrop', true);
+        closeModal('radarBackdrop');
         openDealDrawer(b.dataset.id);
       });
     });
@@ -526,7 +649,7 @@
         } catch (err) {
           showToast(err.message, 'error', 5500);
           b.disabled = false;
-          b.textContent = 'Enviar por WA';
+          b.innerHTML = `${SVG.send} Enviar WA`;
         }
       });
     });
@@ -537,9 +660,10 @@
     if (!d) return;
     state.selectedDealId = d.id;
 
+    setText('drAvatar', getInitials(d.name));
     setText('drTitle', d.name);
     setText('drSub', `${d.phone || 'Sin WhatsApp'} · ${d.source || 'WhatsApp'}${d.next_visit ? ` · Visita: ${new Date(d.next_visit.starts_at).toLocaleString('es-AR')}` : ''}`);
-    setText('drBantBadge', `Score BANT ${d.bant?.score || 0}%`);
+    setText('drBantBadge', `${d.bant?.score || 0}%`);
 
     if ($('drName')) $('drName').value = d.name || '';
     if ($('drStage')) $('drStage').value = d.stage || 'consulta';
@@ -565,15 +689,19 @@
     if ($('drSimInst')) $('drSimInst').value = String(state.config?.default_installments || 36);
     refreshDrawerPlanPreview();
 
+    const evs = Array.isArray(d.capi_events) ? d.capi_events : [];
+    setText('drCapiCnt', String(evs.length));
     const capiLog = $('drCapiLog');
     if (capiLog) {
-      const evs = Array.isArray(d.capi_events) ? d.capi_events : [];
       capiLog.innerHTML = evs.length
-        ? evs.map((e) => `<div>✓ <b>${esc(e.event_name)}</b> enviado (${new Date(e.sent_at).toLocaleString('es-AR')})</div>`).join('')
+        ? evs.map((e) => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">${SVG.check} <b>${esc(e.event_name)}</b> <span style="color:var(--muted);">(${new Date(e.sent_at).toLocaleString('es-AR')})</span></div>`).join('')
         : 'Todavía no se dispararon eventos a Meta Ads para este contacto.';
     }
 
+    renderDrawerStepper(d);
     renderDrawerDossier(d);
+    setDrawerTab('bant');
+
     const bd = $('dealDrawerBackdrop');
     if (bd) bd.classList.add('open');
   }
@@ -588,7 +716,7 @@
     const box = $('propsListBox');
     if (!box) return;
     if (!state.properties.length) {
-      box.innerHTML = '<div style="font-size:12.5px;color:var(--muted);text-align:center;padding:14px;">Todavía no hay propiedades cargadas en la cartera.</div>';
+      box.innerHTML = '<div style="font-size:12.5px;color:var(--muted);text-align:center;padding:18px;">Todavía no hay propiedades cargadas en la cartera.</div>';
       return;
     }
     box.innerHTML = state.properties.map((p) => {
@@ -596,26 +724,28 @@
       const sku = p.external_sku_id || p.id;
       const pst = state.propertyStats?.[sku] || { consultations: 0, qualified: 0, visits: 0 };
       const rad = state.radar?.by_property?.[sku] || { total_matches: 0, pending_matches: 0 };
+      const convPct = pst.consultations > 0 ? Math.round((pst.qualified / pst.consultations) * 100) : 0;
       return `
-        <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:12px;padding:11px 13px;display:flex;flex-direction:column;gap:8px;">
+        <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:13px;padding:12px 14px;display:flex;flex-direction:column;gap:9px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
             <div style="flex:1;min-width:180px;">
               <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="op-tag ${op.cls}">${esc(op.text)}</span>
                 <span>${esc(p.title)}</span>
-                ${Array.isArray(p.media_urls) && p.media_urls.length ? '<span class="mini-pill capi">📷 Foto</span>' : ''}
+                ${Array.isArray(p.media_urls) && p.media_urls.length ? `<span class="mini-pill capi">${SVG.camera} Foto</span>` : ''}
               </div>
-              <div style="font-size:12px;color:var(--muted);margin-top:3px;">${esc(p.description || '')}</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4;">${esc(p.description || '')}</div>
             </div>
             <div style="font-size:14.5px;font-weight:800;color:var(--gold);white-space:nowrap;">${esc(fmtMoney(p.price, p.currency))}</div>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:7px;border-top:1px solid var(--border);">
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border);">
+            <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:170px;">
               <span class="mini-pill">${pst.consultations} cons. · ${pst.qualified} BANT · ${pst.visits} vis.</span>
+              <div class="kpi-bar" style="max-width:74px;margin:0;"><span style="width:${convPct}%;"></span></div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn-sm prop-open-radar" data-sku="${esc(sku)}" style="border-color:rgba(16,185,129,0.4);color:var(--emerald-ink);">🎯 Radar (${rad.total_matches})</button>
-              <button type="button" class="btn-gold btn-sm prop-owner-pdf" data-sku="${esc(sku)}">📊 Reporte Propietario PDF</button>
+              <button type="button" class="btn-emerald-soft btn-sm prop-open-radar" data-sku="${esc(sku)}">${SVG.radar}<span>Radar (${rad.total_matches})</span></button>
+              <button type="button" class="btn-gold btn-sm prop-owner-pdf" data-sku="${esc(sku)}">${SVG.chart}<span>Reporte Propietario PDF</span></button>
             </div>
           </div>
         </div>
@@ -625,9 +755,9 @@
     box.querySelectorAll('.prop-open-radar').forEach((b) => {
       b.addEventListener('click', () => {
         state.radarSelectedSku = b.dataset.sku || 'all';
-        toggleHidden('propsBackdrop', true);
+        closeModal('propsBackdrop');
         renderRadarModal();
-        toggleHidden('radarBackdrop', false);
+        openModal('radarBackdrop');
       });
     });
 
@@ -655,14 +785,16 @@
           showToast(err.message, 'error');
         } finally {
           b.disabled = false;
-          b.textContent = '📊 Reporte Propietario PDF';
+          b.innerHTML = `${SVG.chart}<span>Reporte Propietario PDF</span>`;
         }
       });
     });
   }
 
   async function loadBoard(silent = false) {
+    if (!state.firstLoaded && !silent) renderKanbanSkeleton();
     const data = await apiInmo('/api/arm/inmo');
+    state.firstLoaded = true;
     state.tenantMeta = data.tenant || null;
     state.config = data.config || {};
     state.deals = data.deals || [];
@@ -676,7 +808,7 @@
     renderWorkspace();
     renderPropertiesList();
 
-    if ($('cfgBackdrop') && $('cfgBackdrop').classList.contains('hidden')) {
+    if (!isModalOpen('cfgBackdrop')) {
       const c = state.config;
       if ($('cfgReqBant')) $('cfgReqBant').checked = c.require_bant_for_visit !== false;
       if ($('cfgMinUsd')) $('cfgMinUsd').value = String(c.min_budget_usd || 40000);
@@ -689,9 +821,6 @@
           ? dir.map((a) => [a.name, a.phone, a.specialty && a.specialty !== 'todos' ? a.specialty : ''].filter(Boolean).join(':')).join(', ')
           : (c.advisors || []).join(', ');
       }
-      if ($('cfgRrEnabled')) $('cfgRrEnabled').checked = c.round_robin_enabled !== false;
-      if ($('cfgSlaMin')) $('cfgSlaMin').value = String(c.sla_minutes ?? 15);
-      if ($('cfgIncomeRatio')) $('cfgIncomeRatio').value = String(c.rent_income_ratio ?? 3);
       if ($('cfgRentDep')) $('cfgRentDep').value = String(c.rent_deposit_months ?? 1);
       if ($('cfgRentCom')) $('cfgRentCom').value = String(c.rent_commission_months ?? 1);
       if ($('cfgRentRep')) $('cfgRentRep').value = String(c.rent_reports_fee ?? 35000);
@@ -700,6 +829,9 @@
       if ($('cfgPozoApp')) $('cfgPozoApp').value = String(c.pozo_appreciation_pct ?? 18);
       if ($('cfgAlertWa')) $('cfgAlertWa').value = c.advisor_alert_whatsapp || '';
       if ($('cfgLeadTpl')) $('cfgLeadTpl').value = c.leadgen_wa_template || '';
+      if ($('cfgRrEnabled')) $('cfgRrEnabled').checked = c.round_robin_enabled !== false;
+      if ($('cfgSlaMin')) $('cfgSlaMin').value = String(c.sla_minutes ?? 15);
+      if ($('cfgIncomeRatio')) $('cfgIncomeRatio').value = String(c.rent_income_ratio ?? 3);
       if ($('cfgCapiEn')) $('cfgCapiEn').checked = Boolean(c.meta_capi?.enabled);
       if ($('cfgPixel')) $('cfgPixel').value = c.meta_capi?.pixel_id || '';
       if ($('cfgTestCode')) $('cfgTestCode').value = c.meta_capi?.test_event_code || '';
@@ -791,6 +923,10 @@
       });
     });
 
+    document.querySelectorAll('#drTabsBar .dr-tab').forEach((b) => {
+      b.addEventListener('click', () => setDrawerTab(b.dataset.drtab || 'bant'));
+    });
+
     window.addEventListener('resize', () => {
       moveSegIndicator('opSegControl', 'opSegIndicator');
       moveSegIndicator('viewSegControl', 'viewSegIndicator');
@@ -811,6 +947,16 @@
       $('chipSla')?.classList.toggle('active', state.onlySla);
       renderWorkspace();
     });
+    on('chipClosed', 'click', () => {
+      state.showClosed = !state.showClosed;
+      $('chipClosed')?.classList.toggle('active', state.showClosed);
+      renderWorkspace();
+    });
+    on('inpSearch', 'input', (e) => {
+      state.search = e.target.value.trim();
+      renderWorkspace();
+    });
+
     on('btnRunSlaSweep', 'click', async () => {
       const btn = $('btnRunSlaSweep');
       if (btn) { btn.disabled = true; btn.textContent = 'Chequeando...'; }
@@ -826,7 +972,10 @@
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '⚡ Alertar SLA'; }
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>Alertar SLA</span>';
+        }
       }
     });
 
@@ -834,16 +983,24 @@
     on('btnOpenRadar', 'click', () => {
       state.radarSelectedSku = 'all';
       renderRadarModal();
-      toggleHidden('radarBackdrop', false);
+      openModal('radarBackdrop');
     });
-    on('btnCloseRadar', 'click', () => toggleHidden('radarBackdrop', true));
-    on('radarBackdrop', 'click', (e) => { if (e.target === $('radarBackdrop')) toggleHidden('radarBackdrop', true); });
+    on('btnCloseRadar', 'click', () => closeModal('radarBackdrop'));
+    on('radarBackdrop', 'click', (e) => { if (e.target === $('radarBackdrop')) closeModal('radarBackdrop'); });
     on('radarPropSel', 'change', (e) => {
       state.radarSelectedSku = e.target.value || 'all';
       renderRadarModal();
     });
 
-    // Rotate Advisor button inside Drawer
+    // Drawer listeners
+    on('btnCloseDrawer', 'click', closeDealDrawer);
+    on('dealDrawerBackdrop', 'click', (e) => { if (e.target === $('dealDrawerBackdrop')) closeDealDrawer(); });
+    ['drSimPropSel', 'drSimDownPct', 'drSimInst', 'drBudget', 'drCurrency', 'drOp'].forEach((id) => {
+      on(id, 'input', refreshDrawerPlanPreview);
+      on(id, 'change', refreshDrawerPlanPreview);
+    });
+    on('drDossierIncome', 'input', refreshIncomeRatioPreview);
+
     on('btnRotateAdvisor', 'click', async () => {
       if (!state.selectedDealId) return;
       const btn = $('btnRotateAdvisor');
@@ -864,12 +1021,6 @@
       }
     });
 
-    // Rental Dossier OCR actions
-    on('drDossierIncome', 'input', refreshIncomeRatioPreview);
-    on('drOp', 'change', () => {
-      toggleHidden('drDossierSection', $('drOp')?.value !== 'alquiler');
-      refreshIncomeRatioPreview();
-    });
     on('btnSaveDossier', 'click', async () => {
       if (!state.selectedDealId) return;
       const btn = $('btnSaveDossier');
@@ -879,7 +1030,7 @@
           key: c.dataset.key,
           done: Boolean(c.checked),
         }));
-        const r = await apiInmo('/api/arm/inmo', {
+        await apiInmo('/api/arm/inmo', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -900,6 +1051,7 @@
         if (btn) { btn.disabled = false; btn.textContent = 'Guardar carpeta'; }
       }
     });
+
     on('btnAskMissingDocsWa', 'click', async () => {
       if (!state.selectedDealId) return;
       const btn = $('btnAskMissingDocsWa');
@@ -914,25 +1066,8 @@
       } catch (err) {
         showToast(err.message, 'error', 5500);
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Pedir faltantes WA'; }
+        if (btn) { btn.disabled = false; btn.innerHTML = `${SVG.send}<span>Pedir faltantes WA</span>`; }
       }
-    });
-    on('chipClosed', 'click', () => {
-      state.showClosed = !state.showClosed;
-      $('chipClosed')?.classList.toggle('active', state.showClosed);
-      renderWorkspace();
-    });
-    on('inpSearch', 'input', (e) => {
-      state.search = e.target.value.trim();
-      renderWorkspace();
-    });
-
-    // Drawer listeners
-    on('btnCloseDrawer', 'click', closeDealDrawer);
-    on('dealDrawerBackdrop', 'click', (e) => { if (e.target === $('dealDrawerBackdrop')) closeDealDrawer(); });
-    ['drSimPropSel', 'drSimDownPct', 'drSimInst', 'drBudget', 'drCurrency', 'drOp'].forEach((id) => {
-      on(id, 'input', refreshDrawerPlanPreview);
-      on(id, 'change', refreshDrawerPlanPreview);
     });
 
     on('dealEditForm', 'submit', async (e) => {
@@ -963,7 +1098,7 @@
             is_vip: Boolean($('drVip')?.checked),
           }),
         });
-        setText('drBantBadge', `Score BANT ${r.bant?.score || 0}%`);
+        setText('drBantBadge', `${r.bant?.score || 0}%`);
         showToast('Ficha BANT actualizada.', 'success');
         await loadBoard(true);
       } catch (err) {
@@ -1030,7 +1165,25 @@
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Enviar plan por WA'; }
+        if (btn) { btn.disabled = false; btn.innerHTML = `${SVG.send}<span>Enviar plan por WA</span>`; }
+      }
+    });
+
+    on('btnAlertAdvisorWa', 'click', async () => {
+      if (!state.selectedDealId) return;
+      const btn = $('btnAlertAdvisorWa');
+      if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+      try {
+        await apiInmo('/api/arm/inmo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'alert_advisor_wa', deal_id: state.selectedDealId }),
+        });
+        showToast('Ficha + link directo wa.me enviados al WhatsApp del asesor.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error', 5500);
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = `${SVG.send}<span>Avisar asesor + wa.me</span>`; }
       }
     });
 
@@ -1047,37 +1200,21 @@
         showToast(`Evento "${eventName}" enviado a Meta CAPI (ID ${r.capi_event?.event_id || ''}).`, 'success');
         await loadBoard(true);
         openDealDrawer(state.selectedDealId);
+        setDrawerTab('capi');
       } catch (err) {
         showToast(err.message, 'error', 5500);
       } finally {
         if (btn) btn.disabled = false;
       }
     };
-    on('btnAlertAdvisorWa', 'click', async () => {
-      if (!state.selectedDealId) return;
-      const btn = $('btnAlertAdvisorWa');
-      if (btn) { btn.disabled = true; btn.textContent = 'Enviando aviso...'; }
-      try {
-        await apiInmo('/api/arm/inmo', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'alert_advisor_wa', deal_id: state.selectedDealId }),
-        });
-        showToast('Ficha + link directo wa.me enviados al WhatsApp del asesor.', 'success');
-      } catch (err) {
-        showToast(err.message, 'error', 5500);
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '📲 Enviar ficha + link wa.me al asesor'; }
-      }
-    });
-        on('btnFireCapiLead', 'click', () => fireManualCapi('Lead', 'btnFireCapiLead'));
+    on('btnFireCapiLead', 'click', () => fireManualCapi('Lead', 'btnFireCapiLead'));
     on('btnFireCapiSched', 'click', () => fireManualCapi('Schedule', 'btnFireCapiSched'));
 
     // New Deal Modal
-    on('btnOpenNewDeal', 'click', () => toggleHidden('newDealBackdrop', false));
-    on('btnCloseNewDeal', 'click', () => toggleHidden('newDealBackdrop', true));
-    on('btnCancelNewDeal', 'click', () => toggleHidden('newDealBackdrop', true));
-    on('newDealBackdrop', 'click', (e) => { if (e.target === $('newDealBackdrop')) toggleHidden('newDealBackdrop', true); });
+    on('btnOpenNewDeal', 'click', () => openModal('newDealBackdrop'));
+    on('btnCloseNewDeal', 'click', () => closeModal('newDealBackdrop'));
+    on('btnCancelNewDeal', 'click', () => closeModal('newDealBackdrop'));
+    on('newDealBackdrop', 'click', (e) => { if (e.target === $('newDealBackdrop')) closeModal('newDealBackdrop'); });
     on('newDealForm', 'submit', async (e) => {
       e.preventDefault();
       const btn = $('btnSaveNewDeal');
@@ -1102,7 +1239,7 @@
           }),
         });
         $('newDealForm').reset();
-        toggleHidden('newDealBackdrop', true);
+        closeModal('newDealBackdrop');
         showToast('Oportunidad creada en el tablero.', 'success');
         loadBoard(true);
       } catch (err) {
@@ -1113,9 +1250,9 @@
     });
 
     // Properties Modal
-    on('btnOpenProps', 'click', () => toggleHidden('propsBackdrop', false));
-    on('btnCloseProps', 'click', () => toggleHidden('propsBackdrop', true));
-    on('propsBackdrop', 'click', (e) => { if (e.target === $('propsBackdrop')) toggleHidden('propsBackdrop', true); });
+    on('btnOpenProps', 'click', () => openModal('propsBackdrop'));
+    on('btnCloseProps', 'click', () => closeModal('propsBackdrop'));
+    on('propsBackdrop', 'click', (e) => { if (e.target === $('propsBackdrop')) closeModal('propsBackdrop'); });
     on('addPropForm', 'submit', async (e) => {
       e.preventDefault();
       const btn = $('btnSaveProp');
@@ -1147,12 +1284,12 @@
     });
 
     // Config & Meta CAPI Modal
-    const openCfg = () => { toggleHidden('cfgCapiDiag', true); toggleHidden('cfgBackdrop', false); };
+    const openCfg = () => { toggleHidden('cfgCapiDiag', true); openModal('cfgBackdrop'); };
     on('btnOpenConfig', 'click', openCfg);
     on('btnCapiStatus', 'click', openCfg);
-    on('btnCloseCfg', 'click', () => toggleHidden('cfgBackdrop', true));
-    on('btnCancelCfg', 'click', () => toggleHidden('cfgBackdrop', true));
-    on('cfgBackdrop', 'click', (e) => { if (e.target === $('cfgBackdrop')) toggleHidden('cfgBackdrop', true); });
+    on('btnCloseCfg', 'click', () => closeModal('cfgBackdrop'));
+    on('btnCancelCfg', 'click', () => closeModal('cfgBackdrop'));
+    on('cfgBackdrop', 'click', (e) => { if (e.target === $('cfgBackdrop')) closeModal('cfgBackdrop'); });
 
     on('btnTestCapi', 'click', async () => {
       const btn = $('btnTestCapi');
@@ -1214,9 +1351,8 @@
           }),
         });
         if ($('cfgCapiToken')) $('cfgCapiToken').value = '';
-        toggleHidden('cfgBackdrop', true);
-        toggleHidden('radarBackdrop', true);
-        showToast('Configuración BANT y Meta CAPI guardada.', 'success');
+        closeModal('cfgBackdrop');
+        showToast('Configuración BANT, Ruleta y Meta CAPI guardada.', 'success');
         loadBoard(true);
       } catch (err) {
         showToast(err.message, 'error');
@@ -1232,9 +1368,10 @@
         $('inpSearch')?.focus();
       } else if (e.key === 'Escape') {
         closeDealDrawer();
-        toggleHidden('newDealBackdrop', true);
-        toggleHidden('propsBackdrop', true);
-        toggleHidden('cfgBackdrop', true);
+        closeModal('newDealBackdrop');
+        closeModal('propsBackdrop');
+        closeModal('cfgBackdrop');
+        closeModal('radarBackdrop');
       }
     });
 
