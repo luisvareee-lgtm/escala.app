@@ -19,7 +19,9 @@ import {
   buildMediaVisionPrompt,
   isCorralonTenant,
   isLegalTenant,
+  isInmoTenant,
 } from './service_profiles.js';
+import { sendMetaCapiEvent } from './meta-capi.js';
 import { buildQuotePdfBuffer } from './quote-pdf.js';
 import { computeTableToken } from './mesa.js';
 import { isValidUuid, phonesMatch, sanitizePostgrestToken } from './security.js';
@@ -36,7 +38,7 @@ import {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
-const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal']);
+const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal', 'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora', 'propiedades']);
 
 function hasRealCustomerName(name) {
   const s = String(name || '').trim();
@@ -740,6 +742,18 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     type: 'number',
     description: 'Duración estimada en minutos del servicio/diseño (ej: 45, 60, 75 o 90).',
   };
+  if (isInmoTenant(tenant)) {
+    slotProperties.operacion = { type: 'string', enum: ['venta', 'pozo', 'alquiler', 'tasacion'], description: 'Tipo de operación buscada.' };
+    slotProperties.presupuesto_usd = { type: 'number', description: 'Presupuesto numérico aproximado del cliente (en USD para compra/pozo o ARS para alquiler).' };
+    slotProperties.moneda_presupuesto = { type: 'string', enum: ['USD', 'ARS'], description: 'Moneda del presupuesto informado.' };
+    slotProperties.anticipo_disponible = { type: 'number', description: 'Monto de anticipo disponible si lo indicó.' };
+    slotProperties.zona_interes = { type: 'string', description: 'Barrio, localidad o zona buscada.' };
+    slotProperties.tipologia_ambientes = { type: 'string', description: 'Tipo de propiedad y ambientes (ej: Depto 2 amb, Casa 3 dorm).' };
+    slotProperties.plazo_compra = { type: 'string', description: 'Urgencia o plazo estimado (ej: inmediato, 30 a 90 días, consultando).' };
+    slotProperties.decisor = { type: 'string', description: 'Quién decide la operación (ej: titular, en pareja, inversor, tercero).' };
+    slotProperties.propiedad_interes = { type: 'string', description: 'Propiedad o emprendimiento específico consultado.' };
+    slotProperties.es_inversor = { type: 'boolean', description: 'true si busca inversión, varias unidades o compra cash VIP.' };
+  }
   slotProperties.customer_name = {
     type: 'string',
     description: 'Nombre y/o apellido del cliente si lo mencionó.',
@@ -1171,7 +1185,7 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     },
   });
 
-  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min'])] };
+  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min', ...(isInmoTenant(tenant) ? ['operacion', 'presupuesto_usd', 'moneda_presupuesto', 'anticipo_disponible', 'zona_interes', 'tipologia_ambientes', 'plazo_compra', 'decisor', 'propiedad_interes', 'es_inversor'] : [])])] };
 }
 
 async function supabaseRest(env, table, { method = 'GET', params = null, body = null, prefer = null } = {}) {
@@ -1589,6 +1603,64 @@ async function executeArmTool(env, toolName, args, ctx) {
     }
 
     const mergedSlots = { ...ctx.collectedSlots, ...incomingSlots };
+    if (isInmoTenant(ctx.tenant)) {
+      const prevCrm = mergedSlots.inmo_crm && typeof mergedSlots.inmo_crm === 'object' ? { ...mergedSlots.inmo_crm } : {};
+      const ic = ctx.tenant?.agent_config?.inmo_config || {};
+      const op = String(mergedSlots.operacion || prevCrm.operation || 'venta').toLowerCase();
+      const cur = String(mergedSlots.moneda_presupuesto || prevCrm.currency || (op === 'alquiler' ? 'ARS' : 'USD')).toUpperCase();
+      const bud = Number(String(mergedSlots.presupuesto_usd ?? prevCrm.budget ?? '').replace(/[^\d]/g, '')) || 0;
+      const minUsd = Number(ic.min_budget_usd || 40000);
+      const minArs = Number(ic.min_rent_ars || 250000);
+      const meetsFloor = op === 'tasacion' || bud === 0
+        ? true
+        : (op === 'alquiler' && cur === 'ARS' ? bud >= minArs : (cur === 'USD' ? bud >= minUsd : true));
+      const hasNeed = Boolean(mergedSlots.zona_interes || mergedSlots.tipologia_ambientes || mergedSlots.propiedad_interes || prevCrm.zone);
+      const hasTime = Boolean(mergedSlots.plazo_compra || prevCrm.timing);
+      const hasAuth = Boolean(mergedSlots.decisor || prevCrm.authority) && !/tercero|averiguando|no\s+decid/i.test(String(mergedSlots.decisor || prevCrm.authority || ''));
+      const score = (bud > 0 ? (meetsFloor ? 35 : 15) : 0) + (hasNeed ? 25 : 0) + (hasTime ? 20 : 0) + (hasAuth ? 20 : 0);
+      const qualified = score >= 70 && meetsFloor;
+      const prevStage = prevCrm.stage || 'consulta';
+      const nextStage = ['visita', 'negociacion', 'cerrado'].includes(prevStage)
+        ? prevStage
+        : (qualified ? 'calificado' : (score >= 25 ? 'calificando' : prevStage));
+
+      const capiEvents = Array.isArray(prevCrm.capi_events) ? [...prevCrm.capi_events] : [];
+      if (qualified && !capiEvents.some((e) => e.event_name === 'Lead')) {
+        const capiRes = await sendMetaCapiEvent(ctx.tenant, {
+          eventName: 'Lead',
+          phone: ctx.externalUserId,
+          fullName: args.customer_name || ctx.contactName || '',
+          value: bud,
+          currency: cur,
+          operation: op,
+          zone: mergedSlots.zona_interes || prevCrm.zone || '',
+          propertyTitle: mergedSlots.propiedad_interes || prevCrm.property_title || '',
+          bantScore: score,
+        }).catch(() => ({ ok: false }));
+        if (capiRes?.ok) {
+          capiEvents.push({ event_name: 'Lead', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
+        }
+      }
+
+      mergedSlots.inmo_crm = {
+        ...prevCrm,
+        client_name: args.customer_name || ctx.contactName || prevCrm.client_name || '',
+        stage: nextStage,
+        operation: op,
+        currency: cur,
+        budget: bud,
+        down_payment: Number(String(mergedSlots.anticipo_disponible ?? prevCrm.down_payment ?? '').replace(/[^\d]/g, '')) || 0,
+        zone: mergedSlots.zona_interes || prevCrm.zone || '',
+        rooms: mergedSlots.tipologia_ambientes || prevCrm.rooms || '',
+        timing: mergedSlots.plazo_compra || prevCrm.timing || '',
+        authority: mergedSlots.decisor || prevCrm.authority || '',
+        property_title: mergedSlots.propiedad_interes || prevCrm.property_title || '',
+        is_vip: Boolean(mergedSlots.es_inversor || prevCrm.is_vip || (cur === 'USD' && bud >= 200000)),
+        bant_score: score,
+        meets_floor: meetsFloor,
+        capi_events: capiEvents.slice(-8),
+      };
+    }
     ctx.collectedSlots = mergedSlots;
 
     await supabaseRest(env, 'arm_conversations', {
@@ -1858,6 +1930,24 @@ async function executeArmTool(env, toolName, args, ctx) {
       return JSON.stringify({ ok: false, note: 'El módulo de agenda no corresponde a este rubro.' });
     }
 
+    // Candado condicional BANT para Inmobiliarias (v52): si está activo y el presupuesto no alcanza el mínimo, NO mostrar horarios todavía
+    if (isInmoTenant(ctx.tenant)) {
+      const ic = ctx.tenant?.agent_config?.inmo_config || {};
+      const crm = ctx.collectedSlots?.inmo_crm || {};
+      const op = String(crm.operation || ctx.collectedSlots?.operacion || 'venta').toLowerCase();
+      if (ic.require_bant_for_visit !== false && op !== 'tasacion') {
+        const bud = Number(crm.budget || 0);
+        if (bud > 0 && crm.meets_floor === false) {
+          return JSON.stringify({
+            ok: false,
+            bant_locked: true,
+            instruction:
+              'El presupuesto indicado está por debajo del piso configurado para coordinar visita presencial en esta unidad. NO agendes visita todavía: explicale con cordialidad el valor real y ofrecé alternativas acordes de la cartera (ej. unidades en pozo financiadas o en otro rango).',
+          });
+        }
+      }
+    }
+
     // Prioridad v32: si hay WhatsApp Flow configurado y el cliente aún no completó el formulario (y no está reprogramando), enviar el Flow primero
     const flowCfg = ctx.channel === 'whatsapp' ? getTenantFlowConfig(ctx.tenant) : null;
     const isRescheduling = ctx.collectedSlots?.booking_state === 'confirmed' || Boolean(ctx.collectedSlots?.active_appointment_id);
@@ -2063,6 +2153,24 @@ async function executeArmTool(env, toolName, args, ctx) {
       const saved = Array.isArray(created) ? created[0] : apRow;
       ctx.lastAppointmentId = saved?.id || null;
       await pushCalendarWebhook(ctx.tenant, 'confirmed', saved).catch(() => {});
+      if (isInmoTenant(ctx.tenant)) {
+        const crm = ctx.collectedSlots?.inmo_crm && typeof ctx.collectedSlots.inmo_crm === 'object' ? { ...ctx.collectedSlots.inmo_crm } : {};
+        const capiEvents = Array.isArray(crm.capi_events) ? [...crm.capi_events] : [];
+        if (!capiEvents.some((e) => e.event_name === 'Schedule')) {
+          const capiRes = await sendMetaCapiEvent(ctx.tenant, {
+            eventName: 'Schedule',
+            phone: ctx.externalUserId,
+            fullName: customerName,
+            value: Number(crm.budget || 0),
+            currency: crm.currency || 'USD',
+            operation: crm.operation || 'venta',
+            zone: crm.zone || '',
+            propertyTitle: serviceTitle,
+          }).catch(() => ({ ok: false }));
+          if (capiRes?.ok) capiEvents.push({ event_name: 'Schedule', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
+        }
+        ctx.collectedSlots = { ...ctx.collectedSlots, inmo_crm: { ...crm, stage: 'visita', capi_events: capiEvents.slice(-8) } };
+      }
       ctx.interactivePayload = null;
       const resolvedMode = resolveServiceMode(ctx.tenant, ctx.collectedSlots);
       ctx.locationPayload = resolvedMode === 'in_shop' ? extractTenantLocationPin(ctx.tenant) : null;
@@ -3897,6 +4005,25 @@ export async function runArmOrchestrator(env, input) {
         body: { status: 'confirmed', updated_at: nowIso },
       });
       await pushCalendarWebhook(tenant, 'confirmed', { ...ap, status: 'confirmed' }).catch(() => {});
+      let inmoCrmLocked = currentSlots.inmo_crm;
+      if (isInmoTenant(tenant)) {
+        const crm = currentSlots.inmo_crm && typeof currentSlots.inmo_crm === 'object' ? { ...currentSlots.inmo_crm } : {};
+        const capiEvents = Array.isArray(crm.capi_events) ? [...crm.capi_events] : [];
+        if (!capiEvents.some((e) => e.event_name === 'Schedule')) {
+          const capiRes = await sendMetaCapiEvent(tenant, {
+            eventName: 'Schedule',
+            phone: input.externalUserId,
+            fullName: ap.customer_name || contact.full_name || '',
+            value: Number(crm.budget || 0),
+            currency: crm.currency || 'USD',
+            operation: crm.operation || 'venta',
+            zone: crm.zone || '',
+            propertyTitle: ap.service_title || '',
+          }).catch(() => ({ ok: false }));
+          if (capiRes?.ok) capiEvents.push({ event_name: 'Schedule', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
+        }
+        inmoCrmLocked = { ...crm, stage: 'visita', capi_events: capiEvents.slice(-8) };
+      }
 
       const lockedSlots = {
         ...currentSlots,
@@ -3904,6 +4031,7 @@ export async function runArmOrchestrator(env, input) {
         active_appointment_id: ap.id,
         booking_locked_at: nowIso,
         booking_unlocked_at: '',
+        ...(inmoCrmLocked ? { inmo_crm: inmoCrmLocked } : {}),
       };
       conversation.collected_slots = lockedSlots;
       await supabaseRest(env, 'arm_conversations', {

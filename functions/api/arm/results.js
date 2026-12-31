@@ -118,6 +118,9 @@ function getBaseline(tenant) {
 function detectReportCategory(tenant, { ordersCount, appointmentsCount, queueCount }) {
   const full = `${tenant?.vertical || ''} ${tenant?.name || ''} ${tenant?.slug || ''}`.toLowerCase();
   const cfg = tenant?.agent_config || {};
+  if (/inmobil|propiedad|bienes\s+ra[ií]ces|real\s*estate|desarrollador|martiller/.test(full) || cfg.modules_enabled?.inmo_crm === true) {
+    return { key: 'inmobiliaria', label: 'Inmobiliaria · Desarrolladora' };
+  }
   if (/jur[ií]dic|abogad|derecho|amparo|letrad|legal/.test(full) || cfg.modules_enabled?.legal_cases === true) {
     return { key: 'juridico', label: 'Estudio Jurídico' };
   }
@@ -246,6 +249,7 @@ async function generateVerticalAiAdvisor(env, report) {
     agenda: 'negocio de turnos y servicios (estética, veterinaria o técnico): llenado de franjas muertas, confirmaciones de recordatorios y recuperación de consultas',
     corralon: 'corralón de materiales: velocidad de cotización, seguimiento de presupuestos fuera de horario y cierre de listas pendientes',
     juridico: 'estudio jurídico argentino: agilidad de admisión, control de documental pendiente y atención a consultas fuera de horario',
+    inmobiliaria: 'inmobiliaria y desarrolladora en Argentina: calificación BANT de compradores/inversores, tasa de visitas presenciales concretadas, días y horarios de mayor consulta desde portales y optimización de campañas Meta Ads',
     comercio: 'comercio minorista/mayorista: conversión de consultas nocturnas, rapidez de respuesta y recompra',
   }[report.vertical_key] || 'comercio de servicios en Argentina';
 

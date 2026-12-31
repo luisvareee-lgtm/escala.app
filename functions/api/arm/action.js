@@ -192,6 +192,32 @@ const DEMO_VERTICAL_PRESETS = {
       { sku: 'POL-TURNOS', title: 'Modalidad de atención', price: 0, stock: 999, desc: 'Atención con entrevista previa por videollamada (Google Meet) o presencial en el estudio. Jurisdicción CABA (PJN) y Provincia de Buenos Aires (SCBA).', type: 'policy' },
     ],
   },
+  inmobiliaria: {
+    label: 'Inmobiliaria / Desarrolladora (CRM + BANT)',
+    vertical: 'inmobiliaria',
+    assistant_role: 'asesor inmobiliario de admisión y calificación comercial',
+    required_slots: [
+      { key: 'operacion', label: 'Operación (Compra, Pozo/Inversión, Alquiler o Tasación)' },
+      { key: 'zona_interes', label: 'Barrio o zona buscada' },
+      { key: 'tipologia_ambientes', label: 'Tipo de propiedad y cantidad de ambientes' },
+      { key: 'presupuesto_usd', label: 'Presupuesto aproximado y si cuenta con anticipo o crédito' },
+      { key: 'plazo_compra', label: 'Plazo estimado para concretar la operación' },
+    ],
+    handoff_triggers: [
+      { code: 'inversor_vip', priority: 'rojo', description: 'Inversor interesado en varias unidades, piso entero o compra al contado de alto valor' },
+      { code: 'oferta_reserva', priority: 'rojo', description: 'Cliente quiere realizar una oferta, contraoferta o reserva formal de unidad' },
+      { code: 'tasacion_propiedad', priority: 'amarillo', description: 'Propietario solicita tasación para vender o poner en alquiler su inmueble' },
+    ],
+    custom_instructions:
+      'Hablá como un corredor inmobiliario profesional de Buenos Aires. Calificá operación, zona, presupuesto y plazo antes de abrir la agenda de visitas. Ante inversores multi-unidad u ofertas firmes derivá de inmediato con prioridad rojo.',
+    starter_items: [
+      { sku: 'DEP-2AMB-PZ', title: 'Depto 2 ambientes en pozo con balcón (48 m²) — Entrega 18 meses', price: 78000, stock: 6, desc: 'Ubicación céntrica. Anticipo 35% + 36 cuotas en USD o pesificadas por CAC. Ideal inversión.', type: 'product', currency: 'USD' },
+      { sku: 'DEP-3AMB-CR', title: 'Depto 3 ambientes luminoso con cochera (74 m²) — Apto Crédito', price: 129000, stock: 2, desc: 'Escritura inmediata, balcón corrido, bajas expensas. Apto crédito hipotecario UVA.', type: 'product', currency: 'USD' },
+      { sku: 'CASA-4AMB', title: 'Casa 4 ambientes con parque y parrilla (185 m²)', price: 195000, stock: 1, desc: '3 dormitorios (1 en suite), quincho cubierto y entrada para 2 autos.', type: 'product', currency: 'USD' },
+      { sku: 'ALQ-2AMB', title: 'Alquiler 2 ambientes moderno con balcón', price: 520000, stock: 1, desc: 'Expensas $75.000. Contrato 24 meses, ajuste cuatrimestral por ICL. Requiere ingresos demostrables + garantía propietaria o caución.', type: 'product', currency: 'ARS' },
+      { sku: 'POL-FIN', title: 'Financiación y visitas', price: 0, stock: 999, desc: 'Unidades en pozo con anticipo desde 35% y hasta 36 cuotas. Visitas presenciales con turno previo confirmado.', type: 'policy', currency: 'USD' },
+    ],
+  },
 };
 
 function json(data, status = 200) {
@@ -555,8 +581,9 @@ export async function onRequestPost({ request, env }) {
             vision_lists_and_receipts: true,
             voice_replies: voiceMode,
             kitchen_kds: presetKey === 'gastronomia',
-            appointments: presetKey === 'juridico' || presetKey === 'veterinaria' || presetKey === 'estetica' || presetKey === 'servicios',
+            appointments: presetKey === 'inmobiliaria' || presetKey === 'juridico' || presetKey === 'veterinaria' || presetKey === 'estetica' || presetKey === 'servicios',
             legal_cases: presetKey === 'juridico',
+            inmo_crm: presetKey === 'inmobiliaria',
           },
           qualification: {
             ask_before_price: false,
@@ -626,7 +653,7 @@ export async function onRequestPost({ request, env }) {
               title: s.title,
               description: s.desc,
               price: s.price,
-              currency: 'ARS',
+              currency: s.currency || 'ARS',
               stock_qty: s.stock,
               metadata: {},
               media_urls: [],

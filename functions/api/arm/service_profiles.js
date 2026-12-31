@@ -7,6 +7,7 @@ import { VET_INTAKE_SYSTEM_PROMPT } from './vet_intake.js';
 export const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|hamburg|corral|ferret|bazar|hogar|mayorist/i;
 export const CORRALON_RE = /corral|ferret|material(?:es)?\s+de\s+construc|construcci[oó]n|sanitario|pinturer|maderer/i;
 export const LEGAL_RE = /jur[ií]dic|abogad|estudio\s+(?:de\s+)?abog|derecho|amparo|letrad|legal|procurac/i;
+export const INMO_RE = /inmobil|propiedad|bienes\s+ra[ií]ces|real\s*estate|desarrollador|emprendimient|martiller|corredor\s+inmob/i;
 
 export function isCorralonTenant(tenant) {
   if (!tenant) return false;
@@ -23,7 +24,16 @@ export function isLegalTenant(tenant) {
   return LEGAL_RE.test(full);
 }
 
-export const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|u[ñn]as|cancha|futbol|padel|peloter|salon|sal[oó]n|alquiler|event|catering|music|m[uú]sic|show|dj|servic|tecnic|t[eé]cnic|taller|plomer|electr|aire|reparac|jur[ií]dic|abogad|derecho|legal/i;
+export function isInmoTenant(tenant) {
+  if (!tenant) return false;
+  const mods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
+  const cfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+  if (mods.inmo_crm === true || cfg.modules_enabled?.inmo_crm === true) return true;
+  const full = `${tenant.vertical || tenant.vertical_key || ''} ${tenant.name || ''} ${tenant.slug || ''}`.toLowerCase();
+  return INMO_RE.test(full);
+}
+
+export const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|u[ñn]as|cancha|futbol|padel|peloter|salon|sal[oó]n|alquiler|event|catering|music|m[uú]sic|show|dj|servic|tecnic|t[eé]cnic|taller|plomer|electr|aire|reparac|jur[ií]dic|abogad|derecho|legal|inmobil|propiedad|desarrollador|real\s*estate/i;
 
 export function detectServiceSubvertical(tenant) {
   if (!tenant) return 'general';
@@ -32,6 +42,7 @@ export function detectServiceSubvertical(tenant) {
 
   if (NON_AGENDA_RE.test(v)) return 'non_agenda';
   if (isLegalTenant(tenant)) return 'juridico';
+  if (isInmoTenant(tenant)) return 'inmobiliaria';
   if (/veterin|peluq|canin|mascota|pet/.test(full)) return 'veterinaria';
   if (/odont|dent|clinic|medic|consultor|salud|kinesi|psico/.test(full)) return 'salud';
   if (/estet|depil|spa|u[ñn]as|cosmet|barber|peluquer/.test(full)) return 'estetica';
@@ -264,6 +275,15 @@ Respondé en lista limpia, ordenada y concisa en texto plano.`;
 3) PROHIBIDO emitir dictámenes jurídicos, calcular vencimientos definitivos ni dar consejos médicos. Respondé en texto plano, estructurado y preciso.`;
   }
 
+  if (sub === 'inmobiliaria') {
+    return `Analizá esta imagen o PDF enviado por WhatsApp a la inmobiliaria "${tenant.name}".
+1) Clasificá el tipo: CAPTURA_PORTAL_PROPIEDAD, PLANO_UNIDAD, RECIBO_SUELDO_INGRESOS, GARANTIA_O_CAUCION, DNI_TITULAR, COMPROBANTE_RESERVA u OTRO.
+2) Si es captura de portal (ZonaProp, Argenprop, Mercado Libre, Instagram), transcribí dirección/barrio, precio, moneda, ambientes y código visible para identificar qué propiedad consulta.
+3) Si es recibo de sueldo o comprobante de ingresos para alquiler, extraé empleador, período y haber neto visible (sin emitir dictámenes definitivos).
+4) Si es comprobante de seña/reserva, extraé monto, moneda, fecha/hora, emisor y operación (modo "${receiptMode}", solo pre-validación).
+No inventes texto borroso; marcá "[ilegible]" si no se distingue. Respondé en texto plano, ordenado y conciso.`;
+  }
+
   if (sub === 'tecnicos') {
     return `
 PERFIL OPERATIVO — SERVICIO TÉCNICO / REPARACIONES DEL HOGAR:
@@ -310,6 +330,35 @@ PERFIL OPERATIVO — ESTUDIO JURÍDICO ARGENTINO (ADMISIÓN, DOCUMENTAL Y CONTRO
 5. ENTREVISTAS / REUNIONES (GOOGLE MEET O PRESENCIAL):
    - Usá "search_knowledge" para consultar la política de honorarios o consulta inicial del estudio.
    - Cuando corresponda coordinar entrevista con un abogado del estudio, usá "get_available_slots" para mostrar horarios reales disponibles y "book_appointment" al confirmar.
+`.trim();
+  }
+
+  if (sub === 'inmobiliaria') {
+    const ic = tenant?.agent_config?.inmo_config || {};
+    const minUsd = Number(ic.min_budget_usd || 40000);
+    const minArs = Number(ic.min_rent_ars || 250000);
+    return `
+PERFIL OPERATIVO — INMOBILIARIA & DESARROLLADORA (CALIFICACIÓN BANT + AGENDA CONDICIONAL):
+1. CRITERIO Y JERGA INMOBILIARIA LOCAL:
+   - Hablá como un asesor inmobiliario profesional en Buenos Aires: sobrio, claro, cercano y resolutivo, sin frases exageradas de venta.
+   - Separar desde el inicio qué operación busca el cliente: **Compra / Venta**, **Inversión en pozo**, **Alquiler** o **Tasación de propiedad propia**.
+   - Usá con naturalidad la terminología real: dólares billete, apto crédito hipotecario, boleto de compraventa, escritura, anticipo y cuotas, expensas, garantía propietaria o seguro de caución, tasación y visita presencial.
+
+2. CALIFICACIÓN BANT PROGRESIVA (GUARDÁ SIEMPRE EN update_slots):
+   - Antes de ofrecer visita presencial, recolectá con naturalidad (máximo 1 o 2 preguntas por mensaje) y guardá en "update_slots":
+     * **operacion:** venta, pozo, alquiler o tasacion.
+     * **zona_interes** y **tipologia_ambientes** (ej: 2 ambientes en Adrogué / casa 4 amb en Lomas).
+     * **presupuesto_usd** + **moneda_presupuesto** (USD para compra/pozo, ARS o USD para alquiler) y si cuenta con **anticipo_disponible** o necesita crédito/financiación.
+     * **plazo_compra** (ej: inmediato, 30-90 días, solo consultando) y **decisor** (si decide solo/en pareja o consulta por un tercero).
+   - Consultá SIEMPRE "search_knowledge" para informar únicamente propiedades, precios, expensas y planes reales de la cartera.
+
+3. CANDADO CONDICIONAL DE AGENDA (CALIFICAR ANTES DE AGENDAR VISITA):
+   - Compartí siempre la información real de la unidad y, si el cliente pide números de financiación o ingreso, usá "calculate_totals" y ofrecé enviarle el detalle.
+   - Solo abrí horarios de visita con "get_available_slots" cuando el cliente haya completado su calificación mínima y su presupuesto alcance el piso operativo del estudio (ref. Venta/Pozo desde USD ${minUsd.toLocaleString('es-AR')} · Alquiler desde $${minArs.toLocaleString('es-AR')}).
+   - Si el presupuesto está por debajo de la unidad consultada, NO le cierres la puerta ni inventes descuentos: informale con amabilidad el valor real y ofrecele alternativas acordes de la cartera (ej. unidades en pozo financiadas o zonas cercanas).
+
+4. CASOS VIP / INVERSORES Y TASACIONES (PASE INMEDIATO CON RESUMEN):
+   - Si el cliente menciona compra de varias unidades, piso entero, inversión en efectivo de alto ticket, contraoferta formal, reserva o tasación de propiedad propia, guardá todos los datos en "update_slots" (marcando es_inversor si aplica) y ejecutá "escalate_to_human" (prioridad rojo si es inversor multi-unidad o oferta firme; amarillo en tasaciones).
 `.trim();
   }
 
