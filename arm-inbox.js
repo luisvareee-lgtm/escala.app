@@ -2160,16 +2160,265 @@
     return data;
   }
 
+  function toLocalYmd(d) {
+    const dt = d instanceof Date ? d : new Date(d);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+  }
+
+  function startOfMondayWeek(d) {
+    const c = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+    const dow = c.getDay(); // 0=Dom..6=Sáb
+    const diff = dow === 0 ? -6 : 1 - dow;
+    c.setDate(c.getDate() + diff);
+    return c;
+  }
+
+  function buildAgendaCardHtml(ap) {
+    const dt = new Date(ap.starts_at);
+    const whenStr = dt.toLocaleString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const waUrl = buildAgWaReminder(ap.customer_phone, ap);
+    const borderColor = ap.status === 'confirmed' ? 'var(--emerald)' : (ap.status === 'pending' ? 'var(--amber)' : (ap.status === 'cancelled' || ap.status === 'no_show' ? 'var(--rose)' : 'var(--blue)'));
+    const initials = String(ap.customer_name || 'CL').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'CL';
+    return `
+      <div class="ag-card" style="border-left:3px solid ${borderColor};">
+        <div class="ag-card-left">
+          <div class="ag-avatar">${esc(initials)}</div>
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span>${esc(whenStr)}</span>
+              <span style="color:var(--muted);font-weight:500;">·</span>
+              <span>${esc(ap.customer_name)}</span>
+              ${ap.reminder_confirmed_at ? '<span class="badge badge-emerald">Asistencia OK</span>' : ''}${ap.reminder_24h_sent_at ? '<span class="badge badge-blue">Rec. 24h</span>' : ''}${ap.reminder_2h_sent_at ? '<span class="badge badge-blue">Rec. 2h</span>' : ''}
+            </div>
+            <div style="font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4;">
+              ${ap.professional_name ? `<span style="color:var(--v-accent);font-weight:600;">${esc(ap.professional_name)} · </span>` : ''}${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
+            </div>
+            ${(ap.pet_name || ap.pet_weight_kg || ap.needs_muzzle !== null || ap.is_first_visit !== null) ? `
+              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">
+                ${ap.pet_name ? `<span class="badge badge-blue">${esc(ap.pet_name)}</span>` : ''}
+                ${ap.pet_weight_kg ? `<span class="badge">${esc(ap.pet_weight_kg)} kg</span>` : ''}
+                ${ap.needs_muzzle === true ? `<span class="badge badge-rose">Bozal</span>` : ''}
+                ${ap.is_first_visit === true ? `<span class="badge badge-amber">1ra vez</span>` : (ap.is_first_visit === false ? `<span class="badge badge-emerald">Frecuente</span>` : '')}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          ${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener" class="btn-ghost btn-sm" style="text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:11.5px;">Recordar WA</a>` : ''}
+          <select class="btn-sm ag-st-sel" data-id="${esc(ap.id)}" style="padding:5px 8px;font-size:11.5px;">
+            <option value="pending" ${ap.status === 'pending' ? 'selected' : ''}>Pendiente</option>
+            <option value="confirmed" ${ap.status === 'confirmed' ? 'selected' : ''}>Confirmado</option>
+            <option value="completed" ${ap.status === 'completed' ? 'selected' : ''}>Completado</option>
+            <option value="cancelled" ${ap.status === 'cancelled' ? 'selected' : ''}>Cancelado</option>
+            <option value="no_show" ${ap.status === 'no_show' ? 'selected' : ''}>Ausente</option>
+          </select>
+        </div>
+      </div>
+    `;
+  }
+
+  function wireAgendaStatusSelects(containerEl) {
+    if (!containerEl) return;
+    containerEl.querySelectorAll('.ag-st-sel').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        try {
+          const upRes = await apiAgenda('/api/arm/agenda', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'update_appointment', id: sel.dataset.id, status: sel.value }),
+          });
+          showToast(
+            upRes?.review_sent
+              ? 'Completado y encuesta de reseña enviada por WhatsApp.'
+              : `${getAgendaVocab().singular[0].toUpperCase() + getAgendaVocab().singular.slice(1)} actualizada.`,
+            'success'
+          );
+          loadEmbeddedAgenda();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+  }
+
+  function openNewAgendaForDay(ymd) {
+    if ($('agStart') && ymd) $('agStart').value = `${ymd}T10:00`;
+    toggleHidden('agCreateForm', false);
+    $('agCustomer')?.focus();
+  }
+
+  function renderAgendaCalendar(list) {
+    const calBody = $('agCalBody');
+    if (!calBody) return;
+    const view = state.agView || 'list';
+    const v = getAgendaVocab();
+    const cursor = state.agCursor instanceof Date ? state.agCursor : new Date();
+    const todayYmd = toLocalYmd(new Date());
+    if (!state.agSelectedDay) state.agSelectedDay = todayYmd;
+
+    const byDay = new Map();
+    for (const ap of list || []) {
+      const k = toLocalYmd(ap.starts_at);
+      if (!byDay.has(k)) byDay.set(k, []);
+      byDay.get(k).push(ap);
+    }
+
+    const DOWS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+    let gridHtml = '';
+
+    if (view === 'month') {
+      const y = cursor.getFullYear();
+      const m = cursor.getMonth();
+      setText('agCalPeriodLabel', cursor.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }));
+      const firstOfMonth = new Date(y, m, 1);
+      const gridStart = startOfMondayWeek(firstOfMonth);
+      const cells = [];
+      for (let i = 0; i < 42; i++) {
+        const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+        const ymd = toLocalYmd(d);
+        const dayEvs = byDay.get(ymd) || [];
+        const isOther = d.getMonth() !== m;
+        const isToday = ymd === todayYmd;
+        const isSel = ymd === state.agSelectedDay;
+        const pills = dayEvs.slice(0, 3).map((ap) => {
+          const hm = new Date(ap.starts_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+          const firstN = String(ap.customer_name || 'Cliente').split(/\s+/)[0];
+          return `<div class="cal-ev-pill st-${esc(ap.status)}" title="${esc(`${hm} · ${ap.customer_name} (${ap.service_title})`)}">${esc(hm)} ${esc(firstN)}</div>`;
+        }).join('');
+        const extra = dayEvs.length > 3 ? `<div class="cal-more">+${dayEvs.length - 3} más</div>` : '';
+        cells.push(`
+          <div class="cal-cell ${isOther ? 'other-month' : ''} ${isToday ? 'is-today' : ''} ${isSel ? 'selected' : ''}" data-day="${esc(ymd)}">
+            <div class="cal-cell-top">
+              <span class="cal-day-num">${d.getDate()}</span>
+              ${dayEvs.length ? `<span class="cal-day-cnt">${dayEvs.length}</span>` : ''}
+            </div>
+            ${pills}${extra}
+          </div>
+        `);
+      }
+      gridHtml = `
+        <div>
+          <div class="cal-month-head">${DOWS.map((dn) => `<div class="cal-dow">${dn}</div>`).join('')}</div>
+          <div class="cal-month-grid">${cells.join('')}</div>
+        </div>
+      `;
+    } else if (view === 'week') {
+      const ws = startOfMondayWeek(cursor);
+      const we = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 6);
+      setText(
+        'agCalPeriodLabel',
+        `${ws.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })} — ${we.toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' })}`
+      );
+      const cols = [];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + i);
+        const ymd = toLocalYmd(d);
+        const dayEvs = byDay.get(ymd) || [];
+        const isToday = ymd === todayYmd;
+        const isSel = ymd === state.agSelectedDay;
+        const evCards = dayEvs.map((ap) => {
+          const hm = new Date(ap.starts_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+          return `
+            <div class="cal-week-ev st-${esc(ap.status)}" data-day="${esc(ymd)}">
+              <div style="font-size:11.5px;font-weight:700;color:var(--strong);">${esc(hm)} · ${esc(ap.customer_name)}</div>
+              <div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ap.service_title)}</div>
+            </div>
+          `;
+        }).join('');
+        cols.push(`
+          <div class="cal-week-col ${isToday ? 'is-today' : ''} ${isSel ? 'selected' : ''}">
+            <div class="cal-week-head" data-day="${esc(ymd)}">
+              <span style="font-size:12px;font-weight:700;">${DOWS[i]} ${d.getDate()}</span>
+              ${dayEvs.length ? `<span class="badge">${dayEvs.length}</span>` : ''}
+            </div>
+            <div class="cal-week-body">
+              ${evCards || `<div style="font-size:11px;color:var(--muted);text-align:center;padding:12px 2px;">Libre</div>`}
+              <button type="button" class="cal-week-add" data-add-day="${esc(ymd)}">+ ${esc(v.singular)}</button>
+            </div>
+          </div>
+        `);
+      }
+      gridHtml = `<div class="cal-week-grid">${cols.join('')}</div>`;
+    }
+
+    // Selected Day Detail Panel
+    const selEvs = byDay.get(state.agSelectedDay) || [];
+    const selDateObj = new Date(`${state.agSelectedDay}T12:00:00`);
+    const selNice = Number.isFinite(selDateObj.getTime())
+      ? selDateObj.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })
+      : state.agSelectedDay;
+    const detailHtml = `
+      <div class="cal-day-detail">
+        <div class="cal-day-detail-head">
+          <div style="font-size:13px;font-weight:700;text-transform:capitalize;">${esc(selNice)} <span class="badge" style="margin-left:4px;">${selEvs.length} ${selEvs.length === 1 ? v.singular : v.plural}</span></div>
+          <button type="button" class="btn-primary btn-sm" id="btnAgQuickAddDay" data-day="${esc(state.agSelectedDay)}">+ ${esc(v.newBtn)} este día</button>
+        </div>
+        ${selEvs.length
+          ? `<div style="display:flex;flex-direction:column;gap:8px;">${selEvs.map(buildAgendaCardHtml).join('')}</div>`
+          : `<div style="font-size:12px;color:var(--muted);padding:6px 2px;">Sin ${esc(v.plural)} para esta fecha. Tocá el botón para cargar una manualmente.</div>`}
+      </div>
+    `;
+
+    calBody.innerHTML = gridHtml + detailHtml;
+    wireAgendaStatusSelects(calBody);
+
+    calBody.querySelectorAll('[data-day]').forEach((el) => {
+      if (el.id === 'btnAgQuickAddDay') return;
+      el.addEventListener('click', () => {
+        state.agSelectedDay = el.dataset.day;
+        renderAgendaCalendar(state.agAppointments || []);
+      });
+    });
+    calBody.querySelectorAll('[data-add-day]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openNewAgendaForDay(b.dataset.addDay);
+      });
+    });
+    const qAdd = $('btnAgQuickAddDay');
+    if (qAdd) qAdd.addEventListener('click', () => openNewAgendaForDay(qAdd.dataset.day));
+  }
+
+  function syncAgendaViewUi() {
+    const view = state.agView || 'list';
+    const isCal = view === 'week' || view === 'month';
+    document.querySelectorAll('#agViewSeg .ag-view-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.agview === view);
+    });
+    toggleHidden('agRangeSel', isCal);
+    toggleHidden('agCalNav', !isCal);
+    toggleHidden('agCalBody', !isCal);
+    toggleHidden('agListBody', isCal);
+    const sheetCard = document.querySelector('#agendaModalBackdrop .modal-sheet-card');
+    if (sheetCard) sheetCard.classList.toggle('ag-wide', isCal);
+  }
+
   async function loadEmbeddedAgenda() {
     const body = $('agListBody');
+    const calBody = $('agCalBody');
     if (!body) return;
-    body.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Cargando agenda...</div>';
+    if (!state.agView) state.agView = 'list';
+    if (!(state.agCursor instanceof Date)) state.agCursor = new Date();
+    syncAgendaViewUi();
+
+    const loadingHtml = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Cargando agenda...</div>';
+    if (state.agView === 'list') body.innerHTML = loadingHtml;
+    else if (calBody) calBody.innerHTML = loadingHtml;
 
     const range = $('agRangeSel')?.value || 'week';
     const st = $('agStatusSel')?.value || 'all';
     const now = new Date();
     const qs = [];
-    if (range === 'today') {
+    if (state.agView === 'week') {
+      const ws = startOfMondayWeek(state.agCursor);
+      const we = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 6, 23, 59, 59);
+      qs.push(`from=${encodeURIComponent(ws.toISOString())}`, `to=${encodeURIComponent(we.toISOString())}`);
+    } else if (state.agView === 'month') {
+      const ms = startOfMondayWeek(new Date(state.agCursor.getFullYear(), state.agCursor.getMonth(), 1));
+      const me = new Date(ms.getFullYear(), ms.getMonth(), ms.getDate() + 41, 23, 59, 59);
+      qs.push(`from=${encodeURIComponent(ms.toISOString())}`, `to=${encodeURIComponent(me.toISOString())}`);
+    } else if (range === 'today') {
       const s = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
       const e = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
       qs.push(`from=${encodeURIComponent(s.toISOString())}`, `to=${encodeURIComponent(e.toISOString())}`);
@@ -2215,77 +2464,21 @@
       applyVerticalUxTheme();
       setText('agStatsBadge', `${list.length} ${list.length === 1 ? v.singular : v.plural} · ${data.stats?.confirmed || 0} conf.`);
       toggleHidden('agVetFields', !/veterin|peluq|canin|mascota|pet/i.test(`${data.tenant?.vertical || ''} ${state.tenantVertical || ''} ${state.tenantName || ''}`));
+      state.agAppointments = list;
       renderAgendaSparkline(allList);
+
+      if (state.agView === 'week' || state.agView === 'month') {
+        renderAgendaCalendar(list);
+        return;
+      }
 
       if (!list.length) {
         body.innerHTML = `<div class="ag-empty"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><div>Sin ${esc(v.plural)} en este rango.<br/>${esc(v.emptyHint)}</div></div>`;
         return;
       }
 
-      body.innerHTML = list.map((ap) => {
-        const dt = new Date(ap.starts_at);
-        const whenStr = dt.toLocaleString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-        const waUrl = buildAgWaReminder(ap.customer_phone, ap);
-        const borderColor = ap.status === 'confirmed' ? 'var(--emerald)' : (ap.status === 'pending' ? 'var(--amber)' : (ap.status === 'cancelled' || ap.status === 'no_show' ? 'var(--rose)' : 'var(--blue)'));
-        const initials = String(ap.customer_name || 'CL').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'CL';
-        return `
-          <div class="ag-card" style="border-left:3px solid ${borderColor};">
-            <div class="ag-card-left">
-              <div class="ag-avatar">${esc(initials)}</div>
-              <div style="min-width:0;flex:1;">
-                <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span>${esc(whenStr)}</span>
-                  <span style="color:var(--muted);font-weight:500;">·</span>
-                  <span>${esc(ap.customer_name)}</span>
-                  ${ap.reminder_confirmed_at ? '<span class="badge badge-emerald">Asistencia OK</span>' : ''}${ap.reminder_24h_sent_at ? '<span class="badge badge-blue">Rec. 24h</span>' : ''}${ap.reminder_2h_sent_at ? '<span class="badge badge-blue">Rec. 2h</span>' : ''}
-                </div>
-                <div style="font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4;">
-                  ${ap.professional_name ? `<span style="color:var(--v-accent);font-weight:600;">${esc(ap.professional_name)} · </span>` : ''}${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
-                </div>
-                ${(ap.pet_name || ap.pet_weight_kg || ap.needs_muzzle !== null || ap.is_first_visit !== null) ? `
-                  <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">
-                    ${ap.pet_name ? `<span class="badge badge-blue">${esc(ap.pet_name)}</span>` : ''}
-                    ${ap.pet_weight_kg ? `<span class="badge">${esc(ap.pet_weight_kg)} kg</span>` : ''}
-                    ${ap.needs_muzzle === true ? `<span class="badge badge-rose">Bozal</span>` : ''}
-                    ${ap.is_first_visit === true ? `<span class="badge badge-amber">1ra vez</span>` : (ap.is_first_visit === false ? `<span class="badge badge-emerald">Frecuente</span>` : '')}
-                  </div>
-                ` : ''}
-              </div>
-            </div>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              ${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener" class="btn-ghost btn-sm" style="text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:11.5px;">Recordar WA</a>` : ''}
-              <select class="btn-sm ag-st-sel" data-id="${esc(ap.id)}" style="padding:5px 8px;font-size:11.5px;">
-                <option value="pending" ${ap.status === 'pending' ? 'selected' : ''}>Pendiente</option>
-                <option value="confirmed" ${ap.status === 'confirmed' ? 'selected' : ''}>Confirmado</option>
-                <option value="completed" ${ap.status === 'completed' ? 'selected' : ''}>Completado</option>
-                <option value="cancelled" ${ap.status === 'cancelled' ? 'selected' : ''}>Cancelado</option>
-                <option value="no_show" ${ap.status === 'no_show' ? 'selected' : ''}>Ausente</option>
-              </select>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      body.querySelectorAll('.ag-st-sel').forEach((sel) => {
-        sel.addEventListener('change', async () => {
-          try {
-            const upRes = await apiAgenda('/api/arm/agenda', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'update_appointment', id: sel.dataset.id, status: sel.value }),
-            });
-            showToast(
-              upRes?.review_sent
-                ? 'Turno completado y encuesta de reseña enviada por WhatsApp.'
-                : `${getAgendaVocab().singular[0].toUpperCase() + getAgendaVocab().singular.slice(1)} actualizada.`,
-              'success'
-            );
-            loadEmbeddedAgenda();
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        });
-      });
+      body.innerHTML = list.map(buildAgendaCardHtml).join('');
+      wireAgendaStatusSelects(body);
     } catch (err) {
       body.innerHTML = `<div style="padding:16px;color:#fda4af;font-size:12.5px;">${esc(err.message)}</div>`;
     }
@@ -4710,6 +4903,32 @@
         }
       });
       on('agRangeSel', 'change', loadEmbeddedAgenda);
+      document.querySelectorAll('#agViewSeg .ag-view-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.agView = b.dataset.agview || 'list';
+          if (!(state.agCursor instanceof Date)) state.agCursor = new Date();
+          loadEmbeddedAgenda();
+        });
+      });
+      on('btnAgCalPrev', 'click', () => {
+        const cur = state.agCursor instanceof Date ? new Date(state.agCursor) : new Date();
+        if (state.agView === 'month') cur.setMonth(cur.getMonth() - 1);
+        else cur.setDate(cur.getDate() - 7);
+        state.agCursor = cur;
+        loadEmbeddedAgenda();
+      });
+      on('btnAgCalNext', 'click', () => {
+        const cur = state.agCursor instanceof Date ? new Date(state.agCursor) : new Date();
+        if (state.agView === 'month') cur.setMonth(cur.getMonth() + 1);
+        else cur.setDate(cur.getDate() + 7);
+        state.agCursor = cur;
+        loadEmbeddedAgenda();
+      });
+      on('btnAgCalToday', 'click', () => {
+        state.agCursor = new Date();
+        state.agSelectedDay = toLocalYmd(new Date());
+        loadEmbeddedAgenda();
+      });
       on('agStatusSel', 'change', loadEmbeddedAgenda);
       on('agResourceSel', 'change', loadEmbeddedAgenda);
       on('btnAgCopyCal', 'click', async () => {
