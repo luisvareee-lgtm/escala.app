@@ -1,5 +1,6 @@
 import { getEnabledModules } from './vertical-profiles.js';
 import { sendSocialReply } from './webhook-meta-social.js';
+import { synthesizeSpeech, cleanTextForSpeech } from './tts.js';
 import {
   timingSafeEqualStr,
   isValidUuid,
@@ -568,9 +569,10 @@ export async function onRequestPost({ request, env }) {
           tone: {
             dialect: 'es-AR',
             voseo: true,
-            style: 'cercano, claro, resolutivo y natural',
+            style: 'cálido, cercano, proactivo y consultivo',
+            voice_profile: 'calido_proactivo',
             max_bubbles: 2,
-            tts_provider: 'elevenlabs',
+            tts_provider: String(env.TTS_PROVIDER || 'elevenlabs').toLowerCase(),
           },
           business_hours: {
             timezone: 'America/Argentina/Buenos_Aires',
@@ -764,12 +766,56 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
-    // 2. Guardar configuración de voz del tenant
+    // 1b. Probar voz personalizada en vivo desde el panel (sin enviar WhatsApp)
+    if (action === 'preview_voice') {
+      const sampleRaw = String(body.sampleText || '').trim().slice(0, 320)
+        || `¡Hola! ¿Cómo andás? Te cuento que en ${tenant.name || 'nuestro local'} estamos para ayudarte con lo que necesites. Contame qué tenés en mente y lo vamos viendo juntos.`;
+      const speechText = cleanTextForSpeech([sampleRaw]);
+      const ttsRes = await synthesizeSpeech(env, speechText, {
+        provider: ['elevenlabs', 'openai'].includes(body.ttsProvider) ? body.ttsProvider : (tenant.agent_config?.tone?.tts_provider || env.TTS_PROVIDER || 'elevenlabs'),
+        voice: String(body.ttsVoice || '').trim() || tenant.agent_config?.tone?.tts_voice || '',
+        model: String(body.ttsModel || '').trim() || tenant.agent_config?.tone?.tts_model || '',
+        profile: String(body.voiceProfile || 'calido_proactivo').trim(),
+        stability: body.ttsStability !== '' && body.ttsStability !== null && body.ttsStability !== undefined ? Number(body.ttsStability) : null,
+        style: body.ttsStyle !== '' && body.ttsStyle !== null && body.ttsStyle !== undefined ? Number(body.ttsStyle) : null,
+        speed: body.ttsSpeed !== '' && body.ttsSpeed !== null && body.ttsSpeed !== undefined ? Number(body.ttsSpeed) : null,
+        instructions: String(body.ttsInstructions || '').trim(),
+      });
+      if (!ttsRes?.ok || !ttsRes.buffer) {
+        return json({ ok: false, error: ttsRes?.error || 'No se pudo generar el audio de prueba.' }, 502);
+      }
+      const bytes = new Uint8Array(ttsRes.buffer);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      return json({
+        ok: true,
+        audio_base64: btoa(bin),
+        mime_type: ttsRes.mimeType || 'audio/ogg',
+        model_used: ttsRes.modelUsed || null,
+      });
+    }
+
+    // 2. Guardar configuración de voz y estilo comercial del tenant
     if (action === 'update_voice_config') {
       const allowedModes = ['off', 'mirror', 'always'];
       const cleanMode = allowedModes.includes(body.voiceMode) ? body.voiceMode : 'off';
       const cleanProvider = ['elevenlabs', 'openai'].includes(body.ttsProvider) ? body.ttsProvider : 'elevenlabs';
       const cleanVoice = String(body.ttsVoice || '').trim();
+      const allowedModels = ['eleven_flash_v2_5', 'eleven_multilingual_v2', 'eleven_turbo_v2_5'];
+      const cleanModel = allowedModels.includes(body.ttsModel) ? body.ttsModel : '';
+      const allowedProfiles = ['calido_proactivo', 'ejecutivo_sobrio', 'cercano_barrio', 'personalizado'];
+      const cleanProfile = allowedProfiles.includes(body.voiceProfile) ? body.voiceProfile : 'calido_proactivo';
+      const parseBound = (v, min, max) => {
+        if (v === '' || v === null || v === undefined) return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.round(Math.min(max, Math.max(min, n)) * 100) / 100 : null;
+      };
+      const cleanStability = parseBound(body.ttsStability, 0.30, 0.85);
+      const cleanStyle = parseBound(body.ttsStyle, 0.0, 0.45);
+      const cleanSpeed = parseBound(body.ttsSpeed, 0.85, 1.15);
+      const cleanSalesStyle = String(body.salesStyle || '').trim().slice(0, 140);
       const cleanInstructions = String(body.ttsInstructions || '').trim();
 
       const currentConfig = tenant.agent_config && typeof tenant.agent_config === 'object'
@@ -783,10 +829,25 @@ export async function onRequestPost({ request, env }) {
       const nextTone = {
         ...(currentConfig.tone || {}),
         tts_provider: cleanProvider,
+        voice_profile: cleanProfile,
       };
 
       if (cleanVoice) nextTone.tts_voice = cleanVoice;
       else delete nextTone.tts_voice;
+
+      if (cleanModel) nextTone.tts_model = cleanModel;
+      else delete nextTone.tts_model;
+
+      if (cleanStability !== null) nextTone.tts_stability = cleanStability;
+      else delete nextTone.tts_stability;
+
+      if (cleanStyle !== null) nextTone.tts_style = cleanStyle;
+      else delete nextTone.tts_style;
+
+      if (cleanSpeed !== null) nextTone.tts_speed = cleanSpeed;
+      else delete nextTone.tts_speed;
+
+      if (cleanSalesStyle) nextTone.style = cleanSalesStyle;
 
       if (cleanInstructions) nextTone.tts_instructions = cleanInstructions;
       else delete nextTone.tts_instructions;
@@ -806,6 +867,12 @@ export async function onRequestPost({ request, env }) {
           mode: cleanMode,
           provider: cleanProvider,
           voice: cleanVoice,
+          model: cleanModel || env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5',
+          profile: cleanProfile,
+          stability: cleanStability,
+          style: cleanStyle,
+          speed: cleanSpeed,
+          sales_style: nextTone.style || '',
           instructions: cleanInstructions,
         },
       });

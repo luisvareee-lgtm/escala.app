@@ -203,17 +203,84 @@ export function shouldSendAsVoice({ mode, incomingMediaType, bubbles }) {
   return true;
 }
 
-async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, includeSpeed = true, timeoutMs = TTS_TIMEOUT_MS) {
-  // Calibración v52.5: en eleven_flash_v2_5 style debe ser 0 y stability ~0.58 para evitar muletillas ("eh"),
-  // distorsiones fonéticas y cortes en la última sílaba; sin optimize_streaming_latency porque descargamos el audio completo.
-  const isFastModel = /flash|turbo/i.test(modelId);
-  const voiceSettings = {
-    stability: isFastModel ? 0.58 : 0.50,
+export const VOICE_PROFILES = {
+  calido_proactivo: {
+    label: 'Cálido y proactivo (equilibrado para todos los rubros)',
+    stability_fast: 0.52,
+    stability_multi: 0.44,
+    similarity_boost: 0.80,
+    style_multi: 0.18,
+    speed: 0.96,
+    openai_instructions:
+      'Hablá en español argentino rioplatense (Buenos Aires), con voz cálida, cercana, amable y sonrisa natural —como una asesora comercial con experiencia que escucha y ayuda sin apurar— con pausas suaves en las comas y entonación conversacional.',
+  },
+  ejecutivo_sobrio: {
+    label: 'Ejecutivo y sobrio (inmobiliaria, desarrolladoras y estudio jurídico)',
+    stability_fast: 0.60,
+    stability_multi: 0.52,
+    similarity_boost: 0.82,
+    style_multi: 0.10,
+    speed: 0.95,
+    openai_instructions:
+      'Hablá en español argentino rioplatense (Buenos Aires), con voz serena, cálida, profesional y confiable, tono consultivo y pausado al explicar cifras, plazos y detalles importantes.',
+  },
+  cercano_barrio: {
+    label: 'Cercano y ágil (gastronomía, barbería, estética y comercio)',
+    stability_fast: 0.48,
+    stability_multi: 0.40,
     similarity_boost: 0.78,
-    style: isFastModel ? 0.0 : 0.15,
+    style_multi: 0.22,
+    speed: 0.99,
+    openai_instructions:
+      'Hablá en español argentino rioplatense (Buenos Aires), con voz simpática, ágil, cercana y súper natural de mostrador, como alguien con buena onda que atiende un local de barrio.',
+  },
+};
+
+function clampNum(v, min, max, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, n)) * 100) / 100;
+}
+
+function resolveElevenVoiceSettings(voiceConfig = {}, modelId = 'eleven_flash_v2_5') {
+  const isFastModel = /flash|turbo/i.test(modelId);
+  const profileKey = VOICE_PROFILES[voiceConfig.profile] ? voiceConfig.profile : 'calido_proactivo';
+  const preset = VOICE_PROFILES[profileKey];
+
+  const defaultStability = isFastModel ? preset.stability_fast : preset.stability_multi;
+  const stability = voiceConfig.stability !== undefined && voiceConfig.stability !== null && voiceConfig.stability !== ''
+    ? clampNum(voiceConfig.stability, 0.30, 0.85, defaultStability)
+    : defaultStability;
+
+  const rawStyle = voiceConfig.style !== undefined && voiceConfig.style !== null && voiceConfig.style !== ''
+    ? clampNum(voiceConfig.style, 0.0, 0.45, preset.style_multi)
+    : preset.style_multi;
+  // En Flash/Turbo v2.5 mantenemos style en 0.0 para evitar muletillas/distorsiones; en Multilingual v2 aplica calidez plena
+  const style = isFastModel ? 0.0 : rawStyle;
+
+  const speed = voiceConfig.speed !== undefined && voiceConfig.speed !== null && voiceConfig.speed !== ''
+    ? clampNum(voiceConfig.speed, 0.85, 1.15, preset.speed)
+    : preset.speed;
+
+  return {
+    stability,
+    similarity_boost: preset.similarity_boost,
+    style,
+    use_speaker_boost: true,
+    speed,
+  };
+}
+
+async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, voiceConfig = {}, includeSpeed = true, timeoutMs = TTS_TIMEOUT_MS) {
+  const isFastModel = /flash|turbo/i.test(modelId);
+  const settings = resolveElevenVoiceSettings(voiceConfig, modelId);
+  const voiceSettings = {
+    stability: settings.stability,
+    similarity_boost: settings.similarity_boost,
+    style: settings.style,
     use_speaker_boost: true,
   };
-  if (includeSpeed) voiceSettings.speed = 0.97;
+  if (includeSpeed) voiceSettings.speed = settings.speed;
 
   const payload = {
     text,
@@ -246,11 +313,12 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
     if (!env.ELEVENLABS_API_KEY) return { ok: false, error: 'Falta ELEVENLABS_API_KEY' };
     const voiceId = voiceConfig.voice || env.ELEVENLABS_VOICE_ID;
     if (!voiceId) return { ok: false, error: 'Falta ELEVENLABS_VOICE_ID' };
-    // Flash v2.5 responde en <1s en español vs 4-7s de multilingual_v2
-    const modelId = env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5';
+    const preferredModel = String(voiceConfig.model || env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5').trim();
+    const isMulti = /multilingual/i.test(preferredModel);
+    const firstTimeout = isMulti ? 5200 : TTS_TIMEOUT_MS;
 
-    try {
-      let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, modelId, text, 'opus_48000_64', true, TTS_TIMEOUT_MS);
+    const tryModel = async (mdl, tout) => {
+      let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'opus_48000_64', voiceConfig, true, tout);
       if (res.ok) {
         return {
           ok: true,
@@ -258,12 +326,11 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
           mimeType: 'audio/ogg',
           filename: 'nota-voz.ogg',
           isVoiceNote: true,
+          modelUsed: mdl,
         };
       }
-
       if (res.status === 400 || res.status === 403 || res.status === 422) {
-        // Fallback rápido a mp3 con timeout corto (3.5s) para no colgar Cloudflare
-        res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, modelId, text, 'mp3_44100_128', false, 3500);
+        res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, false, 3500);
         if (res.ok) {
           return {
             ok: true,
@@ -271,13 +338,30 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
             mimeType: 'audio/mpeg',
             filename: 'nota-voz.mp3',
             isVoiceNote: false,
+            modelUsed: mdl,
           };
         }
       }
+      return { ok: false, error: `ElevenLabs ${res.status} (${mdl}): ${(await res.text()).slice(0, 180)}` };
+    };
 
-      return { ok: false, error: `ElevenLabs ${res.status}: ${(await res.text()).slice(0, 180)}` };
+    try {
+      const first = await tryModel(preferredModel, firstTimeout);
+      if (first.ok) return first;
+      // Si eligieron Multilingual v2 y falló, respaldar automáticamente en Flash v2.5 para no perder el audio
+      if (isMulti) {
+        const fb = await tryModel('eleven_flash_v2_5', 3500);
+        if (fb.ok) return fb;
+      }
+      return first;
     } catch (err) {
-      return { ok: false, error: err.name === 'AbortError' ? 'ElevenLabs timeout (>5s)' : err.message };
+      if (isMulti) {
+        try {
+          const fb = await tryModel('eleven_flash_v2_5', 3500);
+          if (fb.ok) return fb;
+        } catch {}
+      }
+      return { ok: false, error: err.name === 'AbortError' ? 'ElevenLabs timeout' : err.message };
     }
   }
 
@@ -298,7 +382,7 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
             input: text,
             instructions:
               voiceConfig.instructions ||
-              'Hablá en español argentino rioplatense (Buenos Aires), con tono cálido, amigable, tranquilo y consultivo —como un buen asesor de confianza, sin apurar ni sonar robótico— haciendo pausas naturales en las comas y al mencionar precios u horarios.',
+              (VOICE_PROFILES[voiceConfig.profile]?.openai_instructions || VOICE_PROFILES.calido_proactivo.openai_instructions),
             response_format: 'opus',
           }),
         },

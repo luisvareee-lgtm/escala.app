@@ -166,8 +166,14 @@ export async function onRequestGet({ request, env }) {
       access_role: auth.role,
       voice_config: {
         mode: cfg.modules_enabled?.voice_replies || 'off',
-        provider: cfg.tone?.tts_provider || 'elevenlabs',
+        provider: cfg.tone?.tts_provider || env.TTS_PROVIDER || 'elevenlabs',
         voice: cfg.tone?.tts_voice || '',
+        model: cfg.tone?.tts_model || env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5',
+        profile: cfg.tone?.voice_profile || 'calido_proactivo',
+        stability: cfg.tone?.tts_stability ?? null,
+        style: cfg.tone?.tts_style ?? null,
+        speed: cfg.tone?.tts_speed ?? null,
+        sales_style: cfg.tone?.style || '',
         instructions: cfg.tone?.tts_instructions || '',
       },
       review_config: {
