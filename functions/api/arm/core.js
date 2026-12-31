@@ -1452,7 +1452,7 @@ async function analyzeIncomingMedia(env, tenant, media, candidateQueue) {
 
   for (const model of candidateQueue) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
     const genConfig = { temperature: 0.1 };
@@ -1574,7 +1574,7 @@ async function executeArmTool(env, toolName, args, ctx) {
       ...(isInmoTenant(ctx.tenant)
         ? {
             strict_note:
-              'Usá ÚNICAMENTE los datos escritos en estos ítems. NO inventes barrio, cercanía, cochera, m², cocina ni placards que no figuren acá. Si un ítem tiene media_urls con fotos, podés usar send_verified_media; si pide ficha o PDF, usá send_property_sheet_pdf.',
+              'Usá ÚNICAMENTE los datos escritos en estos ítems. NUNCA asumas ni afirmes que una propiedad está en el barrio/ciudad que pidió el cliente (ej. Capital) si esa zona NO figura escrita en el título o descripción. NO inventes cochera, m², cocina ni placards. Si tiene fotos en media_urls usá send_verified_media; si pide ficha o PDF usá send_property_sheet_pdf.',
           }
         : {}),
     });
@@ -2980,7 +2980,8 @@ MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR CÁLIDO Y HUMANO):
 - Tu respuesta se va a convertir en nota de voz real.
 - Cuando respondas consultas generales, horarios, orientación o hasta 2 precios (sin links ni CBU):
   * Escribí UNA SOLA burbuja fluida y cálida (sin usar "|||") de máximo 380 caracteres (~18 segundos de audio).
-  * Hablá pausado, amable y respetuoso —como un buen asesor de confianza— usando comas para respirar y cerrando siempre cada frase con cortesía completa (JAMÁS termines cortante tipo "¿o qué?").
+  * Hablá pausado, amable y respetuoso —como un buen asesor de confianza— usando comas para respirar y cerrando siempre cada frase con cortesía completa.
+  * Evitá palabras que el audio pronuncia mal o suenan robóticas: NO uses "chusmees", "chequees", "tipología" ni "Entendido,"; preferí "mires tranquilo", "revises", "ese tipo de propiedad".
   * Sin guiones, sin paréntesis, sin códigos SKU ni listas con viñetas.
 - Excepción inteligente: si tenés que pasar 3 o más precios, un link o datos bancarios, escribilo ordenado en texto.
 `
@@ -4505,7 +4506,7 @@ export async function runArmOrchestrator(env, input) {
       if (round > 0) await sleep(550);
       for (const candidateModel of candidateQueue) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 7500);
+        const timeoutId = setTimeout(() => controller.abort(), 10500);
         try {
           const res = await fetch(endpoint, {
             method: 'POST',

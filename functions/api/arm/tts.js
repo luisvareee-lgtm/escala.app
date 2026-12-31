@@ -142,7 +142,19 @@ export function cleanTextForSpeech(bubbles) {
     return Number.isFinite(val) && val <= 999999999 ? numberToSpanishWords(val, false) : m.replace(/\./g, '');
   });
 
+  // Reemplazos fonéticos anti-errores de TTS en español argentino (evita "chusmees" -> "choferes")
   text = text
+    .replace(/\bchusmees\b/gi, 'mires')
+    .replace(/\bchusmear\b/gi, 'mirar')
+    .replace(/\bchusme[aá]s\b/gi, 'mirás')
+    .replace(/\bchequees\b/gi, 'revises')
+    .replace(/\bchequear\b/gi, 'revisar')
+    .replace(/\bPDF\b/g, 'pe de efe')
+    .replace(/\bWhatsApp\b/gi, 'guasap')
+    .replace(/\bCABA\b/g, 'Capital')
+    .replace(/\bICL\b/g, 'índice de alquiler')
+    .replace(/\bUVA\b/g, 'uva')
+    .replace(/\bROI\b/g, 'retorno anual')
     .replace(/\b1\s*m[3³]\b/gi, 'un metro cúbico')
     .replace(/\b(\d+)\s*m[3³]\b/gi, '$1 metros cúbicos')
     .replace(/\b1\s*m[2²]\b/gi, 'un metro cuadrado')
@@ -192,14 +204,16 @@ export function shouldSendAsVoice({ mode, incomingMediaType, bubbles }) {
 }
 
 async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, includeSpeed = true, timeoutMs = TTS_TIMEOUT_MS) {
-  // Calibración v52.4: voz más cálida, humana y expresiva (menos robótica y sin cortes secos al final)
+  // Calibración v52.5: en eleven_flash_v2_5 style debe ser 0 y stability ~0.58 para evitar muletillas ("eh"),
+  // distorsiones fonéticas y cortes en la última sílaba; sin optimize_streaming_latency porque descargamos el audio completo.
+  const isFastModel = /flash|turbo/i.test(modelId);
   const voiceSettings = {
-    stability: 0.46,
-    similarity_boost: 0.80,
-    style: 0.16,
+    stability: isFastModel ? 0.58 : 0.50,
+    similarity_boost: 0.78,
+    style: isFastModel ? 0.0 : 0.15,
     use_speaker_boost: true,
   };
-  if (includeSpeed) voiceSettings.speed = 0.98;
+  if (includeSpeed) voiceSettings.speed = 0.97;
 
   const payload = {
     text,
@@ -207,12 +221,12 @@ async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, incl
     voice_settings: voiceSettings,
   };
 
-  if (/flash|turbo/i.test(modelId)) {
+  if (isFastModel) {
     payload.language_code = 'es';
   }
 
   return fetchWithTimeout(
-    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}&optimize_streaming_latency=2`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`,
     {
       method: 'POST',
       headers: {
