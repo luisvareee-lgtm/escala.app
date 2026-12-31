@@ -379,14 +379,29 @@
       box.textContent = 'Cargá un presupuesto o seleccioná una propiedad de la cartera para simular el plan.';
       return;
     }
+    const cfg = state.config || {};
     if (op === 'alquiler') {
-      box.innerHTML = `Alquiler base: <b>${esc(fmtMoney(price, cur))}/mes</b> · Ingreso ref. (mes + depósito): <b>${esc(fmtMoney(price * 2, cur))}</b>`;
+      const depM = Number(cfg.rent_deposit_months ?? 1);
+      const comM = Number(cfg.rent_commission_months ?? 1);
+      const rep = Math.round(Number(cfg.rent_reports_fee ?? 35000));
+      const dep = Math.round(price * depM);
+      const com = Math.round(price * comM);
+      const totalIn = price + dep + com + rep;
+      box.innerHTML = `Alquiler: <b>${esc(fmtMoney(price, cur))}/mes</b> · Depósito (${depM}m): ${esc(fmtMoney(dep, cur))} · Hon. (${comM}m): ${esc(fmtMoney(com, cur))}${rep > 0 ? ` · Inf.: ${esc(fmtMoney(rep, cur))}` : ''}<br/><b style="color:var(--emerald-ink);">Total estimado para ingresar: ${esc(fmtMoney(totalIn, cur))}</b>`;
       return;
     }
     const anticipo = Math.round((price * pct) / 100);
     const saldo = Math.max(0, price - anticipo);
     const cuota = Math.round(saldo / inst);
-    box.innerHTML = `Valor: <b>${esc(fmtMoney(price, cur))}</b> · Anticipo (${pct}%): <b style="color:var(--gold);">${esc(fmtMoney(anticipo, cur))}</b><br/>Saldo: ${esc(fmtMoney(saldo, cur))} en <b>${inst} cuotas de ${esc(fmtMoney(cuota, cur))}</b>`;
+    let roiHtml = '';
+    if (op === 'pozo' && Number(cfg.pozo_roi_annual_pct) > 0) {
+      const roiPct = Number(cfg.pozo_roi_annual_pct || 7.5);
+      const appPct = Number(cfg.pozo_appreciation_pct || 18);
+      const monthlyR = Math.round((price * roiPct) / 100 / 12);
+      const estEnd = Math.round(price * (1 + appPct / 100));
+      roiHtml = `<br/><span style="color:var(--emerald-ink);">Inversor (${roiPct}% ROI): ~<b>${esc(fmtMoney(monthlyR, cur))}/mes</b> · Entrega (+${appPct}%): <b>${esc(fmtMoney(estEnd, cur))}</b></span>`;
+    }
+    box.innerHTML = `Valor: <b>${esc(fmtMoney(price, cur))}</b> · Anticipo (${pct}%): <b style="color:var(--gold);">${esc(fmtMoney(anticipo, cur))}</b><br/>Saldo: ${esc(fmtMoney(saldo, cur))} en <b>${inst} cuotas de ${esc(fmtMoney(cuota, cur))}</b>${roiHtml}`;
   }
 
   function openDealDrawer(dealId) {
@@ -485,6 +500,14 @@
       if ($('cfgDownPct')) $('cfgDownPct').value = String(c.default_down_payment_pct || 35);
       if ($('cfgInst')) $('cfgInst').value = String(c.default_installments || 36);
       if ($('cfgAdvisors')) $('cfgAdvisors').value = (c.advisors || []).join(', ');
+      if ($('cfgRentDep')) $('cfgRentDep').value = String(c.rent_deposit_months ?? 1);
+      if ($('cfgRentCom')) $('cfgRentCom').value = String(c.rent_commission_months ?? 1);
+      if ($('cfgRentRep')) $('cfgRentRep').value = String(c.rent_reports_fee ?? 35000);
+      if ($('cfgRentAdj')) $('cfgRentAdj').value = c.rent_adjustment_label || 'ICL cuatrimestral';
+      if ($('cfgPozoRoi')) $('cfgPozoRoi').value = String(c.pozo_roi_annual_pct ?? 7.5);
+      if ($('cfgPozoApp')) $('cfgPozoApp').value = String(c.pozo_appreciation_pct ?? 18);
+      if ($('cfgAlertWa')) $('cfgAlertWa').value = c.advisor_alert_whatsapp || '';
+      if ($('cfgLeadTpl')) $('cfgLeadTpl').value = c.leadgen_wa_template || '';
       if ($('cfgCapiEn')) $('cfgCapiEn').checked = Boolean(c.meta_capi?.enabled);
       if ($('cfgPixel')) $('cfgPixel').value = c.meta_capi?.pixel_id || '';
       if ($('cfgTestCode')) $('cfgTestCode').value = c.meta_capi?.test_event_code || '';
@@ -726,7 +749,24 @@
         if (btn) btn.disabled = false;
       }
     };
-    on('btnFireCapiLead', 'click', () => fireManualCapi('Lead', 'btnFireCapiLead'));
+    on('btnAlertAdvisorWa', 'click', async () => {
+      if (!state.selectedDealId) return;
+      const btn = $('btnAlertAdvisorWa');
+      if (btn) { btn.disabled = true; btn.textContent = 'Enviando aviso...'; }
+      try {
+        await apiInmo('/api/arm/inmo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'alert_advisor_wa', deal_id: state.selectedDealId }),
+        });
+        showToast('Ficha + link directo wa.me enviados al WhatsApp del asesor.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error', 5500);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📲 Enviar ficha + link wa.me al asesor'; }
+      }
+    });
+        on('btnFireCapiLead', 'click', () => fireManualCapi('Lead', 'btnFireCapiLead'));
     on('btnFireCapiSched', 'click', () => fireManualCapi('Schedule', 'btnFireCapiSched'));
 
     // New Deal Modal
@@ -851,6 +891,14 @@
             default_down_payment_pct: Number($('cfgDownPct')?.value || 35),
             default_installments: Number($('cfgInst')?.value || 36),
             advisors_csv: $('cfgAdvisors')?.value?.trim() || '',
+            rent_deposit_months: Number($('cfgRentDep')?.value ?? 1),
+            rent_commission_months: Number($('cfgRentCom')?.value ?? 1),
+            rent_reports_fee: Number($('cfgRentRep')?.value ?? 35000),
+            rent_adjustment_label: $('cfgRentAdj')?.value?.trim() || 'ICL cuatrimestral',
+            pozo_roi_annual_pct: Number($('cfgPozoRoi')?.value ?? 7.5),
+            pozo_appreciation_pct: Number($('cfgPozoApp')?.value ?? 18),
+            advisor_alert_whatsapp: $('cfgAlertWa')?.value?.trim() || '',
+            leadgen_wa_template: $('cfgLeadTpl')?.value?.trim() || '',
             capi_enabled: Boolean($('cfgCapiEn')?.checked),
             capi_pixel_id: $('cfgPixel')?.value?.trim() || '',
             capi_access_token: $('cfgCapiToken')?.value?.trim() || '',

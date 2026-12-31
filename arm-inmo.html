@@ -1043,6 +1043,9 @@
             <button type="button" class="btn-gold btn-sm" id="btnDownloadSheetPdf" style="flex:1;">Descargar Ficha PDF</button>
             <button type="button" class="btn-emerald btn-sm" id="btnSendSheetWa" style="flex:1;">Enviar plan por WA</button>
           </div>
+          <button type="button" class="btn-sm" id="btnAlertAdvisorWa" style="width:100%;border-color:var(--gold-border);color:var(--gold);">
+            📲 Enviar ficha + link wa.me al asesor
+          </button>
         </div>
 
         <!-- Meta Conversions API Events -->
@@ -1153,6 +1156,26 @@
         <input id="cfgAdvisors" type="text" placeholder="Ej: Martín, Sofía, Diego" />
       </div>
 
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:12px;font-weight:800;color:var(--emerald-ink);">Fórmula de ingreso en Alquileres &amp; Proyección Inversor Pozo</div>
+        <div class="grid-2">
+          <div class="field"><label for="cfgRentDep">Depósito (meses)</label><input id="cfgRentDep" type="number" min="0" max="3" step="0.5" value="1" /></div>
+          <div class="field"><label for="cfgRentCom">Honorarios / Comisión (meses)</label><input id="cfgRentCom" type="number" min="0" max="3" step="0.5" value="1" /></div>
+          <div class="field"><label for="cfgRentRep">Gastos informes / sellado ($)</label><input id="cfgRentRep" type="number" min="0" step="5000" value="35000" /></div>
+          <div class="field"><label for="cfgRentAdj">Ajuste de contrato</label><input id="cfgRentAdj" type="text" value="ICL cuatrimestral" /></div>
+          <div class="field"><label for="cfgPozoRoi">Renta anual est. Pozo (% ROI)</label><input id="cfgPozoRoi" type="number" min="0" max="25" step="0.5" value="7.5" /></div>
+          <div class="field"><label for="cfgPozoApp">Plusvalía est. en obra (%)</label><input id="cfgPozoApp" type="number" min="0" max="60" step="1" value="18" /></div>
+        </div>
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:12px;font-weight:800;color:var(--gold);">Alertas al Asesor &amp; Formularios Meta Lead Ads (leadgen)</div>
+        <div class="grid-2">
+          <div class="field"><label for="cfgAlertWa">WhatsApp alertas de leads (con link wa.me)</label><input id="cfgAlertWa" type="text" placeholder="Ej: 54911..." /></div>
+          <div class="field"><label for="cfgLeadTpl">Plantilla WA para Lead Ads (opcional)</label><input id="cfgLeadTpl" type="text" placeholder="Ej: hola_lead_inmo" /></div>
+        </div>
+      </div>
+
       <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:9px;">
         <div style="font-size:12px;font-weight:800;color:var(--blue-ink);">Meta Conversions API (CAPI) — Entrena tus campañas de Meta Ads</div>
         <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;">
@@ -1178,6 +1201,6 @@
     </form>
   </div>
 
-  <script src="/arm-inmo.js?v=52" defer></script>
+  <script src="/arm-inmo.js?v=52.3" defer></script>
 </body>
 </html>
