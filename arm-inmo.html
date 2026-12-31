@@ -586,6 +586,10 @@
     }
     .mini-pill.capi { background: var(--blue-soft); color: var(--blue-ink); border-color: rgba(59, 130, 246, 0.3); }
     .mini-pill.visit { background: var(--gold-soft); color: var(--gold); border-color: var(--gold-border); }
+    .mini-pill.sla { background: var(--rose-soft); color: var(--rose-ink); border-color: rgba(244, 63, 94, 0.45); animation: livePulse 2s infinite; }
+    .smart-chip.sla-alert { background: var(--rose-soft); border-color: rgba(244, 63, 94, 0.48); color: var(--rose-ink); }
+    .dossier-row { display:flex; align-items:flex-start; gap:8px; font-size:12px; padding:6px 8px; border-radius:8px; background:var(--surface-solid); border:1px solid var(--border); cursor:pointer; }
+    .dossier-row input { width:auto; margin-top:2px; accent-color:var(--emerald); }
     .d-adv-btn {
       width: 26px;
       height: 26px;
@@ -807,6 +811,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           <span>Inbox</span>
         </a>
+        <button type="button" class="btn-sm hidden" id="btnOpenRadar" style="border-color:rgba(16,185,129,0.4);color:var(--emerald-ink);">🎯 Radar (<span id="radarTopCnt">0</span>)</button>
         <button type="button" class="btn-sm hidden" id="btnOpenProps">Propiedades</button>
         <button type="button" class="btn-gold btn-sm hidden" id="btnOpenNewDeal">+ Oportunidad</button>
         <button type="button" class="btn-sm hidden" id="btnOpenConfig">Config</button>
@@ -878,7 +883,9 @@
 
           <button type="button" class="smart-chip" id="chipVip">★ VIP</button>
           <button type="button" class="smart-chip" id="chipBant">✓ BANT ≥70%</button>
+          <button type="button" class="smart-chip" id="chipSla">🔥 SLA (<span id="slaChipCnt">0</span>)</button>
           <button type="button" class="smart-chip" id="chipClosed">Ver cerrados</button>
+          <button type="button" class="btn-sm hidden" id="btnRunSlaSweep" style="border-color:rgba(244,63,94,0.45);color:var(--rose-ink);" title="Alertar al broker y rotar leads con SLA vencido">⚡ Alertar SLA</button>
         </div>
 
         <div class="toolbar-right">
@@ -999,7 +1006,10 @@
             </div>
             <div class="field">
               <label for="drAdvisor">Asesor asignado</label>
-              <input id="drAdvisor" type="text" placeholder="Nombre del asesor" />
+              <div style="display:flex;gap:5px;">
+                <input id="drAdvisor" type="text" placeholder="Nombre del asesor" style="flex:1;" />
+                <button type="button" class="btn-sm" id="btnRotateAdvisor" title="Asignar siguiente asesor por ruleta">🔁</button>
+              </div>
             </div>
           </div>
           <div class="field">
@@ -1046,6 +1056,35 @@
           <button type="button" class="btn-sm" id="btnAlertAdvisorWa" style="width:100%;border-color:var(--gold-border);color:var(--gold);">
             📲 Enviar ficha + link wa.me al asesor
           </button>
+        </div>
+
+        <!-- Carpeta Documental OCR de Alquileres (Etapa 2 · v53) -->
+        <div class="drawer-section" id="drDossierSection">
+          <div class="drawer-sec-title">
+            <span>Carpeta Documental Alquiler (OCR)</span>
+            <span id="drDossierBadge" style="color:var(--amber-ink);">0/4 docs</span>
+          </div>
+          <div id="drDossierList" style="display:flex;flex-direction:column;gap:6px;"></div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="drDossierIncome">Ingreso neto comprobado ($)</label>
+              <input id="drDossierIncome" type="number" min="0" step="50000" placeholder="Ej: 1800000" />
+            </div>
+            <div class="field">
+              <label for="drDossierStatus">Estado de carpeta</label>
+              <select id="drDossierStatus">
+                <option value="pendiente">Pendiente</option>
+                <option value="en_revision">En revisión</option>
+                <option value="aprobada">Aprobada ✓</option>
+                <option value="observada">Observada</option>
+              </select>
+            </div>
+          </div>
+          <div id="drIncomeRatioBox" style="font-size:12px;color:var(--muted);padding:7px 9px;border-radius:8px;background:var(--surface-solid);border:1px solid var(--border);"></div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <button type="button" class="btn-primary btn-sm" id="btnSaveDossier" style="flex:1;">Guardar carpeta</button>
+            <button type="button" class="btn-emerald btn-sm" id="btnAskMissingDocsWa" style="flex:1;">Pedir faltantes WA</button>
+          </div>
         </div>
 
         <!-- Meta Conversions API Events -->
@@ -1175,6 +1214,14 @@
           <div class="field"><label for="cfgAlertWa">WhatsApp alertas de leads (con link wa.me)</label><input id="cfgAlertWa" type="text" placeholder="Ej: 54911..." /></div>
           <div class="field"><label for="cfgLeadTpl">Plantilla WA para Lead Ads (opcional)</label><input id="cfgLeadTpl" type="text" placeholder="Ej: hola_lead_inmo" /></div>
         </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;margin-top:4px;">
+          <input id="cfgRrEnabled" type="checkbox" checked style="width:auto;" />
+          Ruleta automática de asesores (formato opcional: Nombre:WhatsApp:venta/alquiler)
+        </label>
+        <div class="grid-2">
+          <div class="field"><label for="cfgSlaMin">SLA Anti-Lead Frío (minutos)</label><input id="cfgSlaMin" type="number" min="5" max="240" value="15" /></div>
+          <div class="field"><label for="cfgIncomeRatio">Ratio ingresos Alquiler (x veces)</label><input id="cfgIncomeRatio" type="number" min="1.5" max="6" step="0.5" value="3" /></div>
+        </div>
       </div>
 
       <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:9px;">
@@ -1202,6 +1249,25 @@
     </form>
   </div>
 
-  <script src="/arm-inmo.js?v=52.4" defer></script>
+
+  <!-- Modal: Radar de Cartera Dormida (Matching Inverso Automático · v53) -->
+  <div class="modal-backdrop hidden" id="radarBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:min(700px,96vw);">
+      <div class="modal-head">
+        <div>
+          <h3>🎯 Radar de Cartera Dormida</h3>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">Cruce automático entre tus propiedades activas y todos los interesados guardados</div>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseRadar">✕</button>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <select id="radarPropSel" style="flex:1;min-width:210px;"></select>
+        <span id="radarMatchCountBadge" class="mini-pill capi">0 cruces</span>
+      </div>
+      <div id="radarListBox" style="display:flex;flex-direction:column;gap:9px;"></div>
+    </div>
+  </div>
+
+  <script src="/arm-inmo.js?v=53" defer></script>
 </body>
 </html>
