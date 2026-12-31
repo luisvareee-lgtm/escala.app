@@ -7,6 +7,14 @@
     file: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
     checks: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 6 7 17 2 12"/><polyline points="22 10 13 19 11 17"/></svg>',
     clock: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    shield: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+    bell: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+    receipt: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
+    spark: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>',
+    play: '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+    check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    close: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    trend: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
   };
 
   function storageGet(key, fallback = '') {
@@ -1352,7 +1360,7 @@
     toggleHidden('btnResume', isClosed || (!isPaused && !openHandoff));
     const resumeBtn = $('btnResume');
     if (resumeBtn && !isClosed) {
-      resumeBtn.textContent = (!isPaused && openHandoff) ? '✓ Resolver aviso' : 'Activar bot';
+      resumeBtn.textContent = (!isPaused && openHandoff) ? 'Resolver aviso' : 'Activar bot';
     }
     const archBtn = $('btnArchive');
     if (archBtn) {
@@ -1552,7 +1560,148 @@
     }
   }
 
+
+  // --- Motor de Vista Previa de Voz Studio (Web Audio API + Raw Binary MP3 · 100% Android/iOS/Desktop) ---
+  const vpEngine = {
+    ctx: null,
+    buffer: null,
+    source: null,
+    playing: false,
+    startedAt: 0,
+    offset: 0,
+    rafId: null,
+  };
+
+  function fmtSec(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  function ensureAudioContextUnlocked() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!vpEngine.ctx) vpEngine.ctx = new AC();
+    if (vpEngine.ctx.state === 'suspended') {
+      vpEngine.ctx.resume().catch(() => {});
+    }
+    return vpEngine.ctx;
+  }
+
+  function updateVpUi(curSec, durSec, isPlaying) {
+    const card = $('voicePlayerCard');
+    if (card) card.classList.toggle('playing', Boolean(isPlaying));
+    toggleHidden('vpIconPlay', Boolean(isPlaying));
+    toggleHidden('vpIconPause', !isPlaying);
+    setText('vpTimeLabel', `${fmtSec(curSec)} / ${fmtSec(durSec)}`);
+    const fill = $('vpProgressFill');
+    if (fill) {
+      const pct = durSec > 0 ? Math.min(100, Math.max(0, (curSec / durSec) * 100)) : 0;
+      fill.style.width = `${pct.toFixed(1)}%`;
+    }
+  }
+
+  function stopVpAudio(resetOffset = true) {
+    if (vpEngine.rafId) { cancelAnimationFrame(vpEngine.rafId); vpEngine.rafId = null; }
+    if (vpEngine.source) {
+      try { vpEngine.source.onended = null; vpEngine.source.stop(); } catch {}
+      vpEngine.source = null;
+    }
+    if (vpEngine.playing && vpEngine.ctx && !resetOffset) {
+      vpEngine.offset = Math.min(vpEngine.buffer?.duration || 0, Math.max(0, vpEngine.ctx.currentTime - vpEngine.startedAt));
+    } else if (resetOffset) {
+      vpEngine.offset = 0;
+    }
+    vpEngine.playing = false;
+    updateVpUi(vpEngine.offset, vpEngine.buffer?.duration || 0, false);
+  }
+
+  function startVpAudio(fromSec = null) {
+    const ctx = ensureAudioContextUnlocked();
+    if (!ctx || !vpEngine.buffer) return false;
+    stopVpAudio(false);
+    const dur = vpEngine.buffer.duration || 0;
+    let startPos = fromSec !== null ? fromSec : vpEngine.offset;
+    if (startPos >= dur - 0.08) startPos = 0;
+    const src = ctx.createBufferSource();
+    src.buffer = vpEngine.buffer;
+    src.connect(ctx.destination);
+    vpEngine.source = src;
+    vpEngine.startedAt = ctx.currentTime - startPos;
+    vpEngine.offset = startPos;
+    vpEngine.playing = true;
+
+    src.onended = () => {
+      if (vpEngine.source === src) {
+        vpEngine.source = null;
+        vpEngine.playing = false;
+        vpEngine.offset = 0;
+        if (vpEngine.rafId) { cancelAnimationFrame(vpEngine.rafId); vpEngine.rafId = null; }
+        updateVpUi(0, dur, false);
+      }
+    };
+
+    try {
+      src.start(0, startPos);
+    } catch {
+      vpEngine.playing = false;
+      return false;
+    }
+
+    const tick = () => {
+      if (!vpEngine.playing || !vpEngine.ctx) return;
+      const cur = Math.min(dur, Math.max(0, vpEngine.ctx.currentTime - vpEngine.startedAt));
+      updateVpUi(cur, dur, true);
+      vpEngine.rafId = requestAnimationFrame(tick);
+    };
+    tick();
+    return true;
+  }
+
+  function moveInboxTabIndicator() {
+    const bar = $('sidebarTabsBar');
+    const ind = $('sidebarTabsIndicator');
+    if (!bar || !ind) return;
+    const active = bar.querySelector('.tab.active');
+    if (!active) return;
+    ind.style.width = `${active.offsetWidth}px`;
+    ind.style.transform = `translateX(${active.offsetLeft - 3}px)`;
+  }
+
+  function buildDemandSparklineSvg(daysArr) {
+    const list = Array.isArray(daysArr) ? daysArr : [];
+    if (list.length < 2) return '';
+    const W = 260;
+    const H = 44;
+    const padX = 8;
+    const padY = 6;
+    const maxVal = Math.max(1, ...list.map((d) => Number(d.count) || 0));
+    const pts = list.map((d, i) => {
+      const x = padX + (i / (list.length - 1)) * (W - padX * 2);
+      const y = H - padY - ((Number(d.count) || 0) / maxVal) * (H - padY * 2);
+      return [x, y];
+    });
+    const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${H} L${pts[0][0].toFixed(1)},${H} Z`;
+    const dots = pts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.6" fill="#10b981" stroke="var(--surface)" stroke-width="1.2"/>`).join('');
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:46px;overflow:visible;" aria-hidden="true">
+        <defs>
+          <linearGradient id="armSpkGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#10b981" stop-opacity="0.28"/>
+            <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        <path d="${areaD}" fill="url(#armSpkGrad)"/>
+        <path d="${lineD}" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        ${dots}
+      </svg>
+    `;
+  }
+
   function closeVoiceModal() {
+    stopVpAudio(true);
     const player = $('voicePreviewPlayer');
     if (player) { try { player.pause(); } catch {} }
     toggleHidden('voiceModalBackdrop', true);
@@ -1594,6 +1743,7 @@
       toggleHidden('appMain', false);
       toggleHidden('headerControls', false);
       toggleHidden('liveBadge', false);
+      requestAnimationFrame(moveInboxTabIndicator);
 
       if (state.timer) clearInterval(state.timer);
       state.timer = setInterval(() => {
@@ -1886,7 +2036,7 @@
       );
       const callBtn = $('btnQCallNext');
       if (callBtn && !callBtn.disabled) {
-        callBtn.textContent = isRest ? '▶ Llamar siguiente mesa' : '▶ Llamar siguiente';
+        callBtn.innerHTML = `${ICONS.play}<span>${isRest ? 'Llamar siguiente mesa' : 'Llamar siguiente'}</span>`;
       }
 
       // Poblar selector de sillas / tamaños de mesa
@@ -1985,7 +2135,7 @@
                 </div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="btn-emerald btn-sm q-btn-complete" data-id="${esc(t.id)}">✓ Terminar</button>
+                <button type="button" class="btn-emerald btn-sm q-btn-complete" data-id="${esc(t.id)}">${ICONS.check}<span>Terminar</span></button>
                 <button type="button" class="btn-ghost btn-sm q-btn-noshow" data-id="${esc(t.id)}" style="border:1px solid var(--border);">No vino</button>
               </div>
             </div>
@@ -2214,8 +2364,8 @@
       const isBill = c.type === 'bill';
       return `
         <div style="background:${isBill ? 'var(--amber-soft)' : 'var(--blue-soft)'};border:1px solid ${isBill ? 'rgba(245,158,11,0.45)' : 'rgba(59,130,246,0.45)'};border-radius:9px;padding:8px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span style="font-size:12.5px;font-weight:700;">${isBill ? '🧾' : '🔔'} Mesa ${esc(c.mesa)} · ${esc(c.reason)}</span>
-          <button type="button" class="btn-emerald btn-sm tbl-resolve-call" data-id="${esc(c.id)}">✓ Atendido</button>
+          <span style="font-size:12.5px;font-weight:700;">${isBill ? ICONS.receipt : ICONS.bell}<span>Mesa ${esc(c.mesa)} · ${esc(c.reason)}</span></span>
+          <button type="button" class="btn-emerald btn-sm tbl-resolve-call" data-id="${esc(c.id)}">${ICONS.check}<span>Atendido</span></button>
         </div>
       `;
     }).join('');
@@ -2485,7 +2635,7 @@
       if (badge) {
         if (st.flagged_count > 0) {
           badge.className = 'badge badge-rose';
-          badge.textContent = `🔐 ${st.flagged_count} alerta${st.flagged_count === 1 ? '' : 's'} · ${st.active_count || 0} act.`;
+          badge.innerHTML = `${ICONS.shield}<span>${st.flagged_count} alerta${st.flagged_count === 1 ? '' : 's'} · ${st.active_count || 0} act.</span>`;
         } else {
           badge.className = 'badge badge-emerald';
           badge.textContent = `${st.active_count || 0} activos · ${st.today_total || 0} hoy`;
@@ -2567,7 +2717,7 @@
       const html = [];
 
       if (flagged.length > 0) {
-        html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--rose-ink);">🔐 Retenidos por Antifraude (NO entraron a cocina)</div>');
+        html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--rose-ink);">Retenidos por Antifraude (NO entraron a cocina)</div>');
         for (const o of flagged) {
           const reasons = Array.isArray(o.fraud_reasons) ? o.fraud_reasons.join(' · ') : 'Superó umbral de seguridad';
           html.push(`
@@ -2579,8 +2729,8 @@
               <div style="font-size:12.5px;color:var(--text);">${esc(o.items_summary || '')}</div>
               <div style="font-size:11.5px;color:var(--amber-ink);"><b>Motivo:</b> ${esc(reasons)}</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="btn-emerald btn-sm tbl-btn-approve" data-id="${esc(o.id)}">✓ Aprobar y pasar a cocina</button>
-                <button type="button" class="btn-ghost btn-sm tbl-btn-reject" data-id="${esc(o.id)}" style="border:1px solid rgba(244,63,94,0.4);color:var(--rose-ink);">✕ Rechazar (falso)</button>
+                <button type="button" class="btn-emerald btn-sm tbl-btn-approve" data-id="${esc(o.id)}">${ICONS.check}<span>Aprobar → Cocina</span></button>
+                <button type="button" class="btn-ghost btn-sm tbl-btn-reject" data-id="${esc(o.id)}" style="border:1px solid rgba(244,63,94,0.4);color:var(--rose-ink);">${ICONS.close}<span>Rechazar</span></button>
               </div>
             </div>
           `);
@@ -2588,7 +2738,7 @@
       }
 
       if (pendingPay.length > 0 && curFlt === 'all') {
-        html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--amber-ink);">⏳ Por validar pago — Todavía NO entraron a cocina (${pendingPay.length})</div>`);
+        html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--amber-ink);">Por validar pago — Todavía NO entraron a cocina (${pendingPay.length})</div>`);
       }
 
       html.push(`<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:${flagged.length ? '4px' : '0'};">Comandas de hoy (${orders.length})</div>`);
@@ -2637,8 +2787,8 @@
                 </select>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-                ${isPendingPay ? `<button type="button" class="btn-emerald btn-sm tbl-btn-valpay" data-id="${esc(o.id)}">✓ Confirmar pago → Cocina</button>` : ''}
-                ${!isCancelled ? `<button type="button" class="btn-ghost btn-sm tbl-btn-discard" data-id="${esc(o.id)}" style="border:1px solid rgba(245,158,11,0.4);color:var(--amber-ink);">✕ Descartar</button>` : ''}
+                ${isPendingPay ? `<button type="button" class="btn-emerald btn-sm tbl-btn-valpay" data-id="${esc(o.id)}">${ICONS.check}<span>Confirmar pago → Cocina</span></button>` : ''}
+                ${!isCancelled ? `<button type="button" class="btn-ghost btn-sm tbl-btn-discard" data-id="${esc(o.id)}" style="border:1px solid rgba(245,158,11,0.4);color:var(--amber-ink);">${ICONS.close}<span>Descartar</span></button>` : ''}
                 <button type="button" class="btn-ghost btn-sm tbl-btn-delete" data-id="${esc(o.id)}" style="border:1px solid rgba(244,63,94,0.35);color:var(--rose-ink);">Eliminar</button>
               </div>
             </div>
@@ -2811,10 +2961,13 @@
       html.push('<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">');
       for (const c of cards) {
         html.push(`
-          <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 11px;">
-            <div style="font-size:11px;color:var(--muted);font-weight:600;">${esc(c.label)}</div>
-            <div style="font-size:21px;font-weight:800;color:var(--emerald-ink);line-height:1.15;margin:3px 0;">${esc(c.value)}</div>
-            <div style="font-size:11.5px;color:var(--text-soft);">${esc(c.detail)}</div>
+          <div class="studio-card">
+            <div class="studio-kpi-head">
+              <span style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:0.04em;">${esc(c.label)}</span>
+              <span class="studio-kpi-icon">${ICONS.trend}</span>
+            </div>
+            <div style="font-size:22px;font-weight:800;color:var(--strong);letter-spacing:-0.02em;line-height:1.2;margin:4px 0 2px;">${esc(c.value)}</div>
+            <div style="font-size:11.5px;color:var(--muted);">${esc(c.detail)}</div>
           </div>
         `);
       }
@@ -2940,9 +3093,11 @@
       const topHtml = Array.isArray(report.top_items) && report.top_items.length
         ? `<div style="font-size:11.5px;color:var(--text-soft);border-top:1px solid var(--border);padding-top:6px;"><b>Más pedidos:</b> ${report.top_items.map((t) => `${esc(t.name)} (${t.qty})`).join(' · ')}</div>`
         : '';
+      const sparkSvg = buildDemandSparklineSvg(pk.days || []);
       html.push(`
-        <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;">
+        <div class="studio-card" style="display:flex;flex-direction:column;gap:9px;">
           <div style="font-size:12px;color:var(--text-soft);">Fuerte: <b>${esc(pk.busiest_day)}</b> · Tranquilo: <b>${esc(pk.slowest_day)}</b> · Pico: <b>${esc(pk.peak_slot)}</b></div>
+          ${sparkSvg}
           <div style="display:flex;gap:6px;align-items:flex-end;">${barsHtml}</div>
           ${topHtml}
         </div>
@@ -3114,8 +3269,8 @@
             ` : ''}
             ${bdown.length ? `<div style="font-size:11px;color:var(--muted);line-height:1.35;">${bdown.map((l) => esc(l)).join('<br/>')}</div>` : ''}
             <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-              ${isPend ? `<button type="button" class="btn-emerald btn-sm leg-dl-val" data-id="${esc(d.id)}">✓ Validar cómputo</button>` : ''}
-              ${!isDone ? `<button type="button" class="btn-primary btn-sm leg-dl-done" data-id="${esc(d.id)}">✓ Escrito presentado</button>` : ''}
+              ${isPend ? `<button type="button" class="btn-emerald btn-sm leg-dl-val" data-id="${esc(d.id)}">${ICONS.check}<span>Validar cómputo</span></button>` : ''}
+              ${!isDone ? `<button type="button" class="btn-primary btn-sm leg-dl-done" data-id="${esc(d.id)}">${ICONS.check}<span>Escrito presentado</span></button>` : ''}
               <button type="button" class="btn-ghost btn-sm leg-dl-del" data-id="${esc(d.id)}" style="border:1px solid rgba(244,63,94,0.35);color:var(--rose-ink);">Eliminar</button>
             </div>
           </div>
@@ -3616,7 +3771,7 @@
         } catch (err) {
           showToast(err.message, 'error', 5500);
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = '✦ Asesor IA'; }
+          if (btn) { btn.disabled = false; btn.innerHTML = `${ICONS.spark}<span>Asesor IA</span>`; }
         }
       });
       on('btnResToggleBaseline', 'click', () => {
@@ -3950,7 +4105,7 @@
         } catch (err) {
           showToast(err.message, 'error', 4500);
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = '▶ Llamar siguiente'; }
+          if (btn) { btn.disabled = false; btn.innerHTML = `${ICONS.play}<span>Llamar siguiente</span>`; }
         }
       });
 
@@ -4427,50 +4582,103 @@
         syncVoiceModalFields();
       });
 
+      on('btnVpPlayToggle', 'click', () => {
+        if (vpEngine.playing) {
+          stopVpAudio(false);
+        } else if (vpEngine.buffer) {
+          startVpAudio();
+        }
+      });
+
+      on('vpProgressTrack', 'click', (e) => {
+        if (!vpEngine.buffer) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        const targetSec = ratio * (vpEngine.buffer.duration || 0);
+        startVpAudio(targetSec);
+      });
+
       on('btnPreviewVoice', 'click', async () => {
+        // Desbloquear AudioContext SINCRÓNICAMENTE dentro del toque del usuario (clave en Chrome Android e iOS Safari)
+        const ctx = ensureAudioContextUnlocked();
+        stopVpAudio(true);
+
         const btn = $('btnPreviewVoice');
-        if (btn) { btn.disabled = true; btn.textContent = 'Generando...'; }
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span>Generando...</span>'; }
         try {
-          const res = await apiPost('/api/arm/action', {
-            action: 'preview_voice',
-            ttsProvider: $('selVoiceProvider')?.value || 'elevenlabs',
-            ttsVoice: $('inpVoiceId')?.value?.trim() || '',
-            ttsModel: $('selVoiceModel')?.value || 'eleven_flash_v2_5',
-            voiceProfile: $('selVoiceProfile')?.value || 'calido_proactivo',
-            ttsStability: $('rngVoiceStability')?.value ?? '',
-            ttsStyle: $('rngVoiceStyle')?.value ?? '',
-            ttsSpeed: $('rngVoiceSpeed')?.value ?? '',
-            ttsInstructions: $('inpVoiceInstructions')?.value?.trim() || '',
-            sampleText: $('inpVoicePreviewText')?.value?.trim() || '',
+          const response = await fetch('/api/arm/action', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-arm-key': state.key,
+            },
+            body: JSON.stringify({
+              tenantSlug: state.tenant,
+              action: 'preview_voice',
+              rawAudio: true,
+              ttsProvider: $('selVoiceProvider')?.value || 'elevenlabs',
+              ttsVoice: $('inpVoiceId')?.value?.trim() || '',
+              ttsModel: $('selVoiceModel')?.value || 'eleven_flash_v2_5',
+              voiceProfile: $('selVoiceProfile')?.value || 'calido_proactivo',
+              ttsStability: $('rngVoiceStability')?.value ?? '',
+              ttsStyle: $('rngVoiceStyle')?.value ?? '',
+              ttsSpeed: $('rngVoiceSpeed')?.value ?? '',
+              ttsInstructions: $('inpVoiceInstructions')?.value?.trim() || '',
+              sampleText: $('inpVoicePreviewText')?.value?.trim() || '',
+            }),
           });
-          const binStr = atob(res.audio_base64 || '');
-          const bytes = new Uint8Array(binStr.length);
-          for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-          const blob = new Blob([bytes], { type: res.mime_type || 'audio/mpeg' });
-          if (state.previewAudioUrl) {
-            try { URL.revokeObjectURL(state.previewAudioUrl); } catch {}
+
+          const ct = String(response.headers.get('content-type') || '').toLowerCase();
+          if (!response.ok || ct.includes('application/json')) {
+            let errData = {};
+            try { errData = await response.json(); } catch {}
+            throw new Error(errData.error || `Error generando audio (HTTP ${response.status})`);
           }
-          const objUrl = URL.createObjectURL(blob);
-          state.previewAudioUrl = objUrl;
-          const player = $('voicePreviewPlayer');
-          if (player) {
-            player.src = objUrl;
-            player.classList.remove('hidden');
-            player.load();
+
+          const arrayBuf = await response.arrayBuffer();
+          if (!arrayBuf || arrayBuf.byteLength < 256) {
+            throw new Error('El servidor devolvió un audio vacío. Verificá ELEVENLABS_API_KEY y Voice ID.');
+          }
+
+          const kb = Math.max(1, Math.round(arrayBuf.byteLength / 1024));
+          const mdlHdr = response.headers.get('x-voice-model') || $('selVoiceModel')?.value || $('selVoiceProvider')?.value || 'TTS';
+          const shortMdl = /multilingual/i.test(mdlHdr) ? 'Multilingual v2' : (/flash/i.test(mdlHdr) ? 'Flash v2.5' : mdlHdr);
+          setText('vpMetaLabel', `MP3 · ${kb} KB · ${shortMdl}`);
+
+          let playedViaWebAudio = false;
+          if (ctx && typeof ctx.decodeAudioData === 'function') {
             try {
-              await player.play();
-              showToast(`Reproduciendo prueba (${res.model_used || $('selVoiceProvider')?.value || 'TTS'}).`, 'success', 2800);
-            } catch {
-              showToast('Audio listo abajo: tocá Play en el reproductor para escucharlo.', 'info', 4000);
+              const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+              vpEngine.buffer = decoded;
+              vpEngine.offset = 0;
+              toggleHidden('voicePreviewPlayer', true);
+              toggleHidden('voicePlayerCard', false);
+              updateVpUi(0, decoded.duration || 0, false);
+              playedViaWebAudio = startVpAudio(0);
+              if (playedViaWebAudio) {
+                showToast(`Reproduciendo (${shortMdl} · ${kb} KB).`, 'success', 2600);
+              }
+            } catch {}
+          }
+
+          if (!playedViaWebAudio) {
+            // Fallback seguro solo si el dispositivo no soporta Web Audio decodeAudioData
+            const blob = new Blob([arrayBuf], { type: 'audio/mpeg' });
+            if (state.previewAudioUrl) { try { URL.revokeObjectURL(state.previewAudioUrl); } catch {} }
+            state.previewAudioUrl = URL.createObjectURL(blob);
+            toggleHidden('voicePlayerCard', true);
+            const player = $('voicePreviewPlayer');
+            if (player) {
+              player.src = state.previewAudioUrl;
+              player.classList.remove('hidden');
+              player.load();
+              try { await player.play(); } catch { showToast('Audio listo: tocá Play para escucharlo.', 'info', 3500); }
             }
-          } else {
-            const audio = new Audio(objUrl);
-            await audio.play();
           }
         } catch (err) {
-          showToast(err.message, 'error', 6000);
+          showToast(err.message, 'error', 6500);
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = '▶ Escuchar'; }
+          if (btn) { btn.disabled = false; btn.innerHTML = `${ICONS.play}<span>Generar y escuchar</span>`; }
         }
       });
 
@@ -4700,6 +4908,11 @@
       });
 
       document.addEventListener('keydown', (e) => {
+        if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+          e.preventDefault();
+          $('searchInput')?.focus();
+          return;
+        }
         if (e.key === 'Escape') {
           closeMoreMenu();
           if ($('demoModalBackdrop') && !$('demoModalBackdrop').classList.contains('hidden')) closeDemoModal();
@@ -4783,9 +4996,11 @@
           document.querySelectorAll('.tab[data-filter]').forEach((x) => x.classList.remove('active'));
           t.classList.add('active');
           state.filter = t.dataset.filter;
+          moveInboxTabIndicator();
           renderList();
         });
       });
+      window.addEventListener('resize', moveInboxTabIndicator);
 
       if (state.key) {
         if ($('inpKey')) $('inpKey').value = state.key;
