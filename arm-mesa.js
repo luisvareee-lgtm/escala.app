@@ -1,4 +1,9 @@
 (function () {
+  const SVG = {
+    clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  };
+
   function esc(s) {
     const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
     return String(s ?? '').replace(/[&<>"']/g, (ch) => map[ch]);
@@ -114,11 +119,11 @@
         return;
       }
 
-      listEl.innerHTML = filtered.map((m) => {
+      listEl.innerHTML = filtered.map((m, idx) => {
         const qty = state.cart.get(String(m.id)) || 0;
         const ctrl = qty === 0
           ? `<button type="button" class="step-btn add-only btn-add" data-id="${esc(m.id)}">+ Agregar</button>`
-          : `<div class="stepper">
+          : `<div class="qty-stepper">
                <button type="button" class="step-btn btn-dec" data-id="${esc(m.id)}">−</button>
                <span class="step-qty">${qty}</span>
                <button type="button" class="step-btn btn-inc" data-id="${esc(m.id)}">+</button>
@@ -134,7 +139,7 @@
              </div>`
           : '';
         return `
-          <article class="dish-card">
+          <article class="dish-card" style="animation-delay:${Math.min(idx * 22, 180)}ms;">
             ${thumbHtml}
             <div class="dish-info">
               <div class="dish-name btn-open-dish" data-id="${esc(m.id)}" style="cursor:pointer;">${esc(m.title)}</div>
@@ -279,7 +284,7 @@
       const etaEl = $('ordEtaPill');
       if (etaEl) {
         if (order.eta_ready_at && (st === 'kitchen' || st === 'pending_payment')) {
-          etaEl.textContent = `⏱ Listo aprox. a las ${order.eta_ready_at} (${order.eta_minutes} min)`;
+          etaEl.innerHTML = `${SVG.clock}<span>Listo aprox. a las ${esc(order.eta_ready_at)} (${esc(order.eta_minutes)} min)</span>`;
           show('ordEtaPill', true);
         } else {
           show('ordEtaPill', false);
@@ -790,7 +795,7 @@
           state.appliedCoupon = data;
           if (msgEl) {
             msgEl.style.color = 'var(--accent-dark)';
-            msgEl.textContent = `✓ Cupón ${data.code} aplicado (${data.label} · -${fmtMoney(data.discount_amount)})`;
+            msgEl.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;">${SVG.check}<span>Cupón ${esc(data.code)} aplicado (${esc(data.label)} · -${esc(fmtMoney(data.discount_amount))})</span></span>`;
             show('couponStatusMsg', true);
           }
           refreshCheckoutTotal();
@@ -857,6 +862,16 @@
         }
       });
     }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        show('checkoutBackdrop', false);
+        show('aiBackdrop', false);
+        closeDishModal();
+        show('waiterBackdrop', false);
+        show('billBackdrop', false);
+      }
+    });
 
     loadMenu();
   }
