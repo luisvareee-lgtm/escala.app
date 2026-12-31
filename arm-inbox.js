@@ -510,6 +510,7 @@
     toggleHidden('navGoResults', !showResults);
     toggleHidden('navAdminGroup', state.accessRole !== 'admin');
     renderQuickRepliesForVertical();
+    applyVerticalUxTheme();
   }
 
   function updateChatReviewButton() {
@@ -1904,6 +1905,18 @@
     if ($('chkSocCommentsEn')) $('chkSocCommentsEn').checked = sc.comments_enabled !== false;
     if ($('inpSocKeywords')) $('inpSocKeywords').value = (sc.comment_keywords || []).join(', ');
     if ($('inpSocPublicReply')) $('inpSocPublicReply').value = sc.public_comment_reply || '';
+    const igPill = $('socIgStatePill');
+    if (igPill) {
+      const ok = Boolean(sc.ig_account_id);
+      igPill.textContent = ok ? 'Conectado' : 'Sin vincular';
+      igPill.className = ok ? 'badge badge-emerald' : 'badge';
+    }
+    const fbPill = $('socFbStatePill');
+    if (fbPill) {
+      const ok = Boolean(sc.fb_page_id);
+      fbPill.textContent = ok ? 'Conectado' : 'Sin vincular';
+      fbPill.className = ok ? 'badge badge-emerald' : 'badge';
+    }
     toggleHidden('socialModalBackdrop', false);
   }
 
@@ -1983,6 +1996,144 @@
   // =========================================================================
   // AGENDA EMBEBIDA EN /arm-inbox (v25 — sin salir del panel)
   // =========================================================================
+
+  const VERTICAL_AGENDA_VOCAB = {
+    inmobiliaria: {
+      nav: 'Citas',
+      modalTitle: 'Agenda de citas',
+      subtitle: 'Citas presenciales, recorridos y videollamadas conectadas a WhatsApp',
+      singular: 'cita',
+      plural: 'citas',
+      newBtn: 'Nueva cita',
+      saveBtn: 'Guardar cita',
+      clientPh: 'Nombre del interesado *',
+      servicePh: 'Propiedad o motivo de la cita *',
+      waPhrase: 'tu cita',
+      emptyHint: 'Cuando un interesado coordine una cita por WhatsApp aparecerá acá al instante.',
+    },
+    juridico: {
+      nav: 'Citas y entrevistas',
+      modalTitle: 'Agenda de citas',
+      subtitle: 'Entrevistas por Google Meet y citas presenciales del estudio',
+      singular: 'cita',
+      plural: 'citas',
+      newBtn: 'Nueva cita',
+      saveBtn: 'Guardar cita',
+      clientPh: 'Nombre del cliente / consultante *',
+      servicePh: 'Motivo (ej: Entrevista amparo / Laboral) *',
+      waPhrase: 'tu cita',
+      emptyHint: 'Cuando un consultante agende una cita o entrevista por WhatsApp aparecerá acá al instante.',
+    },
+    tecnicos: {
+      nav: 'Visitas técnicas',
+      modalTitle: 'Agenda de visitas',
+      subtitle: 'Visitas técnicas a domicilio y relevamientos coordinados',
+      singular: 'visita',
+      plural: 'visitas',
+      newBtn: 'Nueva visita',
+      saveBtn: 'Guardar visita',
+      clientPh: 'Nombre del cliente *',
+      servicePh: 'Equipo o trabajo a realizar *',
+      waPhrase: 'la visita técnica',
+      emptyHint: 'Cuando un cliente coordine una visita técnica por WhatsApp aparecerá acá al instante.',
+    },
+    alquileres: {
+      nav: 'Reservas',
+      modalTitle: 'Agenda de reservas',
+      subtitle: 'Bloqueos de espacios, canchas y eventos confirmados',
+      singular: 'reserva',
+      plural: 'reservas',
+      newBtn: 'Nueva reserva',
+      saveBtn: 'Guardar reserva',
+      clientPh: 'Nombre de quien reserva *',
+      servicePh: 'Espacio, cancha o evento *',
+      waPhrase: 'tu reserva',
+      emptyHint: 'Cuando un cliente confirme una reserva por WhatsApp aparecerá acá al instante.',
+    },
+    default: {
+      nav: 'Turnos',
+      modalTitle: 'Agenda de turnos',
+      subtitle: 'Turnos confirmados en tiempo real desde WhatsApp y Google Calendar',
+      singular: 'turno',
+      plural: 'turnos',
+      newBtn: 'Nuevo turno',
+      saveBtn: 'Guardar turno',
+      clientPh: 'Nombre del cliente *',
+      servicePh: 'Servicio o consulta *',
+      waPhrase: 'tu turno',
+      emptyHint: 'Cuando un cliente elija horario por WhatsApp aparecerá acá al instante.',
+    },
+  };
+
+  function getAgendaVocab() {
+    const prof = detectPanelVerticalProfile();
+    return VERTICAL_AGENDA_VOCAB[prof] || VERTICAL_AGENDA_VOCAB.default;
+  }
+
+  function applyVerticalUxTheme() {
+    const prof = detectPanelVerticalProfile();
+    document.documentElement.setAttribute('data-vertical', prof);
+    const v = getAgendaVocab();
+    setText('navAgendaLabel', v.nav);
+    setText('menuAgendaLabel', v.modalTitle);
+    setText('agendaModalTitle', v.modalTitle);
+    setText('agendaModalSub', v.subtitle);
+    setText('agNewBtnLabel', v.newBtn);
+    if ($('btnAgSave')) $('btnAgSave').textContent = v.saveBtn;
+    if ($('agCustomer')) $('agCustomer').placeholder = v.clientPh;
+    if ($('agService')) $('agService').placeholder = v.servicePh;
+    const navAg = $('navGoAgenda');
+    if (navAg) navAg.setAttribute('data-tip', v.modalTitle);
+  }
+
+  function renderAgendaSparkline(list) {
+    const strip = $('agSparkStrip');
+    const wrap = $('agSparkSvgWrap');
+    if (!strip || !wrap) return;
+    const v = getAgendaVocab();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const buckets = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(today.getTime() + i * 86400000);
+      buckets.push({ key: d.toISOString().slice(0, 10), count: 0 });
+    }
+    const map = new Map(buckets.map((b) => [b.key, b]));
+    let upcoming7 = 0;
+    for (const ap of list || []) {
+      if (ap.status === 'cancelled' || ap.status === 'no_show') continue;
+      const key = new Date(ap.starts_at).toISOString().slice(0, 10);
+      if (map.has(key)) {
+        map.get(key).count += 1;
+        upcoming7 += 1;
+      }
+    }
+    setText('agSparkTitle', `${v.nav} · próximos 7 días`);
+    setText('agSparkSummary', upcoming7 > 0 ? `${upcoming7} ${upcoming7 === 1 ? v.singular : v.plural} en agenda activa` : `Sin ${v.plural} activas en los próximos 7 días`);
+    const W = 150, H = 34, px = 6, py = 5;
+    const maxV = Math.max(1, ...buckets.map((b) => b.count));
+    const pts = buckets.map((b, i) => [
+      px + (i / (buckets.length - 1)) * (W - px * 2),
+      H - py - (b.count / maxV) * (H - py * 2),
+    ]);
+    const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${H} L${pts[0][0].toFixed(1)},${H} Z`;
+    wrap.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:34px;overflow:visible;" aria-hidden="true">
+        <defs>
+          <linearGradient id="agSpkGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--v-accent)" stop-opacity="0.32"/>
+            <stop offset="100%" stop-color="var(--v-accent)" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path d="${areaD}" fill="url(#agSpkGrad)"/>
+        <path d="${lineD}" fill="none" stroke="var(--v-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        ${pts.map((p, idx) => buckets[idx].count > 0 ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.6" fill="var(--v-accent)"/>` : '').join('')}
+      </svg>
+    `;
+    toggleHidden('agSparkStrip', false);
+  }
+
   function buildAgWaReminder(phone, ap) {
     const digits = String(phone || '').replace(/\D+/g, '');
     if (digits.length < 8) return '';
@@ -1990,7 +2141,8 @@
     if (!n.startsWith('54')) n = '549' + n;
     const dt = new Date(ap.starts_at);
     const fecha = dt.toLocaleString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    const msg = `Hola ${ap.customer_name}, te recordamos tu turno en ${state.tenantName || 'nuestro local'} para "${ap.service_title}" el ${fecha}. ¿Confirmás asistencia?`;
+    const v = getAgendaVocab();
+    const msg = `Hola ${ap.customer_name}, te recordamos ${v.waPhrase} en ${state.tenantName || 'nuestro equipo'} (${ap.service_title}) el ${fecha}. ¿Confirmás asistencia?`;
     return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;
   }
 
@@ -2040,8 +2192,7 @@
       if ($('agFlowMode')) $('agFlowMode').value = wf?.mode === 'published' ? 'published' : 'draft';
       if ($('agFlowScreen')) $('agFlowScreen').value = wf?.screen || defScreen;
       if ($('agFlowCta')) $('agFlowCta').value = wf?.flow_cta || 'Completar datos';
-      const fBtn = $('btnAgFlowToggle');
-      if (fBtn) fBtn.textContent = wf?.flow_id ? `Flow (${wf.mode === 'draft' ? 'Borrador' : 'Activo'})` : 'Flow';
+      setText('agFlowBtnLabel', wf?.flow_id ? `Flow (${wf.mode === 'draft' ? 'Borrador' : 'Activo'})` : 'Flow');
       const resources = Array.isArray(data.tenant?.resources) ? data.tenant.resources : [];
       const resSel = $('agResourceSel');
       if (resSel) {
@@ -2060,11 +2211,14 @@
       const list = selectedResFilter !== 'all'
         ? allList.filter((ap) => String(ap.professional_name || '') === selectedResFilter)
         : allList;
-      setText('agStatsBadge', `${list.length} turno${list.length === 1 ? '' : 's'} · ${data.stats?.confirmed || 0} conf.`);
+      const v = getAgendaVocab();
+      applyVerticalUxTheme();
+      setText('agStatsBadge', `${list.length} ${list.length === 1 ? v.singular : v.plural} · ${data.stats?.confirmed || 0} conf.`);
       toggleHidden('agVetFields', !/veterin|peluq|canin|mascota|pet/i.test(`${data.tenant?.vertical || ''} ${state.tenantVertical || ''} ${state.tenantName || ''}`));
+      renderAgendaSparkline(allList);
 
       if (!list.length) {
-        body.innerHTML = '<div style="padding:24px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border);border-radius:10px;">Sin turnos en este rango. Cuando un cliente elija horario por WhatsApp aparecerá acá al instante.</div>';
+        body.innerHTML = `<div class="ag-empty"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><div>Sin ${esc(v.plural)} en este rango.<br/>${esc(v.emptyHint)}</div></div>`;
         return;
       }
 
@@ -2072,26 +2226,35 @@
         const dt = new Date(ap.starts_at);
         const whenStr = dt.toLocaleString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
         const waUrl = buildAgWaReminder(ap.customer_phone, ap);
-        const borderColor = ap.status === 'confirmed' ? '#10b981' : (ap.status === 'pending' ? '#f59e0b' : (ap.status === 'cancelled' || ap.status === 'no_show' ? '#f43f5e' : '#3b82f6'));
+        const borderColor = ap.status === 'confirmed' ? 'var(--emerald)' : (ap.status === 'pending' ? 'var(--amber)' : (ap.status === 'cancelled' || ap.status === 'no_show' ? 'var(--rose)' : 'var(--blue)'));
+        const initials = String(ap.customer_name || 'CL').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'CL';
         return `
-          <div style="background:var(--surface-elevated);border:1px solid var(--border);border-left:3px solid ${borderColor};border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div style="min-width:190px;flex:1;">
-              <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${esc(whenStr)} · ${esc(ap.customer_name)}</span>${ap.reminder_confirmed_at ? '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(16,185,129,0.16);color:#6ee7b7;font-weight:600;">Asistencia OK</span>' : ''}</div>
-              <div style="font-size:12px;color:var(--muted);margin-top:2px;">
-                ${ap.professional_name ? `<span style="color:var(--blue-ink);font-weight:600;">[${esc(ap.professional_name)}]</span> ` : ''}${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
-              </div>
-              ${(ap.pet_name || ap.pet_weight_kg || ap.needs_muzzle !== null || ap.is_first_visit !== null) ? `
-                <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;font-size:11px;">
-                  ${ap.pet_name ? `<span style="padding:1px 6px;border-radius:6px;background:rgba(59,130,246,0.15);color:#93c5fd;">${esc(ap.pet_name)}</span>` : ''}
-                  ${ap.pet_weight_kg ? `<span style="padding:1px 6px;border-radius:6px;border:1px solid var(--border);">${esc(ap.pet_weight_kg)} kg</span>` : ''}
-                  ${ap.needs_muzzle === true ? `<span style="padding:1px 6px;border-radius:6px;background:rgba(244,63,94,0.15);color:#fda4af;">Bozal</span>` : ''}
-                  ${ap.is_first_visit === true ? `<span style="padding:1px 6px;border-radius:6px;background:rgba(245,158,11,0.15);color:#fcd34d;">1ra vez</span>` : (ap.is_first_visit === false ? `<span style="padding:1px 6px;border-radius:6px;background:rgba(16,185,129,0.15);color:#6ee7b7;">Frecuente</span>` : '')}
+          <div class="ag-card" style="border-left:3px solid ${borderColor};">
+            <div class="ag-card-left">
+              <div class="ag-avatar">${esc(initials)}</div>
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span>${esc(whenStr)}</span>
+                  <span style="color:var(--muted);font-weight:500;">·</span>
+                  <span>${esc(ap.customer_name)}</span>
+                  ${ap.reminder_confirmed_at ? '<span class="badge badge-emerald">Asistencia OK</span>' : ''}
                 </div>
-              ` : ''}
+                <div style="font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4;">
+                  ${ap.professional_name ? `<span style="color:var(--v-accent);font-weight:600;">${esc(ap.professional_name)} · </span>` : ''}${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
+                </div>
+                ${(ap.pet_name || ap.pet_weight_kg || ap.needs_muzzle !== null || ap.is_first_visit !== null) ? `
+                  <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">
+                    ${ap.pet_name ? `<span class="badge badge-blue">${esc(ap.pet_name)}</span>` : ''}
+                    ${ap.pet_weight_kg ? `<span class="badge">${esc(ap.pet_weight_kg)} kg</span>` : ''}
+                    ${ap.needs_muzzle === true ? `<span class="badge badge-rose">Bozal</span>` : ''}
+                    ${ap.is_first_visit === true ? `<span class="badge badge-amber">1ra vez</span>` : (ap.is_first_visit === false ? `<span class="badge badge-emerald">Frecuente</span>` : '')}
+                  </div>
+                ` : ''}
+              </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              ${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener" class="btn-ghost btn-sm" style="text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11.5px;">Recordar WA</a>` : ''}
-              <select class="btn-sm ag-st-sel" data-id="${esc(ap.id)}" style="padding:5px 7px;font-size:11.5px;">
+              ${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener" class="btn-ghost btn-sm" style="text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:11.5px;">Recordar WA</a>` : ''}
+              <select class="btn-sm ag-st-sel" data-id="${esc(ap.id)}" style="padding:5px 8px;font-size:11.5px;">
                 <option value="pending" ${ap.status === 'pending' ? 'selected' : ''}>Pendiente</option>
                 <option value="confirmed" ${ap.status === 'confirmed' ? 'selected' : ''}>Confirmado</option>
                 <option value="completed" ${ap.status === 'completed' ? 'selected' : ''}>Completado</option>
@@ -2114,7 +2277,7 @@
             showToast(
               upRes?.review_sent
                 ? 'Turno completado y encuesta de reseña enviada por WhatsApp.'
-                : 'Turno actualizado.',
+                : `${getAgendaVocab().singular[0].toUpperCase() + getAgendaVocab().singular.slice(1)} actualizada.`,
               'success'
             );
             loadEmbeddedAgenda();
@@ -4622,7 +4785,7 @@
           });
           ['agCustomer','agPhone','agService','agNotes','agPetName','agPetWeight'].forEach((id) => { if ($(id)) $(id).value = ''; });
           toggleHidden('agCreateForm', true);
-          showToast(res.weight_warning ? `Turno guardado. Ojo: ${res.weight_warning}` : 'Turno agendado.', 'success');
+          showToast(res.weight_warning ? `Turno guardado. Ojo: ${res.weight_warning}` : `${getAgendaVocab().singular[0].toUpperCase() + getAgendaVocab().singular.slice(1)} registrada en agenda.`, 'success');
           loadEmbeddedAgenda();
         } catch (err) {
           showToast(err.message, 'error');

@@ -1195,6 +1195,27 @@
       #btnNavCollapseDesktop { display: none; }
     }
 
+
+    /* Studio Polish v53.5: Clean Topbar (no duplication with left rail) + KPI Sparklines + Collapsible Props Form */
+    @media (min-width: 861px) {
+      .inmo-topbar-rail-dup { display: none !important; }
+    }
+    .kpi-spark-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .kpi-spark-svg {
+      width: 78px;
+      height: 26px;
+      flex-shrink: 0;
+      overflow: visible;
+    }
+    .props-form-collapsible {
+      animation: fadeUp 180ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
   </style>
 </head>
 <body>
@@ -1223,15 +1244,15 @@
           <span class="capi-dot"></span>
           <span id="capiStatusTxt">Meta CAPI: Off</span>
         </button>
-        <a href="/arm-inbox" class="btn-link btn-ghost btn-sm" title="Volver al Inbox de chats">
+        <a href="/arm-inbox" class="btn-link btn-ghost btn-sm inmo-topbar-rail-dup" title="Volver al Inbox de chats">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           <span>Inbox</span>
         </a>
-        <button type="button" class="btn-emerald-soft btn-sm hidden" id="btnOpenRadar" title="Radar de Cartera Dormida">
+        <button type="button" class="btn-emerald-soft btn-sm hidden inmo-topbar-rail-dup" id="btnOpenRadar" title="Radar de Cartera Dormida">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
           <span>Radar (<span id="radarTopCnt">0</span>)</span>
         </button>
-        <button type="button" class="btn-sm hidden" id="btnOpenProps">
+        <button type="button" class="btn-sm hidden inmo-topbar-rail-dup" id="btnOpenProps">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
           <span>Propiedades</span>
         </button>
@@ -1239,7 +1260,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           <span>Oportunidad</span>
         </button>
-        <button type="button" class="btn-sm hidden" id="btnOpenConfig" title="Reglas BANT, Ruleta, SLA y Meta CAPI">
+        <button type="button" class="btn-sm hidden inmo-topbar-rail-dup" id="btnOpenConfig" title="Reglas BANT, Ruleta, SLA y Meta CAPI">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
           <span class="hide-sm">Config</span>
         </button>
@@ -1344,7 +1365,7 @@
             <span class="kpi-label">Pipeline activo</span>
             <span class="kpi-icon gold"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
           </div>
-          <span class="kpi-val gold" id="kpiUsd">USD 0</span>
+          <div class="kpi-spark-row"><span class="kpi-val gold" id="kpiUsd">USD 0</span><div id="spkPipeline" class="kpi-spark-svg"></div></div>
           <span class="kpi-sub" id="kpiArs">Alquileres: $0 · 0 oport.</span>
         </div>
         <div class="kpi-card">
@@ -1361,7 +1382,7 @@
             <span class="kpi-label">Visitas agendadas</span>
             <span class="kpi-icon blue"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
           </div>
-          <span class="kpi-val" id="kpiVisits">0</span>
+          <div class="kpi-spark-row"><span class="kpi-val" id="kpiVisits">0</span><div id="spkVisits" class="kpi-spark-svg"></div></div>
           <span class="kpi-sub">Agenda conectada con recordatorio</span>
         </div>
         <div class="kpi-card">
@@ -1369,7 +1390,7 @@
             <span class="kpi-label">VIP / Inversores</span>
             <span class="kpi-icon gold"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>
           </div>
-          <span class="kpi-val gold" id="kpiVip">0</span>
+          <div class="kpi-spark-row"><span class="kpi-val gold" id="kpiVip">0</span><div id="spkVip" class="kpi-spark-svg"></div></div>
           <span class="kpi-sub">Alto ticket o múltiples unidades</span>
         </div>
       </section>
@@ -1712,11 +1733,17 @@
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
           <span>Cartera de propiedades &amp; Reportes</span>
         </h3>
-        <button type="button" class="btn-ghost btn-icon" id="btnCloseProps" aria-label="Cerrar">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="btn-primary btn-sm" id="btnToggleAddProp">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Nueva propiedad</span>
+          </button>
+          <button type="button" class="btn-ghost btn-icon" id="btnCloseProps" aria-label="Cerrar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
       </div>
-      <form id="addPropForm" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:13px;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+      <form id="addPropForm" class="props-form-collapsible hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:13px;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
         <input id="apTitle" type="text" placeholder="Título (ej: Depto 2 amb pozo con balcón) *" style="grid-column:1/-1;" required />
         <select id="apOp">
           <option value="venta">Venta</option>
@@ -1842,6 +1869,6 @@
     </form>
   </div>
 
-  <script src="/arm-inmo.js?v=53.4" defer></script>
+  <script src="/arm-inmo.js?v=53.5" defer></script>
 </body>
 </html>

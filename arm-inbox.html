@@ -1644,6 +1644,231 @@
       }
     }
 
+
+    /* =====================================================================
+       ADAPTIVE VERTICAL ACCENTS & STUDIO MODAL SYSTEM (v53.5)
+       ===================================================================== */
+    :root {
+      --v-accent: #10b981;
+      --v-accent-soft: rgba(16, 185, 129, 0.13);
+      --v-accent-border: rgba(16, 185, 129, 0.34);
+      --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px;
+    }
+    :root[data-vertical="inmobiliaria"] {
+      --v-accent: #dfc06c;
+      --v-accent-soft: rgba(223, 192, 108, 0.13);
+      --v-accent-border: rgba(223, 192, 108, 0.36);
+    }
+    :root[data-vertical="juridico"] {
+      --v-accent: #a78bfa;
+      --v-accent-soft: rgba(167, 139, 250, 0.14);
+      --v-accent-border: rgba(167, 139, 250, 0.36);
+    }
+    :root[data-vertical="tecnicos"],
+    :root[data-vertical="gastronomia"] {
+      --v-accent: #f59e0b;
+      --v-accent-soft: rgba(245, 158, 11, 0.14);
+      --v-accent-border: rgba(245, 158, 11, 0.36);
+    }
+    :root[data-vertical="corralon"],
+    :root[data-vertical="comercio"],
+    :root[data-vertical="alquileres"] {
+      --v-accent: #3b82f6;
+      --v-accent-soft: rgba(59, 130, 246, 0.14);
+      --v-accent-border: rgba(59, 130, 246, 0.36);
+    }
+
+    .nav-item.active {
+      box-shadow: inset 2px 0 0 var(--v-accent);
+    }
+    .item.selected {
+      box-shadow: inset 2.5px 0 0 var(--v-accent), var(--ambient-shadow);
+    }
+
+    /* Unified Studio Modal Elevation & Glass */
+    .modal-backdrop {
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .modal-card {
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: var(--sp-5);
+      gap: var(--sp-4);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 24px 64px rgba(0, 0, 0, 0.56);
+      animation: studioModalIn 180ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    @keyframes studioModalIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .modal-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-3);
+      min-width: 0;
+    }
+    .modal-medallion {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--v-accent-soft);
+      border: 1px solid var(--v-accent-border);
+      color: var(--v-accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .modal-title-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .modal-title-row {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-2);
+      flex-wrap: wrap;
+    }
+    .modal-subtitle {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    /* Clean 2-tier Modal Toolbar */
+    .ag-toolbar-primary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-2);
+      flex-wrap: wrap;
+    }
+    .ag-filters-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .ag-toolbar-secondary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: var(--sp-2) var(--sp-3);
+      border-radius: 10px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+    }
+    .ag-toolbar-secondary .btn-ghost {
+      font-size: 11.5px;
+      padding: 5px 9px;
+      border-radius: 7px;
+    }
+    .ag-spark-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-3);
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+    }
+    .ag-card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--sp-3);
+      flex-wrap: wrap;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+      transition: background 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms cubic-bezier(0.4, 0, 0.2, 1), transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .ag-card:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+    .ag-card-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      flex: 1;
+      min-width: 210px;
+    }
+    .ag-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--v-accent-soft);
+      border: 1px solid var(--v-accent-border);
+      color: var(--v-accent);
+      font-size: 11.5px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .ag-empty {
+      padding: 32px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface-elevated);
+    }
+
+    /* Social Modal Status Cards */
+    .soc-status-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--sp-2);
+    }
+    .soc-stat-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .soc-section-card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .soc-sec-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    @media (max-width: 600px) {
+      .soc-status-strip { grid-template-columns: 1fr; }
+    }
+
   </style>
 </head>
 <body>
@@ -1717,7 +1942,7 @@
               <div class="more-meta" id="syncLabel">Sincronizado</div>
               <button type="button" id="btnAgendaMenu" class="hidden">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                <span>Agenda de turnos</span>
+                <span id="menuAgendaLabel">Agenda</span>
               </button>
               <button type="button" id="btnQueueMenu" class="hidden">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -1807,7 +2032,7 @@
 
             <button type="button" class="nav-item hidden" id="navGoAgenda" data-tip="Agenda de turnos">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              <span class="nav-item-text">Agenda</span>
+              <span class="nav-item-text" id="navAgendaLabel">Agenda</span>
             </button>
 
             <button type="button" class="nav-item emerald-accent hidden" id="navGoQueue" data-tip="Fila Virtual">
@@ -2267,9 +2492,17 @@
   <div id="agendaModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="agendaModalTitle">
     <div class="modal-card modal-sheet-card">
       <div class="modal-sheet-head">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h3 id="agendaModalTitle" style="margin:0;">Agenda de turnos</h3>
-          <span id="agStatsBadge" style="font-size:11px;padding:2px 8px;border-radius:999px;background:var(--surface-elevated);border:1px solid var(--border);color:var(--muted);">0 turnos</span>
+        <div class="modal-title-wrap">
+          <div class="modal-medallion" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </div>
+          <div class="modal-title-stack">
+            <div class="modal-title-row">
+              <h3 id="agendaModalTitle" style="margin:0;font-size:15px;">Agenda</h3>
+              <span id="agStatsBadge" class="badge">0</span>
+            </div>
+            <span class="modal-subtitle" id="agendaModalSub">Sincronizada en tiempo real con WhatsApp y Google Calendar</span>
+          </div>
         </div>
         <button type="button" class="btn-ghost btn-icon" id="btnCloseAgendaModal" aria-label="Cerrar">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -2277,8 +2510,8 @@
       </div>
 
       <div class="modal-sheet-scroll">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <div class="ag-toolbar-primary">
+        <div class="ag-filters-group">
           <select id="agRangeSel" class="btn-sm">
             <option value="today">Hoy</option>
             <option value="week" selected>Próximos 7 días</option>
@@ -2291,13 +2524,39 @@
             <option value="completed">Completados</option>
             <option value="cancelled">Cancelados</option>
           </select>
-          <button type="button" class="btn-sm" id="btnAgRefresh">Actualizar</button>
-          <button type="button" class="btn-sm" id="btnAgRunAuto" title="Ejecutar recordatorios 24h/2h y seguimientos pendientes ahora">Recordatorios</button>
-          <button type="button" class="btn-sm" id="btnAgCopyCal" title="Copiar enlace .ics para sincronizar en Google Calendar">Google Calendar</button>
-          <button type="button" class="btn-sm" id="btnAgFlowToggle" title="Configurar WhatsApp Flow (Borrador o Publicado) en este negocio">Flow</button>
           <select id="agResourceSel" class="btn-sm hidden"><option value="all">Todos los recursos</option></select>
         </div>
-        <button type="button" class="btn-primary btn-sm" id="btnAgToggleNew">+ Nuevo turno</button>
+        <button type="button" class="btn-primary btn-sm" id="btnAgToggleNew">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span id="agNewBtnLabel">Nuevo turno</span>
+        </button>
+      </div>
+
+      <div class="ag-toolbar-secondary">
+        <button type="button" class="btn-ghost btn-sm" id="btnAgRefresh">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <span>Actualizar</span>
+        </button>
+        <button type="button" class="btn-ghost btn-sm" id="btnAgRunAuto" title="Ejecutar recordatorios 24h/2h y seguimientos pendientes ahora">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span>Recordatorios</span>
+        </button>
+        <button type="button" class="btn-ghost btn-sm" id="btnAgCopyCal" title="Copiar enlace .ics para sincronizar en Google Calendar">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span>Google Calendar</span>
+        </button>
+        <button type="button" class="btn-ghost btn-sm" id="btnAgFlowToggle" title="Configurar WhatsApp Flow (Borrador o Publicado) en este negocio">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span id="agFlowBtnLabel">Flow</span>
+        </button>
+      </div>
+
+      <div id="agSparkStrip" class="ag-spark-strip hidden">
+        <div style="display:flex;flex-direction:column;gap:2px;">
+          <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);" id="agSparkTitle">Actividad próximos 7 días</span>
+          <span style="font-size:12px;color:var(--text-soft);" id="agSparkSummary">-</span>
+        </div>
+        <div id="agSparkSvgWrap" style="width:150px;height:36px;flex-shrink:0;"></div>
       </div>
 
       
@@ -2922,52 +3181,76 @@
   <div id="socialModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="socialModalTitle">
     <form id="socialConfigForm" class="modal-card">
       <div class="modal-head">
-        <h3 id="socialModalTitle">Redes Sociales · IG &amp; Messenger</h3>
+        <div class="modal-title-wrap">
+          <div class="modal-medallion" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
+          </div>
+          <div class="modal-title-stack">
+            <h3 id="socialModalTitle" style="margin:0;">Canales Meta · IG &amp; Messenger</h3>
+            <span class="modal-subtitle">Mensajes privados, Reels/Posts y formularios Lead Ads en una sola bandeja</span>
+          </div>
+        </div>
         <button type="button" class="btn-ghost btn-icon" id="btnCloseSocialModal" aria-label="Cerrar">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <div class="field-hint">
-        Conectá Instagram DM y Facebook Messenger al mismo agente y respondé comentarios de Reels/Posts automáticamente por mensaje privado.
+
+      <div class="soc-status-strip">
+        <div class="soc-stat-pill">
+          <span style="display:flex;align-items:center;gap:6px;"><span class="ch-pill ch-ig">IG</span>Instagram DM</span>
+          <span class="badge" id="socIgStatePill">Sin vincular</span>
+        </div>
+        <div class="soc-stat-pill">
+          <span style="display:flex;align-items:center;gap:6px;"><span class="ch-pill ch-fb">FB</span>Messenger &amp; Ads</span>
+          <span class="badge" id="socFbStatePill">Sin vincular</span>
+        </div>
       </div>
-      <div class="field">
-        <label for="inpSocWebhookUrl">Webhook URL para Meta Developers (Instagram &amp; Messenger)</label>
+
+      <div class="soc-section-card">
+        <div class="soc-sec-label">1. Webhook unificado (Meta Developers)</div>
         <div class="voice-id-row">
           <input id="inpSocWebhookUrl" type="text" readonly style="font-size:11.5px;font-family:ui-monospace,monospace;" />
-          <button type="button" class="btn-sm" id="btnCopySocWebhook">Copiar</button>
+          <button type="button" class="btn-sm" id="btnCopySocWebhook">Copiar URL</button>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+
+      <div class="soc-section-card">
+        <div class="soc-sec-label">2. Credenciales del negocio</div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+          <div class="field">
+            <label for="inpSocIgId">Instagram Account ID</label>
+            <input id="inpSocIgId" type="text" placeholder="Ej: 17841400..." />
+          </div>
+          <div class="field">
+            <label for="inpSocFbId">Facebook Page ID</label>
+            <input id="inpSocFbId" type="text" placeholder="Ej: 10928374..." />
+          </div>
+        </div>
         <div class="field">
-          <label for="inpSocIgId">Instagram Account ID</label>
-          <input id="inpSocIgId" type="text" placeholder="Ej: 17841400..." />
-        </div>
-        <div class="field">
-          <label for="inpSocFbId">Facebook Page ID</label>
-          <input id="inpSocFbId" type="text" placeholder="Ej: 10928374..." />
+          <label for="inpSocToken">Page Access Token <span id="socTokenStatus" style="color:var(--emerald-ink);font-weight:600;"></span></label>
+          <input id="inpSocToken" type="password" autocomplete="off" placeholder="Dejar vacío para conservar el token actual" />
         </div>
       </div>
-      <div class="field">
-        <label for="inpSocToken">Page Access Token de Meta <span id="socTokenStatus" style="color:var(--emerald-ink);font-weight:600;"></span></label>
-        <input id="inpSocToken" type="password" autocomplete="off" placeholder="Dejar vacío para conservar el token actual" />
-      </div>
-      <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;">
+
+      <div class="soc-section-card">
+        <div class="soc-sec-label">3. Comentarios en Posts / Reels → DM automático</div>
         <label class="checkbox-row" style="font-weight:600;">
           <input id="chkSocCommentsEn" type="checkbox" checked />
-          Captar comentarios públicos en Posts/Reels y enviar DM automático
+          Responder comentarios públicos por mensaje privado
         </label>
         <div class="field">
           <label for="inpSocKeywords">Palabras clave disparadoras (opcional, separadas por coma)</label>
-          <input id="inpSocKeywords" type="text" placeholder="Ej: info, precio, pozo, turno (vacío = responde toda consulta)" />
+          <input id="inpSocKeywords" type="text" placeholder="Ej: info, precio, pozo, cita (vacío = responde toda consulta)" />
         </div>
         <div class="field">
           <label for="inpSocPublicReply">Respuesta pública breve en el comentario (opcional)</label>
           <input id="inpSocPublicReply" type="text" placeholder="Ej: ¡Hola! Te acabo de escribir por privado con toda la info" />
         </div>
       </div>
+
       <div class="modal-actions">
         <button type="button" class="btn-ghost" id="btnCancelSocialModal">Cancelar</button>
-        <button type="submit" class="btn-primary" id="btnSaveSocial">Guardar redes</button>
+        <button type="submit" class="btn-primary" id="btnSaveSocial">Guardar canales</button>
       </div>
     </form>
   </div>
@@ -3072,7 +3355,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=53.3"
+    src="/arm-inbox.js?v=53.5"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

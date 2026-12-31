@@ -276,6 +276,20 @@
     setText('navRadarPill', String(k.radar_pending_count || 0));
     setText('navVipPill', String(k.vip_count || 0));
     setText('navPropsPill', String((state.properties || []).length));
+    const daysPipe = [0, 0, 0, 0, 0, 0, 0];
+    const daysVisits = [0, 0, 0, 0, 0, 0, 0];
+    const daysVip = [0, 0, 0, 0, 0, 0, 0];
+    const nowMs = Date.now();
+    for (const d of state.deals || []) {
+      const ageD = Math.floor((nowMs - new Date(d.updated_at || d.created_at || nowMs).getTime()) / 86400000);
+      const idx = Math.max(0, Math.min(6, 6 - ageD));
+      daysPipe[idx] += 1;
+      if (d.stage === 'visita' || d.next_visit) daysVisits[idx] += 1;
+      if (d.is_vip) daysVip[idx] += 1;
+    }
+    if ($('spkPipeline')) $('spkPipeline').innerHTML = buildMiniSparkline(daysPipe, '#dfc06c');
+    if ($('spkVisits')) $('spkVisits').innerHTML = buildMiniSparkline(daysVisits, '#3b82f6');
+    if ($('spkVip')) $('spkVip').innerHTML = buildMiniSparkline(daysVip, '#10b981');
     const slaNav = $('navSlaPill');
     if (slaNav) {
       slaNav.textContent = String(slaCnt);
@@ -754,6 +768,42 @@
     state.selectedDealId = null;
   }
 
+
+  function inferPropertyOperation(p) {
+    const metaOp = String(p?.metadata?.operacion || '').toLowerCase().trim();
+    if (OP_LABELS[metaOp]) return metaOp;
+    const txt = `${p?.title || ''} ${p?.description || ''}`.toLowerCase();
+    if (/alquil|contrato\s+24|icl|expensas.*garant/.test(txt)) return 'alquiler';
+    if (/pozo|entrega\s+\d|cuotas\s+en\s+usd|en\s+construcci/.test(txt)) return 'pozo';
+    if (/tasac/.test(txt)) return 'tasacion';
+    return 'venta';
+  }
+
+  function buildMiniSparkline(values, color) {
+    const arr = Array.isArray(values) && values.length >= 2 ? values : [0, 1, 1, 2, 2, 3];
+    const W = 78, H = 26, px = 3, py = 3;
+    const maxV = Math.max(1, ...arr);
+    const pts = arr.map((v, i) => [
+      px + (i / (arr.length - 1)) * (W - px * 2),
+      H - py - (Math.max(0, v) / maxV) * (H - py * 2),
+    ]);
+    const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${H} L${pts[0][0].toFixed(1)},${H} Z`;
+    const gid = `sp_${Math.random().toString(36).slice(2, 7)}`;
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:78px;height:26px;overflow:visible;" aria-hidden="true">
+        <defs>
+          <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${color}" stop-opacity="0.32"/>
+            <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path d="${areaD}" fill="url(#${gid})"/>
+        <path d="${lineD}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    `;
+  }
+
   function renderPropertiesList() {
     const box = $('propsListBox');
     if (!box) return;
@@ -762,7 +812,7 @@
       return;
     }
     box.innerHTML = state.properties.map((p) => {
-      const op = OP_LABELS[p.metadata?.operacion || 'venta'] || OP_LABELS.venta;
+      const op = OP_LABELS[inferPropertyOperation(p)] || OP_LABELS.venta;
       const sku = p.external_sku_id || p.id;
       const pst = state.propertyStats?.[sku] || { consultations: 0, qualified: 0, visits: 0 };
       const rad = state.radar?.by_property?.[sku] || { total_matches: 0, pending_matches: 0 };
@@ -1310,7 +1360,14 @@
     });
 
     // Properties Modal
-    on('btnOpenProps', 'click', () => openModal('propsBackdrop'));
+    on('btnOpenProps', 'click', () => { toggleHidden('addPropForm', true); openModal('propsBackdrop'); });
+    on('btnToggleAddProp', 'click', () => {
+      const f = $('addPropForm');
+      if (f) {
+        f.classList.toggle('hidden');
+        if (!f.classList.contains('hidden')) $('apTitle')?.focus();
+      }
+    });
     on('btnCloseProps', 'click', () => closeModal('propsBackdrop'));
     on('propsBackdrop', 'click', (e) => { if (e.target === $('propsBackdrop')) closeModal('propsBackdrop'); });
     on('addPropForm', 'submit', async (e) => {
@@ -1334,6 +1391,7 @@
           }),
         });
         $('addPropForm').reset();
+        toggleHidden('addPropForm', true);
         showToast('Propiedad agregada a la cartera oficial.', 'success');
         loadBoard(true);
       } catch (err) {
