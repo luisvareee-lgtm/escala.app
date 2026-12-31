@@ -1,0 +1,1183 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" id="metaThemeColor" content="#06070b" />
+  <title>EskalApp ARM — CRM Inmobiliario</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('arm_theme');
+        var theme = saved === 'light' || saved === 'dark'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f6f9' : '#06070b');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root,
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #06070b;
+      --bg-glow-1: rgba(217, 182, 92, 0.08);
+      --bg-glow-2: rgba(16, 185, 129, 0.07);
+      --surface: rgba(14, 17, 25, 0.86);
+      --surface-solid: #0e1119;
+      --surface-elevated: #141926;
+      --surface-card: linear-gradient(180deg, rgba(24, 29, 43, 0.92), rgba(17, 21, 31, 0.96));
+      --surface-hover: #1c2233;
+      --border: rgba(255, 255, 255, 0.075);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f4f5f7;
+      --text-soft: #cbd2e1;
+      --muted: #848ea3;
+      --strong: #ffffff;
+      --primary: #f8fafc;
+      --primary-hover: #e2e8f0;
+      --primary-ink: #090b10;
+      --gold: #d9b65c;
+      --gold-soft: rgba(217, 182, 92, 0.14);
+      --gold-border: rgba(217, 182, 92, 0.38);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --emerald-ink: #6ee7b7;
+      --blue: #3b82f6;
+      --blue-soft: rgba(59, 130, 246, 0.15);
+      --blue-ink: #93c5fd;
+      --violet: #a855f7;
+      --violet-soft: rgba(168, 85, 247, 0.15);
+      --violet-ink: #d8b4fe;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.15);
+      --amber-ink: #fcd34d;
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --rose-ink: #fda4af;
+      --pill-bg: rgba(255, 255, 255, 0.09);
+      --ghost-hover: rgba(255, 255, 255, 0.06);
+      --backdrop: rgba(3, 5, 10, 0.72);
+      --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.32);
+      --shadow-pop: 0 24px 64px rgba(0, 0, 0, 0.68);
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f4f6f9;
+      --bg-glow-1: rgba(180, 140, 45, 0.06);
+      --bg-glow-2: rgba(5, 150, 105, 0.05);
+      --surface: rgba(255, 255, 255, 0.9);
+      --surface-solid: #ffffff;
+      --surface-elevated: #f8fafc;
+      --surface-card: linear-gradient(180deg, #ffffff, #fbfcfe);
+      --surface-hover: #eef2f6;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text: #0f172a;
+      --text-soft: #334155;
+      --muted: #64748b;
+      --strong: #020617;
+      --primary: #0f172a;
+      --primary-hover: #1e293b;
+      --primary-ink: #ffffff;
+      --gold: #9a7420;
+      --gold-soft: rgba(180, 140, 45, 0.12);
+      --gold-border: rgba(180, 140, 45, 0.35);
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.11);
+      --emerald-ink: #047857;
+      --blue: #2563eb;
+      --blue-soft: rgba(37, 99, 235, 0.1);
+      --blue-ink: #1d4ed8;
+      --violet: #7c3aed;
+      --violet-soft: rgba(124, 58, 237, 0.1);
+      --violet-ink: #6d28d9;
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --amber-ink: #b45309;
+      --rose: #e11d48;
+      --rose-soft: rgba(225, 29, 72, 0.1);
+      --rose-ink: #be123c;
+      --pill-bg: #ffffff;
+      --ghost-hover: rgba(15, 23, 42, 0.055);
+      --backdrop: rgba(15, 23, 42, 0.44);
+      --shadow-card: 0 4px 14px rgba(15, 23, 42, 0.06);
+      --shadow-pop: 0 22px 54px rgba(15, 23, 42, 0.18);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(620px circle at 12% -10%, var(--bg-glow-1), transparent 60%),
+        radial-gradient(680px circle at 88% 8%, var(--bg-glow-2), transparent 62%);
+    }
+
+    svg { display: block; flex-shrink: 0; }
+    .hidden { display: none !important; }
+
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Sticky Glassmorphic Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      padding: 10px 18px;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--gold-soft), rgba(16, 185, 129, 0.14));
+      border: 1px solid var(--gold-border);
+      display: grid;
+      place-items: center;
+      color: var(--gold);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+    .brand-copy { display: flex; flex-direction: column; min-width: 0; }
+    .brand-title { font-size: 14.5px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand-sub { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--emerald);
+      box-shadow: 0 0 0 3px var(--emerald-soft);
+      animation: livePulse 2.4s infinite ease-in-out;
+    }
+    @keyframes livePulse {
+      0%, 100% { box-shadow: 0 0 0 2px var(--emerald-soft); }
+      50% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.04); }
+    }
+
+    .top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    button, input, textarea, select, a.btn-link {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 11px;
+      text-decoration: none;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.14s var(--ease-spring), box-shadow 0.18s ease;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--gold-border);
+      box-shadow: 0 0 0 3px var(--gold-soft);
+    }
+
+    button, a.btn-link {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      user-select: none;
+    }
+    button:hover:not(:disabled), a.btn-link:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-gold { background: var(--gold-soft); color: var(--gold); border-color: var(--gold-border); }
+    .btn-gold:hover:not(:disabled) { background: rgba(217, 182, 92, 0.22); }
+    .btn-emerald { background: var(--emerald); color: #fff; border-color: transparent; }
+    .btn-emerald:hover:not(:disabled) { filter: brightness(1.07); }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--text-soft); }
+    .btn-ghost:hover:not(:disabled) { background: var(--ghost-hover); color: var(--strong); border-color: transparent; }
+    .btn-icon { width: 35px; height: 35px; padding: 0; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
+
+    .capi-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--muted);
+    }
+    .capi-pill.on { border-color: rgba(16, 185, 129, 0.35); background: var(--emerald-soft); color: var(--emerald-ink); }
+
+    /* Auth Gate */
+    .auth-gate {
+      margin: auto;
+      width: min(400px, 92vw);
+      background: var(--surface-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: var(--shadow-pop);
+      animation: fadeUp 0.32s var(--ease-spring);
+    }
+    .auth-gate h3 { margin: 0; font-size: 18px; letter-spacing: -0.02em; }
+    .auth-sub { margin: -6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .auth-form { display: flex; flex-direction: column; gap: 10px; }
+    .auth-error { background: var(--rose-soft); color: var(--rose-ink); border: 1px solid rgba(244, 63, 94, 0.35); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; }
+
+    /* Executive KPI Ribbon */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      padding: 16px 18px 8px;
+    }
+    .kpi-card {
+      position: relative;
+      overflow: hidden;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.24s var(--ease-spring), border-color 0.24s ease;
+    }
+    .kpi-card::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--gold), transparent);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+    .kpi-card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+    .kpi-card:hover::after { opacity: 0.75; }
+    .kpi-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .kpi-val { font-size: 22px; font-weight: 800; letter-spacing: -0.025em; color: var(--strong); }
+    .kpi-val.gold { color: var(--gold); }
+    .kpi-val.emerald { color: var(--emerald-ink); }
+    .kpi-sub { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    .kpi-bar { width: 100%; height: 4px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 3px; }
+    .kpi-bar > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--emerald), var(--gold)); transition: width 0.55s var(--ease-spring); }
+
+    /* Intelligent Control Toolbar (Animated Segmented Pill + Smart Chips + Search) */
+    .toolbar {
+      padding: 8px 18px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .seg-control {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 12px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+    }
+    .seg-indicator {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      height: calc(100% - 6px);
+      border-radius: 9px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      transition: transform 0.28s var(--ease-spring), width 0.28s var(--ease-spring);
+      pointer-events: none;
+    }
+    .seg-btn {
+      position: relative;
+      z-index: 1;
+      background: transparent !important;
+      border: none !important;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      border-radius: 9px;
+    }
+    .seg-btn.active { color: var(--strong); }
+
+    .smart-chip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+    }
+    .smart-chip.active {
+      background: var(--gold-soft);
+      border-color: var(--gold-border);
+      color: var(--gold);
+      box-shadow: 0 0 18px rgba(217, 182, 92, 0.12);
+    }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .search-box svg { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
+    .search-box input {
+      padding: 7px 12px 7px 31px;
+      font-size: 12.5px;
+      width: 225px;
+      background: var(--surface-solid);
+      border-radius: 10px;
+    }
+
+    /* Mobile Stage Selector */
+    .mobile-stage-bar {
+      display: none;
+      gap: 6px;
+      padding: 0 14px 10px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .mobile-stage-bar::-webkit-scrollbar { display: none; }
+    .m-stage-btn {
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .m-stage-btn.active { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
+
+    /* Kanban Board */
+    .kanban-wrap {
+      flex: 1;
+      padding: 4px 18px 26px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .kanban-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(265px, 1fr));
+      gap: 13px;
+      align-items: start;
+      min-width: 1340px;
+    }
+    .kanban-grid.show-closed {
+      grid-template-columns: repeat(7, minmax(255px, 1fr));
+      min-width: 1840px;
+    }
+
+    .k-col {
+      position: relative;
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      display: flex;
+      flex-direction: column;
+      min-height: 520px;
+      transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .k-col.drag-over {
+      border-color: var(--gold);
+      border-style: dashed;
+      box-shadow: 0 0 0 3px var(--gold-soft), inset 0 0 32px var(--gold-soft);
+    }
+    .k-col-accent {
+      height: 3px;
+      border-radius: 15px 15px 0 0;
+      width: 100%;
+    }
+    .accent-consulta { background: linear-gradient(90deg, #64748b, #94a3b8); }
+    .accent-calificando { background: linear-gradient(90deg, #3b82f6, #60a5fa); }
+    .accent-calificado { background: linear-gradient(90deg, #10b981, #34d399); }
+    .accent-visita { background: linear-gradient(90deg, #d9b65c, #f5c76b); }
+    .accent-negociacion { background: linear-gradient(90deg, #a855f7, #c084fc); }
+    .accent-cerrado { background: linear-gradient(90deg, #059669, #10b981); }
+    .accent-descartado { background: linear-gradient(90deg, #475569, #64748b); }
+
+    .k-col-head {
+      padding: 12px 13px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .k-col-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .k-col-title { font-size: 13px; font-weight: 700; letter-spacing: -0.01em; }
+    .k-col-count {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+    }
+    .k-col-vol { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+
+    .k-col-list {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+    .k-empty {
+      margin: auto 0;
+      text-align: center;
+      padding: 28px 12px;
+      color: var(--muted);
+      font-size: 12px;
+      border: 1px dashed var(--border);
+      border-radius: 11px;
+    }
+
+    /* Lead Deal Card */
+    .deal-card {
+      position: relative;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.22s var(--ease-spring), border-color 0.2s ease, box-shadow 0.22s ease, opacity 0.18s ease;
+      animation: cardRise 0.28s var(--ease-spring) backwards;
+    }
+    @keyframes cardRise {
+      from { opacity: 0; transform: translateY(8px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .deal-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+    }
+    .deal-card.vip {
+      border-color: var(--gold-border);
+      box-shadow: 0 8px 24px rgba(217, 182, 92, 0.12);
+    }
+    .deal-card.dragging {
+      opacity: 0.45;
+      transform: rotate(1.4deg) scale(1.02);
+    }
+
+    .d-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .op-tag {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .op-venta { background: var(--emerald-soft); color: var(--emerald-ink); border: 1px solid rgba(16, 185, 129, 0.28); }
+    .op-pozo { background: var(--gold-soft); color: var(--gold); border: 1px solid var(--gold-border); }
+    .op-alquiler { background: var(--blue-soft); color: var(--blue-ink); border: 1px solid rgba(59, 130, 246, 0.28); }
+    .op-tasacion { background: var(--violet-soft); color: var(--violet-ink); border: 1px solid rgba(168, 85, 247, 0.28); }
+
+    .vip-tag {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, rgba(217, 182, 92, 0.26), rgba(245, 158, 11, 0.16));
+      color: var(--gold);
+      border: 1px solid var(--gold-border);
+    }
+    .d-time { font-size: 11px; color: var(--muted); }
+    .d-name { font-size: 14px; font-weight: 700; letter-spacing: -0.015em; color: var(--strong); display: flex; align-items: center; gap: 6px; }
+    .d-meta { font-size: 12px; color: var(--text-soft); line-height: 1.38; }
+    .d-budget { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; color: var(--gold); }
+
+    /* BANT 4-Segment Meter */
+    .bant-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .bant-pills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex: 1; }
+    .bant-seg {
+      font-size: 9.5px;
+      font-weight: 800;
+      text-align: center;
+      padding: 2px 0;
+      border-radius: 5px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .bant-seg.on { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.38); color: var(--emerald-ink); }
+    .bant-seg.warn { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.38); color: var(--amber-ink); }
+    .bant-pct { font-size: 11px; font-weight: 700; color: var(--text-soft); min-width: 32px; text-align: right; }
+
+    .d-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-top: 7px;
+      border-top: 1px solid var(--border);
+    }
+    .d-badges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .mini-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .mini-pill.capi { background: var(--blue-soft); color: var(--blue-ink); border-color: rgba(59, 130, 246, 0.3); }
+    .mini-pill.visit { background: var(--gold-soft); color: var(--gold); border-color: var(--gold-border); }
+    .d-adv-btn {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border-radius: 7px;
+      font-size: 13px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+    }
+    .d-adv-btn:hover { background: var(--gold-soft); color: var(--gold); border-color: var(--gold-border); }
+
+    /* Executive List View */
+    .table-wrap {
+      padding: 4px 18px 28px;
+      overflow-x: auto;
+      animation: fadeUp 0.24s var(--ease-spring);
+    }
+    .exec-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      font-size: 12.5px;
+    }
+    .exec-table th {
+      text-align: left;
+      padding: 11px 13px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      background: var(--surface-elevated);
+      border-bottom: 1px solid var(--border);
+    }
+    .exec-table td {
+      padding: 11px 13px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    .exec-table tr:last-child td { border-bottom: none; }
+    .exec-table tbody tr { cursor: pointer; transition: background 0.14s ease; }
+    .exec-table tbody tr:hover { background: var(--ghost-hover); }
+
+    /* Slide-Over Detail Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 65;
+      background: var(--backdrop);
+      backdrop-filter: blur(5px);
+      display: flex;
+      justify-content: flex-end;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.24s ease;
+    }
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+    .drawer-panel {
+      width: min(520px, 100vw);
+      height: 100dvh;
+      background: var(--surface-solid);
+      border-left: 1px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-pop);
+      transform: translateX(100%);
+      transition: transform 0.34s var(--ease-spring);
+    }
+    .drawer-backdrop.open .drawer-panel { transform: translateX(0); }
+    .drawer-head {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .drawer-section {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .drawer-sec-title {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+
+    /* Center Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: var(--backdrop);
+      backdrop-filter: blur(5px);
+      display: grid;
+      place-items: center;
+      padding: 14px;
+    }
+    .modal-card {
+      width: min(620px, 96vw);
+      max-height: 90dvh;
+      overflow-y: auto;
+      background: var(--surface-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      box-shadow: var(--shadow-pop);
+      animation: fadeUp 0.24s var(--ease-spring);
+    }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .modal-head h3 { margin: 0; font-size: 16px; letter-spacing: -0.015em; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Toasts */
+    .toast-stack {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: min(420px, 92vw);
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+      background: var(--surface-solid);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-pop);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      animation: fadeUp 0.2s var(--ease-spring);
+    }
+    .toast.success { border-color: rgba(16, 185, 129, 0.48); color: var(--emerald-ink); }
+    .toast.error { border-color: rgba(244, 63, 94, 0.48); color: var(--rose-ink); }
+
+    @media (max-width: 1020px) {
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 820px) {
+      .topbar { padding: 9px 12px; }
+      .kpi-strip { padding: 12px 12px 6px; gap: 8px; }
+      .toolbar { padding: 6px 12px 10px; }
+      .search-box input { width: 100%; }
+      .search-box { flex: 1; min-width: 170px; }
+      .mobile-stage-bar { display: flex; }
+      .kanban-wrap { padding: 0 12px 24px; }
+      .kanban-grid, .kanban-grid.show-closed { grid-template-columns: 1fr; min-width: 0; }
+      .k-col.m-hidden { display: none; }
+      .hide-sm { display: none !important; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg>
+        </div>
+        <div class="brand-copy">
+          <span class="brand-title" id="tenantTitle">CRM Inmobiliario</span>
+          <span class="brand-sub">
+            <span id="liveDot" class="pulse-dot hidden"></span>
+            <span id="syncLabel">Pipeline comercial &amp; BANT</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="capi-pill hidden" id="btnCapiStatus" title="Configurar Meta Conversions API">
+          <span id="capiStatusTxt">Meta CAPI: Off</span>
+        </button>
+        <a href="/arm-inbox" class="btn-link btn-ghost btn-sm" title="Volver al Inbox de chats">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Inbox</span>
+        </a>
+        <button type="button" class="btn-sm hidden" id="btnOpenProps">Propiedades</button>
+        <button type="button" class="btn-gold btn-sm hidden" id="btnOpenNewDeal">+ Oportunidad</button>
+        <button type="button" class="btn-sm hidden" id="btnOpenConfig">Config</button>
+        <button type="button" class="btn-ghost btn-icon" id="btnRefreshNow" title="Actualizar tablero">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
+        <button type="button" class="btn-ghost btn-icon" id="btnThemeToggle" title="Cambiar tema">
+          <svg id="iconSun" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="iconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Auth Gate -->
+    <div id="authGate" class="auth-gate">
+      <h3>CRM Inmobiliario</h3>
+      <p class="auth-sub">Usa la misma sesión de tu Inbox. Si ya iniciaste sesión en /arm-inbox ingresa automáticamente.</p>
+      <div id="authError" class="auth-error hidden"></div>
+      <form id="loginForm" class="auth-form">
+        <input id="inpTenant" type="text" placeholder="Slug de la inmobiliaria" autocomplete="username" required />
+        <input id="inpKey" type="password" placeholder="Clave de acceso" autocomplete="current-password" required />
+        <button type="submit" class="btn-primary" id="btnLogin">Abrir Tablero CRM</button>
+      </form>
+    </div>
+
+    <!-- Module Disabled Notice -->
+    <div id="disabledCard" class="auth-gate hidden" style="text-align:center;">
+      <h3 id="disabledTitle">Módulo exclusivo para Inmobiliarias</h3>
+      <p class="auth-sub" id="disabledSub">Este tablero Kanban solo se activa para negocios del rubro Inmobiliaria / Desarrolladora.</p>
+      <a href="/arm-inbox" class="btn-link btn-primary" style="justify-content:center;">Volver al Inbox</a>
+    </div>
+
+    <!-- Main Workspace -->
+    <div id="appBody" class="hidden">
+      <section class="kpi-strip">
+        <div class="kpi-card">
+          <span class="kpi-label">Pipeline activo</span>
+          <span class="kpi-val gold" id="kpiUsd">USD 0</span>
+          <span class="kpi-sub" id="kpiArs">Alquileres: $0 · 0 oport.</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Calificados BANT</span>
+          <span class="kpi-val emerald" id="kpiQual">0</span>
+          <span class="kpi-sub" id="kpiQualRate">0% tasa de calificación</span>
+          <div class="kpi-bar"><span id="kpiQualBar" style="width:0%;"></span></div>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Visitas agendadas</span>
+          <span class="kpi-val" id="kpiVisits">0</span>
+          <span class="kpi-sub">Agenda conectada con recordatorio</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">VIP / Inversores</span>
+          <span class="kpi-val gold" id="kpiVip">0</span>
+          <span class="kpi-sub">Alto ticket o múltiples unidades</span>
+        </div>
+      </section>
+
+      <section class="toolbar">
+        <div class="toolbar-left">
+          <div class="seg-control" id="opSegControl">
+            <div class="seg-indicator" id="opSegIndicator"></div>
+            <button type="button" class="seg-btn active" data-op="all">Todas</button>
+            <button type="button" class="seg-btn" data-op="venta">Venta</button>
+            <button type="button" class="seg-btn" data-op="pozo">Pozo</button>
+            <button type="button" class="seg-btn" data-op="alquiler">Alquiler</button>
+            <button type="button" class="seg-btn" data-op="tasacion">Tasación</button>
+          </div>
+
+          <button type="button" class="smart-chip" id="chipVip">★ VIP</button>
+          <button type="button" class="smart-chip" id="chipBant">✓ BANT ≥70%</button>
+          <button type="button" class="smart-chip" id="chipClosed">Ver cerrados</button>
+        </div>
+
+        <div class="toolbar-right">
+          <div class="search-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="inpSearch" type="search" placeholder="Buscar cliente, zona o unidad (/)" />
+          </div>
+
+          <div class="seg-control" id="viewSegControl">
+            <div class="seg-indicator" id="viewSegIndicator"></div>
+            <button type="button" class="seg-btn active" data-view="kanban">Kanban</button>
+            <button type="button" class="seg-btn" data-view="table">Lista</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="mobile-stage-bar" id="mobileStageBar"></div>
+
+      <section class="kanban-wrap" id="kanbanSection">
+        <div class="kanban-grid" id="kanbanGrid"></div>
+      </section>
+
+      <section class="table-wrap hidden" id="tableSection">
+        <table class="exec-table">
+          <thead>
+            <tr>
+              <th>Interesado</th>
+              <th>Operación</th>
+              <th>Zona / Unidad</th>
+              <th>Presupuesto</th>
+              <th>Score BANT</th>
+              <th>Etapa</th>
+              <th>Asesor</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="execTableBody"></tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <!-- Slide-Over Detail Drawer -->
+  <div class="drawer-backdrop" id="dealDrawerBackdrop" role="dialog" aria-modal="true">
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <div style="min-width:0;">
+          <div style="font-size:15.5px;font-weight:800;display:flex;align-items:center;gap:7px;flex-wrap:wrap;" id="drTitle">Oportunidad</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;" id="drSub">-</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <a href="/arm-inbox" class="btn-link btn-sm" id="drOpenInbox">Chat</a>
+          <button type="button" class="btn-ghost btn-icon" id="btnCloseDrawer" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+
+      <div class="drawer-body">
+        <form id="dealEditForm" class="drawer-section">
+          <div class="drawer-sec-title">
+            <span>Calificación BANT &amp; Etapa</span>
+            <span id="drBantBadge" style="color:var(--emerald-ink);">0%</span>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="drName">Nombre</label>
+              <input id="drName" type="text" required />
+            </div>
+            <div class="field">
+              <label for="drStage">Etapa del embudo</label>
+              <select id="drStage">
+                <option value="consulta">Consulta</option>
+                <option value="calificando">Calificando BANT</option>
+                <option value="calificado">Calificado</option>
+                <option value="visita">Visita Agendada</option>
+                <option value="negociacion">Negociación / Reserva</option>
+                <option value="cerrado">Cerrado / Vendido</option>
+                <option value="descartado">Descartado / Seguimiento</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="drOp">Operación</label>
+              <select id="drOp">
+                <option value="venta">Venta</option>
+                <option value="pozo">Pozo / Inversión</option>
+                <option value="alquiler">Alquiler</option>
+                <option value="tasacion">Tasación</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="drBudget">Presupuesto</label>
+              <div style="display:flex;gap:5px;">
+                <select id="drCurrency" style="width:74px;">
+                  <option value="USD">USD</option>
+                  <option value="ARS">ARS</option>
+                </select>
+                <input id="drBudget" type="number" min="0" step="1000" style="flex:1;" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="drDown">Anticipo disponible</label>
+              <input id="drDown" type="number" min="0" step="1000" placeholder="Ej: 30000" />
+            </div>
+            <div class="field">
+              <label for="drZone">Zona buscada</label>
+              <input id="drZone" type="text" placeholder="Ej: Adrogué / Palermo" />
+            </div>
+            <div class="field">
+              <label for="drRooms">Tipología / Ambientes</label>
+              <input id="drRooms" type="text" placeholder="Ej: 2 amb con balcón" />
+            </div>
+            <div class="field">
+              <label for="drTiming">Plazo (Timing)</label>
+              <input id="drTiming" type="text" placeholder="Ej: Inmediato / 60 días" />
+            </div>
+            <div class="field">
+              <label for="drAuthority">Decisor (Authority)</label>
+              <input id="drAuthority" type="text" placeholder="Ej: Titular / En pareja" />
+            </div>
+            <div class="field">
+              <label for="drAdvisor">Asesor asignado</label>
+              <input id="drAdvisor" type="text" placeholder="Nombre del asesor" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="drPropTitle">Propiedad / Emprendimiento de interés</label>
+            <input id="drPropTitle" type="text" placeholder="Unidad o desarrollo consultado" />
+          </div>
+          <div class="field">
+            <label for="drNotes">Notas comerciales</label>
+            <textarea id="drNotes" rows="2" placeholder="Observaciones, objeciones o contraofertas..."></textarea>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--gold);font-weight:600;cursor:pointer;">
+            <input id="drVip" type="checkbox" style="width:auto;" />
+            Marcar como Lead VIP / Inversor prioritario
+          </label>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="submit" class="btn-primary btn-sm" id="btnSaveDeal">Guardar ficha</button>
+          </div>
+        </form>
+
+        <!-- Ficha PDF & Plan de Financiación -->
+        <div class="drawer-section">
+          <div class="drawer-sec-title">
+            <span>Ficha Comercial PDF &amp; Plan de Pagos</span>
+          </div>
+          <div class="field">
+            <label for="drSimPropSel">Unidad de cartera (opcional)</label>
+            <select id="drSimPropSel"><option value="">Usar presupuesto del lead</option></select>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="drSimDownPct">Anticipo (%)</label>
+              <input id="drSimDownPct" type="number" min="10" max="80" value="35" />
+            </div>
+            <div class="field">
+              <label for="drSimInst">Cuotas</label>
+              <input id="drSimInst" type="number" min="1" max="120" value="36" />
+            </div>
+          </div>
+          <div id="drPlanPreview" style="font-size:12.5px;color:var(--text-soft);background:var(--surface-solid);border:1px solid var(--border);border-radius:9px;padding:9px 11px;line-height:1.5;"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-gold btn-sm" id="btnDownloadSheetPdf" style="flex:1;">Descargar Ficha PDF</button>
+            <button type="button" class="btn-emerald btn-sm" id="btnSendSheetWa" style="flex:1;">Enviar plan por WA</button>
+          </div>
+        </div>
+
+        <!-- Meta Conversions API Events -->
+        <div class="drawer-section">
+          <div class="drawer-sec-title">
+            <span>Meta Ads · Conversions API (CAPI)</span>
+          </div>
+          <div id="drCapiLog" style="font-size:12px;color:var(--muted);line-height:1.45;">Sin eventos enviados todavía.</div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm" id="btnFireCapiLead" style="flex:1;">Enviar "Lead" a Meta</button>
+            <button type="button" class="btn-sm" id="btnFireCapiSched" style="flex:1;">Enviar "Schedule" a Meta</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Nueva Oportunidad -->
+  <div class="modal-backdrop hidden" id="newDealBackdrop" role="dialog" aria-modal="true">
+    <form class="modal-card" id="newDealForm">
+      <div class="modal-head">
+        <h3>Nueva oportunidad</h3>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseNewDeal">✕</button>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label for="ndName">Nombre *</label><input id="ndName" type="text" placeholder="Ej: Santiago Gómez" required /></div>
+        <div class="field"><label for="ndPhone">WhatsApp</label><input id="ndPhone" type="tel" placeholder="54911..." /></div>
+        <div class="field">
+          <label for="ndOp">Operación</label>
+          <select id="ndOp">
+            <option value="venta">Venta</option>
+            <option value="pozo">Pozo / Inversión</option>
+            <option value="alquiler">Alquiler</option>
+            <option value="tasacion">Tasación</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ndBudget">Presupuesto</label>
+          <div style="display:flex;gap:5px;">
+            <select id="ndCurr" style="width:74px;"><option value="USD">USD</option><option value="ARS">ARS</option></select>
+            <input id="ndBudget" type="number" min="0" step="1000" placeholder="95000" style="flex:1;" />
+          </div>
+        </div>
+        <div class="field"><label for="ndZone">Zona</label><input id="ndZone" type="text" placeholder="Ej: Adrogué / Lomas" /></div>
+        <div class="field"><label for="ndRooms">Tipología</label><input id="ndRooms" type="text" placeholder="Ej: 2 amb / Casa" /></div>
+        <div class="field"><label for="ndTiming">Plazo</label><input id="ndTiming" type="text" placeholder="Ej: 30 días" /></div>
+        <div class="field"><label for="ndSource">Origen</label><input id="ndSource" type="text" value="ZonaProp / Portal" /></div>
+      </div>
+      <div class="field"><label for="ndProp">Propiedad de interés</label><input id="ndProp" type="text" placeholder="Ej: Depto 2 amb pozo" /></div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--gold);font-weight:600;">
+        <input id="ndVip" type="checkbox" style="width:auto;" /> Marcar como VIP / Inversor
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn-ghost" id="btnCancelNewDeal">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btnSaveNewDeal">Crear oportunidad</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal: Cartera de Propiedades -->
+  <div class="modal-backdrop hidden" id="propsBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Cartera de propiedades activas</h3>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseProps">✕</button>
+      </div>
+      <form id="addPropForm" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+        <input id="apTitle" type="text" placeholder="Título (ej: Depto 2 amb pozo c/ balcón) *" style="grid-column:1/-1;" required />
+        <select id="apOp">
+          <option value="venta">Venta</option>
+          <option value="pozo">Pozo / Inversión</option>
+          <option value="alquiler">Alquiler</option>
+        </select>
+        <div style="display:flex;gap:5px;">
+          <select id="apCurr" style="width:74px;"><option value="USD">USD</option><option value="ARS">ARS</option></select>
+          <input id="apPrice" type="number" min="1" placeholder="Valor *" style="flex:1;" required />
+        </div>
+        <input id="apZone" type="text" placeholder="Zona / Barrio" />
+        <input id="apRooms" type="text" placeholder="Ambientes / m²" />
+        <textarea id="apDesc" rows="2" placeholder="Descripción, financiación, expensas, apto crédito..." style="grid-column:1/-1;"></textarea>
+        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn-primary btn-sm" id="btnSaveProp">+ Sumar a cartera</button>
+        </div>
+      </form>
+      <div id="propsListBox" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Configuración BANT & Meta CAPI -->
+  <div class="modal-backdrop hidden" id="cfgBackdrop" role="dialog" aria-modal="true">
+    <form class="modal-card" id="inmoCfgForm">
+      <div class="modal-head">
+        <h3>Reglas BANT &amp; Meta Conversions API</h3>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseCfg">✕</button>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;">
+        <input id="cfgReqBant" type="checkbox" checked style="width:auto;" />
+        Candado condicional: abrir agenda de visitas solo si cumple presupuesto mínimo
+      </label>
+      <div class="grid-2">
+        <div class="field"><label for="cfgMinUsd">Piso Venta / Pozo (USD)</label><input id="cfgMinUsd" type="number" min="0" step="5000" value="40000" /></div>
+        <div class="field"><label for="cfgMinArs">Piso Alquiler (ARS)</label><input id="cfgMinArs" type="number" min="0" step="10000" value="250000" /></div>
+        <div class="field"><label for="cfgDownPct">Anticipo base (%)</label><input id="cfgDownPct" type="number" min="10" max="80" value="35" /></div>
+        <div class="field"><label for="cfgInst">Cuotas base</label><input id="cfgInst" type="number" min="1" max="120" value="36" /></div>
+      </div>
+      <div class="field">
+        <label for="cfgAdvisors">Asesores del equipo (separados por coma — también sincroniza Agenda)</label>
+        <input id="cfgAdvisors" type="text" placeholder="Ej: Martín, Sofía, Diego" />
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:9px;">
+        <div style="font-size:12px;font-weight:800;color:var(--blue-ink);">Meta Conversions API (CAPI) — Entrena tus campañas de Meta Ads</div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;">
+          <input id="cfgCapiEn" type="checkbox" style="width:auto;" />
+          Enviar automáticamente eventos "Lead" (al calificar) y "Schedule" (al agendar visita)
+        </label>
+        <div class="grid-2">
+          <div class="field"><label for="cfgPixel">Meta Pixel ID</label><input id="cfgPixel" type="text" placeholder="Ej: 123456789012345" /></div>
+          <div class="field"><label for="cfgTestCode">Test Event Code (opcional)</label><input id="cfgTestCode" type="text" placeholder="Ej: TEST12345" /></div>
+        </div>
+        <div class="field">
+          <label for="cfgCapiToken">Access Token CAPI (dejar vacío para conservar el actual)</label>
+          <input id="cfgCapiToken" type="password" autocomplete="off" placeholder="EAAG..." />
+        </div>
+        <div id="cfgCapiDiag" class="hidden" style="font-size:12px;padding:8px 10px;border-radius:9px;background:var(--surface-elevated);border:1px solid var(--border);"></div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-ghost" id="btnCancelCfg">Cerrar</button>
+        <button type="button" class="btn-sm" id="btnTestCapi">Probar Meta CAPI</button>
+        <button type="submit" class="btn-primary" id="btnSaveCfg">Guardar configuración</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="/arm-inmo.js?v=52" defer></script>
+</body>
+</html>

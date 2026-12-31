@@ -269,9 +269,9 @@
     lbl.textContent = hasUrl ? 'Reseñas (configurado)' : 'Reseñas de Google';
   }
 
-  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal']);
+  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal', 'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora']);
   const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
-  const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|cancha|futbol|padel|peloter|salon|alquiler|event|catering|music|show|servic|tecnic|taller|plomer|electr|aire|reparac|jur[ií]dic|abogad|derecho|legal/i;
+  const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|cancha|futbol|padel|peloter|salon|alquiler|event|catering|music|show|servic|tecnic|taller|plomer|electr|aire|reparac|jur[ií]dic|abogad|derecho|legal|inmobil|propiedad|desarrollador|real\s*estate/i;
 
   function detectPanelVerticalProfile() {
     const mods = state.modules || {};
@@ -280,6 +280,9 @@
 
     if (mods.legal_cases === true || /jur[ií]dic|abogad|derecho|amparo|letrad|legal/.test(label)) {
       return 'juridico';
+    }
+    if (mods.inmo_crm === true || /inmobil|propiedad|bienes\s+ra[ií]ces|real\s*estate|desarrollador|martiller/.test(label)) {
+      return 'inmobiliaria';
     }
     if (mods.kitchen_kds === true || /gastron|bodeg|restaur|\bbar\b|cervec|parrill|pizz|rotis|cantin|burger|hamburg|empanad/.test(label)) {
       return 'gastronomia';
@@ -355,6 +358,12 @@
       { label: 'Seña confirmada', text: '¡Recibí la seña! Ya quedó bloqueada tu reserva.' },
       { label: 'Consultar fecha', text: '¿Para qué día, horario y cantidad aproximada de personas estás buscando?' },
     ],
+    inmobiliaria: [
+      { label: 'Enviar ficha PDF', text: 'Te paso ahora la ficha comercial y el plan de financiación actualizado de la unidad:' },
+      { label: 'Confirmar visita', text: '¿Te queda cómodo que coordinemos una visita presencial esta semana para conocer la propiedad?' },
+      { label: 'Requisitos alquiler', text: 'Para alquilar solicitamos DNI, demostración de ingresos y garantía propietaria o seguro de caución.' },
+      { label: 'Tasación sin cargo', text: 'Con gusto coordinamos una tasación profesional de tu propiedad. ¿En qué barrio y calle se encuentra?' },
+    ],
     juridico: [
       { label: 'Tomo la consulta', text: 'Hola, ya reviso tu mensaje y la documentación personalmente para darte una devolución precisa.' },
       { label: 'Pedir documental', text: 'Para avanzar con el análisis necesitaremos foto o PDF de la orden médica vigente, credencial y reclamo/negativa previa (o cartas documento si es laboral).' },
@@ -376,6 +385,7 @@
     tecnicos: '¡Hola{nombre}! Gracias por elegirnos 🙌 Si tenés 10 segundos y nos contás en Google cómo resultó el servicio técnico, nos ayudás un montón:\n\n{url}',
     alquileres: '¡Hola{nombre}! Gracias por venir 🙌 Si tenés 10 segundos y nos contás en Google cómo la pasaron, nos ayudás un montón:\n\n{url}',
     juridico: 'Hola{nombre}, muchas gracias por la confianza depositada en el estudio. Si querés dejarnos una breve reseña en Google sobre la atención y el acompañamiento en tu caso, nos ayudaría mucho:\n\n{url}',
+    inmobiliaria: 'Hola{nombre}, muchas gracias por visitarnos y confiar en nuestro equipo. Si tenés 10 segundos y nos dejás tu opinión en Google sobre la atención y el asesoramiento recibido, nos ayuda muchísimo:\n\n{url}',
   };
 
   function getDefaultReviewTemplate() {
@@ -412,6 +422,7 @@
         tecnicos: 'VIS-DIAG;Visita técnica a domicilio;20000;;999;Diagnóstico en zona;service;ARS',
         corralon: 'CEM-50KG;Cemento Loma Negra 50kg;11500;10500;200;Bolsa 50kg;product;ARS',
         juridico: 'CONS-INI;Entrevista inicial de evaluación (Meet);35000;;999;Análisis de documental y encuadre legal · 45 min;service;ARS',
+        inmobiliaria: 'DEP-2AMB;Depto 2 amb en pozo con balcón (48m2);78000;;4;Anticipo 35% + 36 cuotas · Entrega 18 meses;product;USD',
       };
       catTa.placeholder = catHints[prof] || 'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo';
     }
@@ -466,6 +477,9 @@
     const showLegal = detectPanelVerticalProfile() === 'juridico';
     toggleHidden('btnGoLegal', !showLegal);
     toggleHidden('btnLegalMenu', !showLegal);
+    const showInmo = detectPanelVerticalProfile() === 'inmobiliaria';
+    toggleHidden('btnGoInmo', !showInmo);
+    toggleHidden('btnInmoMenu', !showInmo);
     const showResults = state.accessRole === 'admin' || Boolean(state.resultsEnabled);
     toggleHidden('btnGoResults', !showResults);
     toggleHidden('btnResultsMenu', !showResults);
@@ -1022,6 +1036,15 @@
         'BANO-CH;Bano y corte perro chico (hasta 10kg);25000;;999;Duracion 60 min. Incluye corte de unas y oidos;service;ARS;',
         'BANO-MED;Bano y corte perro mediano (10 a 25kg);35000;;999;Duracion 60 min. Incluye desenredado basico;service;ARS;',
         'CONS-VET;Consulta veterinaria clinica;22000;;999;Duracion 30 min. Atencion clinica general;service;ARS;',
+      ];
+    } else if (/inmobil|propiedad|bienes\s+ra[ií]ces|real\s*estate|desarrollador|martiller/.test(vFull)) {
+      rows = [
+        'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo;moneda;imagen',
+        'DEP-2AMB-PZ;Depto 2 ambientes en pozo con balcon (48m2);78000;;6;Anticipo 35% + 36 cuotas en USD o CAC. Entrega 18 meses;product;USD;',
+        'DEP-3AMB-CR;Depto 3 ambientes con cochera - Apto Credito (74m2);129000;;2;Escritura inmediata, balcon corrido, bajas expensas;product;USD;',
+        'CASA-4AMB;Casa 4 ambientes con parque y quincho (185m2);195000;;1;3 dormitorios (1 en suite), parrilla y cochera doble;product;USD;',
+        'ALQ-2AMB;Alquiler 2 ambientes moderno con balcon;520000;;1;Expensas $75000. Ajuste cuatrimestral ICL. Garantia propietaria o caucion;product;ARS;',
+        'POL-FIN;Financiacion y visitas;0;;999;Unidades en pozo desde 35% de anticipo y cuotas. Visitas con turno previo confirmado;policy;USD;',
       ];
     } else if (/jur[ií]dic|abogad|derecho|amparo|letrad|legal/.test(vFull)) {
       rows = [
