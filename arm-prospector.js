@@ -92,6 +92,7 @@
     stats: null,
     segFilter: 'top6',
     statusFilter: 'to_visit',
+    navCollapsed: storageGet('arm_nav_collapsed', '0') === '1',
     selectedVerticals: new Set(['gastronomia', 'corralon', 'veterinaria']),
   };
 
@@ -192,6 +193,32 @@
     return picked;
   }
 
+
+  function applyProspNavCollapsed(collapsed, persist = true) {
+    state.navCollapsed = Boolean(collapsed);
+    const bodyEl = $('appBody');
+    if (bodyEl) bodyEl.classList.toggle('nav-collapsed', state.navCollapsed);
+    if (persist) storageSet('arm_nav_collapsed', state.navCollapsed ? '1' : '0');
+    const colBtn = $('btnNavCollapseDesktop');
+    if (colBtn) colBtn.setAttribute('data-tip', state.navCollapsed ? 'Expandir barra ([)' : 'Colapsar menú ([)');
+  }
+  function openMobileProspNav() {
+    $('prospNavSidebar')?.classList.add('open-mobile');
+    $('navMobileBackdrop')?.classList.add('open');
+  }
+  function closeMobileProspNav() {
+    $('prospNavSidebar')?.classList.remove('open-mobile');
+    $('navMobileBackdrop')?.classList.remove('open');
+  }
+  function toggleProspNav() {
+    if (window.innerWidth <= 860) {
+      if ($('prospNavSidebar')?.classList.contains('open-mobile')) closeMobileProspNav();
+      else openMobileProspNav();
+    } else {
+      applyProspNavCollapsed(!state.navCollapsed, true);
+    }
+  }
+
   function renderStats() {
     const st = state.stats || { total: 0, segments: { A: 0, B: 0, C: 0 }, pains: {}, pending_ai_upgrade: 0 };
     setText('pAtencion', String(st.pains?.atencion || 0));
@@ -205,6 +232,10 @@
     setText('cntA', String(st.segments?.A || 0));
     setText('cntB', String(st.segments?.B || 0));
     setText('cntC', String(st.segments?.C || 0));
+    setText('navProspAllPill', String(st.total || 0));
+    setText('navSegAPill', String(st.segments?.A || 0));
+    setText('navSegBPill', String(st.segments?.B || 0));
+    setText('navSegCPill', String(st.segments?.C || 0));
 
     const pendingAi = Number(st.pending_ai_upgrade || 0);
     setText('cntPendingAi', String(pendingAi));
@@ -665,6 +696,8 @@
       storageSet('arm_panel_key', state.key);
       toggleHidden('authGate', true);
       toggleHidden('appBody', false);
+      toggleHidden('btnToggleNavSidebar', false);
+      applyProspNavCollapsed(state.navCollapsed, false);
     } catch (err) {
       showToast(err.message, 'error', 6500);
     } finally {
@@ -678,6 +711,28 @@
     if (status) { status.textContent = 'Listo para ingresar'; status.classList.add('ok'); }
 
     on('btnThemeToggle', 'click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark', true));
+    on('btnToggleNavSidebar', 'click', toggleProspNav);
+    on('btnNavCollapseDesktop', 'click', () => applyProspNavCollapsed(!state.navCollapsed, true));
+    on('navMobileBackdrop', 'click', closeMobileProspNav);
+    const selectSegFromNav = (seg) => {
+      closeMobileProspNav();
+      const tab = document.querySelector(`.stab[data-seg="${seg}"]`);
+      if (tab) tab.click();
+    };
+    on('navProspHome', 'click', () => selectSegFromNav('all'));
+    on('navSegTop6', 'click', () => selectSegFromNav('top6'));
+    on('navSegA', 'click', () => selectSegFromNav('A'));
+    on('navSegB', 'click', () => selectSegFromNav('B'));
+    on('navSegC', 'click', () => selectSegFromNav('C'));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '[' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+        e.preventDefault();
+        toggleProspNav();
+      } else if (e.key === 'Escape') {
+        closeMobileProspNav();
+        closeCustomModal();
+      }
+    });
     on('btnCloseCustomModal', 'click', closeCustomModal);
     on('btnCancelCustomModal', 'click', closeCustomModal);
     on('customModalBackdrop', 'click', (e) => { if (e.target === $('customModalBackdrop')) closeCustomModal(); });

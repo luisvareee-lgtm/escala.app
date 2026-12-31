@@ -22,7 +22,18 @@
     return String(s ?? '').replace(/[&<>"']/g, (ch) => map[ch]);
   }
 
+  const SVG = {
+    close: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    clock: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    shield: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+    bell: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+    receipt: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8"/><path d="M8 11h8"/></svg>',
+    star: '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  };
+
   const state = {
+    navCollapsed: storageGet('arm_nav_collapsed', '0') === '1',
     key: storageGet('arm_panel_key', ''),
     tenant: storageGet('arm_tenant_slug', 'corralon-piloto-sur'),
     theme: document.documentElement.getAttribute('data-theme') || storageGet('arm_theme', 'dark'),
@@ -66,7 +77,7 @@
     if (!stack) return;
     const el = document.createElement('div');
     el.className = `toast ${type}`;
-    el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="btn-ghost btn-sm" style="padding:2px 6px;">✕</button>`;
+    el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="btn-ghost btn-sm" style="padding:2px 5px;">${SVG.close}</button>`;
     el.querySelector('button')?.addEventListener('click', () => el.remove());
     stack.appendChild(el);
     if (ttl > 0) setTimeout(() => { if (el.isConnected) el.remove(); }, ttl);
@@ -98,7 +109,7 @@
   }
 
   function renderSalonCallsBanner() {
-    const appBody = $('appBody');
+    const appBody = $('kdsMainContent') || $('appBody');
     if (!appBody) return;
     let bar = $('salonCallsBanner');
     const calls = state.salonCalls || [];
@@ -109,7 +120,7 @@
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'salonCallsBanner';
-      bar.style.cssText = 'display:flex;flex-direction:column;gap:7px;margin-bottom:12px;';
+      bar.className = 'salon-call-bar';
       appBody.insertBefore(bar, appBody.firstChild);
     }
     bar.innerHTML = calls.map((c) => {
@@ -117,11 +128,11 @@
       const el = fmtElapsed(c.created_at);
       return `
         <div style="background:${isBill ? 'rgba(245,158,11,0.16)' : 'rgba(59,130,246,0.16)'};border:1px solid ${isBill ? 'rgba(245,158,11,0.55)' : 'rgba(59,130,246,0.55)'};border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-          <div style="font-size:13px;font-weight:700;">
-            ${isBill ? '🧾' : '🔔'} Mesa ${esc(c.mesa)} · <span style="font-weight:600;">${esc(c.reason)}</span>
+          <div style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${isBill ? SVG.receipt : SVG.bell}<span>Mesa ${esc(c.mesa)} · <span style="font-weight:600;">${esc(c.reason)}</span>
             <span style="font-size:11.5px;opacity:0.75;margin-left:6px;">(${esc(el.label)})</span>
           </div>
-          <button type="button" class="btn-emerald btn-sm resolve-salon-btn" data-call="${esc(c.id)}">✓ Atendido</button>
+          <button type="button" class="btn-emerald btn-sm resolve-salon-btn" data-call="${esc(c.id)}">${SVG.check}<span>Atendido</span></button>
         </div>
       `;
     }).join('');
@@ -178,6 +189,32 @@
     } catch {}
   }
 
+
+  function applyCocinaNavCollapsed(collapsed, persist = true) {
+    state.navCollapsed = Boolean(collapsed);
+    const bodyEl = $('appBody');
+    if (bodyEl) bodyEl.classList.toggle('nav-collapsed', state.navCollapsed);
+    if (persist) storageSet('arm_nav_collapsed', state.navCollapsed ? '1' : '0');
+    const colBtn = $('btnNavCollapseDesktop');
+    if (colBtn) colBtn.setAttribute('data-tip', state.navCollapsed ? 'Expandir barra ([)' : 'Colapsar menú ([)');
+  }
+  function openMobileCocinaNav() {
+    $('cocinaNavSidebar')?.classList.add('open-mobile');
+    $('navMobileBackdrop')?.classList.add('open');
+  }
+  function closeMobileCocinaNav() {
+    $('cocinaNavSidebar')?.classList.remove('open-mobile');
+    $('navMobileBackdrop')?.classList.remove('open');
+  }
+  function toggleCocinaNav() {
+    if (window.innerWidth <= 860) {
+      if ($('cocinaNavSidebar')?.classList.contains('open-mobile')) closeMobileCocinaNav();
+      else openMobileCocinaNav();
+    } else {
+      applyCocinaNavCollapsed(!state.navCollapsed, true);
+    }
+  }
+
   function updateControlButtons() {
     const soundBtn = $('btnSoundToggle');
     if (soundBtn) soundBtn.classList.toggle('btn-active', state.soundOn);
@@ -189,6 +226,10 @@
 
     const sel = $('selPaperWidth');
     if (sel) sel.value = state.paperWidth;
+    const sp = $('navKdsSoundPill');
+    if (sp) { sp.textContent = state.soundOn ? 'ON' : 'OFF'; sp.classList.toggle('on', state.soundOn); }
+    const pp = $('navKdsPrintPill');
+    if (pp) { pp.textContent = state.autoPrint ? 'ON' : 'OFF'; pp.classList.toggle('on', state.autoPrint); }
   }
 
   function applyMobileColumnVisibility() {
@@ -339,7 +380,7 @@
     let actionsHtml = '';
     if (order.order_status === 'fraud_review') {
       actionsHtml = `
-        <button type="button" class="btn-emerald btn-sm grow act-btn" data-act="approve_payment_and_kitchen" data-id="${esc(order.id)}">✓ Aprobar → Cocina</button>
+        <button type="button" class="btn-emerald btn-sm grow act-btn" data-act="approve_payment_and_kitchen" data-id="${esc(order.id)}">${SVG.check}<span>Aprobar → Cocina</span></button>
         <button type="button" class="btn-rose btn-sm act-btn" data-act="discard_order" data-id="${esc(order.id)}" title="Rechazar y cancelar sin mandar a cocina">Descartar</button>
         <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda definitivamente">Eliminar</button>
       `;
@@ -375,7 +416,7 @@
           ? `<button type="button" class="btn-blue btn-sm act-btn" data-act="table_checkin" data-id="${esc(order.id)}" title="Preguntar por WhatsApp si está todo bien y ofrecer carta">¿Todo bien?</button>`
           : ''}
         ${hasReviewUrl && order.customer_phone
-          ? `<button type="button" class="btn-amber btn-sm act-btn" data-act="delivered_review" data-id="${esc(order.id)}" title="Cerrar y pedir reseña en Google">+ ★ Reseña</button>`
+          ? `<button type="button" class="btn-amber btn-sm act-btn" data-act="delivered_review" data-id="${esc(order.id)}" title="Cerrar y pedir reseña en Google">${SVG.star}<span>Reseña</span></button>`
           : ''}
         <button type="button" class="btn-sm print-btn" data-id="${esc(order.id)}">Ticket</button>
         <button type="button" class="btn-ghost btn-sm act-btn" data-act="delete_order" data-id="${esc(order.id)}" title="Eliminar comanda">Eliminar</button>
@@ -400,17 +441,17 @@
             #${esc(order.order_number)}
             ${order.printed_at ? '<span class="badge">Impreso</span>' : ''}
           </span>
-          <span class="elapsed ${isOpen ? elapsed.cls : ''}" ${isOpen ? `style="font-weight:800;padding:2px 8px;border-radius:999px;background:${elapsed.cls === 'late' ? 'rgba(244,63,94,0.22)' : (elapsed.cls === 'warn' ? 'rgba(245,158,11,0.22)' : 'rgba(16,185,129,0.20)')};color:${elapsed.cls === 'late' ? '#fda4af' : (elapsed.cls === 'warn' ? '#fcd34d' : '#6ee7b7')};"` : ''}>${isOpen ? `⏱ ${esc(elapsed.label)}` : esc(fmtDateTime(order.created_at))}</span>
+          <span class="elapsed ${isOpen ? elapsed.cls : ''}" ${isOpen ? `style="display:inline-flex;align-items:center;gap:4px;font-weight:700;padding:2px 8px;border-radius:999px;background:${elapsed.cls === 'late' ? 'rgba(244,63,94,0.22)' : (elapsed.cls === 'warn' ? 'rgba(245,158,11,0.22)' : 'rgba(16,185,129,0.20)')};color:${elapsed.cls === 'late' ? '#fda4af' : (elapsed.cls === 'warn' ? '#fcd34d' : '#6ee7b7')};"` : ''}>${isOpen ? `${SVG.clock}<span>${esc(elapsed.label)}</span>` : esc(fmtDateTime(order.created_at))}</span>
         </div>
 
         <div class="badges-row">
           <span class="badge ${isPickup ? 'badge-blue' : ''}">${isPickup ? 'Retira en local' : (order.fulfillment_type === 'table' ? `Mesa ${esc(order.table_number || '')}`.trim() : 'Delivery')}</span>
           <span class="badge ${pay.cls}">${esc(pay.text)}</span>
-          ${order.order_status === 'fraud_review' ? '<span class="badge badge-rose">🔐 Retenido Antifraude</span>' : ''}
+          ${order.order_status === 'fraud_review' ? '<span class="badge badge-rose">${SVG.shield}<span>Retenido Antifraude</span></span>' : ''}
           ${order.order_status === 'cancelled' ? '<span class="badge badge-rose">Descartado</span>' : ''}
         </div>
         ${order.order_status === 'fraud_review' && Array.isArray(order.fraud_reasons) && order.fraud_reasons.length
-          ? `<div class="cash-change" style="color:var(--rose-ink);">🔐 ${esc(order.fraud_reasons.join(' · '))}</div>`
+          ? `<div class="cash-change" style="color:var(--rose-ink);">${SVG.shield}<span>${esc(order.fraud_reasons.join(' · '))}</span></div>`
           : ''}
 
         <div class="items-box">
@@ -445,6 +486,7 @@
 
     setText('stPending', String(pending.length));
     setText('stKitchen', String(kitchen.length));
+    setText('navKdsKitchenPill', String(kitchen.length));
     setText('stOut', String(out.length));
     setText('stSales', fmtMoney(stats?.total_sales_today || 0));
     setText(
@@ -642,6 +684,8 @@
       toggleHidden('authGate', true);
       toggleHidden('appBody', false);
       toggleHidden('liveDot', false);
+      toggleHidden('btnToggleNavSidebar', false);
+      applyCocinaNavCollapsed(state.navCollapsed, false);
       toggleHidden('btnNewManual', false);
       toggleHidden('btnSoundToggle', false);
       toggleHidden('btnAutoPrint', false);
@@ -683,6 +727,22 @@
     if (status) { status.textContent = 'Listo para ingresar'; status.classList.add('ok'); }
 
     on('btnThemeToggle', 'click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark', true));
+    on('btnToggleNavSidebar', 'click', toggleCocinaNav);
+    on('btnNavCollapseDesktop', 'click', () => applyCocinaNavCollapsed(!state.navCollapsed, true));
+    on('navMobileBackdrop', 'click', closeMobileCocinaNav);
+    on('navKdsHome', 'click', closeMobileCocinaNav);
+    on('navKdsManual', 'click', () => { closeMobileCocinaNav(); $('btnNewManual')?.click(); });
+    on('navKdsSound', 'click', () => { closeMobileCocinaNav(); $('btnSoundToggle')?.click(); });
+    on('navKdsPrint', 'click', () => { closeMobileCocinaNav(); $('btnAutoPrint')?.click(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '[' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+        e.preventDefault();
+        toggleCocinaNav();
+      } else if (e.key === 'Escape') {
+        closeMobileCocinaNav();
+        toggleHidden('manualBackdrop', true);
+      }
+    });
     on('btnRefreshNow', 'click', () => {
       loadOrders()
         .then(() => showToast('Comandas actualizadas.', 'info', 1800))

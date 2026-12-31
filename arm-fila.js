@@ -27,10 +27,11 @@
 
     function updateWaButton() {
       if (!elBtn) return;
+      const elBtnLabel = document.getElementById('btnJoinWaLabel') || elBtn;
       if (!currentTenant || !currentTenant.public_wa_number) {
         elBtn.classList.add('disabled');
         elBtn.setAttribute('href', '#');
-        elBtn.textContent = 'WhatsApp del local no configurado aún';
+        elBtnLabel.textContent = 'WhatsApp del local no configurado aún';
         return;
       }
       const isRest = currentTenant.profile === 'restaurant_waitlist';
@@ -40,7 +41,7 @@
       const fullMsg = selectedOption ? `${baseMsg} (Opción: ${selectedOption})` : baseMsg;
       elBtn.setAttribute('href', `https://wa.me/${currentTenant.public_wa_number}?text=${encodeURIComponent(fullMsg)}`);
       elBtn.classList.remove('disabled');
-      elBtn.textContent = selectedOption
+      elBtnLabel.textContent = selectedOption
         ? `Anotarme por WhatsApp (${selectedOption})`
         : (isRest ? 'Anotarme para mesa por WhatsApp' : 'Sacar número por WhatsApp');
     }
@@ -128,6 +129,13 @@
         }
         if (elEta) {
           elEta.textContent = stats.waiting_count === 0 ? 'Libre' : `~${stats.est_wait_min || 5} min`;
+        }
+        const ringEl = document.getElementById('etaRingFill');
+        if (ringEl) {
+          const mins = stats.waiting_count === 0 ? 0 : Number(stats.est_wait_min || 5);
+          const ratio = Math.min(1, Math.max(0.08, mins / 60));
+          ringEl.setAttribute('stroke-dashoffset', (100.5 * (1 - ratio)).toFixed(1));
+          ringEl.setAttribute('stroke', mins >= 40 ? '#f59e0b' : '#10b981');
         }
         if (elHint) {
           elHint.textContent = isRest

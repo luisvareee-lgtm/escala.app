@@ -66,9 +66,40 @@
     radarSelectedSku: 'all',
     selectedDealId: null,
     dragDealId: null,
+    navCollapsed: sGet('arm_nav_collapsed', '0') === '1',
     firstLoaded: false,
     timer: null,
   };
+
+
+  function applyInmoNavCollapsed(collapsed, persist = true) {
+    state.navCollapsed = Boolean(collapsed);
+    const bodyEl = $('appBody');
+    if (bodyEl) bodyEl.classList.toggle('nav-collapsed', state.navCollapsed);
+    if (persist) sSet('arm_nav_collapsed', state.navCollapsed ? '1' : '0');
+    const colBtn = $('btnNavCollapseDesktop');
+    if (colBtn) colBtn.setAttribute('data-tip', state.navCollapsed ? 'Expandir barra ([)' : 'Colapsar menú ([)');
+    setTimeout(() => {
+      moveSegIndicator('opSegControl', 'opSegIndicator');
+      moveSegIndicator('viewSegControl', 'viewSegIndicator');
+    }, 220);
+  }
+  function openMobileInmoNav() {
+    $('inmoNavSidebar')?.classList.add('open-mobile');
+    $('navMobileBackdrop')?.classList.add('open');
+  }
+  function closeMobileInmoNav() {
+    $('inmoNavSidebar')?.classList.remove('open-mobile');
+    $('navMobileBackdrop')?.classList.remove('open');
+  }
+  function toggleInmoNav() {
+    if (window.innerWidth <= 860) {
+      if ($('inmoNavSidebar')?.classList.contains('open-mobile')) closeMobileInmoNav();
+      else openMobileInmoNav();
+    } else {
+      applyInmoNavCollapsed(!state.navCollapsed, true);
+    }
+  }
 
   function openModal(id) {
     const el = $(id);
@@ -241,6 +272,16 @@
     $('chipSla')?.classList.toggle('sla-alert', slaCnt > 0);
     toggleHidden('btnRunSlaSweep', slaCnt === 0);
     setText('radarTopCnt', String(k.radar_pending_count || 0));
+    setText('navActiveDealsPill', String(k.active_count || 0));
+    setText('navRadarPill', String(k.radar_pending_count || 0));
+    setText('navVipPill', String(k.vip_count || 0));
+    setText('navPropsPill', String((state.properties || []).length));
+    const slaNav = $('navSlaPill');
+    if (slaNav) {
+      slaNav.textContent = String(slaCnt);
+      slaNav.classList.toggle('hidden', slaCnt === 0);
+      slaNav.classList.toggle('hot', slaCnt > 0);
+    }
   }
 
   function buildDealCardHtml(d, idx) {
@@ -629,6 +670,7 @@
     box.querySelectorAll('.radar-open-deal').forEach((b) => {
       b.addEventListener('click', () => {
         closeModal('radarBackdrop');
+        closeMobileInmoNav();
         openDealDrawer(b.dataset.id);
       });
     });
@@ -859,6 +901,8 @@
       toggleHidden('disabledCard', true);
       toggleHidden('appBody', false);
       toggleHidden('liveDot', false);
+      toggleHidden('btnToggleNavSidebar', false);
+      applyInmoNavCollapsed(state.navCollapsed, false);
       toggleHidden('btnCapiStatus', false);
       toggleHidden('btnOpenRadar', false);
       toggleHidden('btnOpenProps', false);
@@ -893,6 +937,22 @@
   function init() {
     applyTheme(state.theme, false);
     on('btnThemeToggle', 'click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark', true));
+    on('btnToggleNavSidebar', 'click', toggleInmoNav);
+    on('btnNavCollapseDesktop', 'click', () => applyInmoNavCollapsed(!state.navCollapsed, true));
+    on('navMobileBackdrop', 'click', closeMobileInmoNav);
+    on('navInmoBoard', 'click', () => {
+      closeMobileInmoNav();
+      state.onlyVip = false; state.onlySla = false;
+      $('chipVip')?.classList.remove('active');
+      $('chipSla')?.classList.remove('active');
+      renderWorkspace();
+    });
+    on('navRadar', 'click', () => { closeMobileInmoNav(); $('btnOpenRadar')?.click(); });
+    on('navProps', 'click', () => { closeMobileInmoNav(); $('btnOpenProps')?.click(); });
+    on('navNewDeal', 'click', () => { closeMobileInmoNav(); $('btnOpenNewDeal')?.click(); });
+    on('navConfig', 'click', () => { closeMobileInmoNav(); $('btnOpenConfig')?.click(); });
+    on('navFilterVip', 'click', () => { closeMobileInmoNav(); $('chipVip')?.click(); });
+    on('navFilterSla', 'click', () => { closeMobileInmoNav(); $('chipSla')?.click(); });
     on('btnRefreshNow', 'click', () => loadBoard(true).then(() => showToast('Tablero actualizado.', 'info', 2000)).catch((e) => showToast(e.message, 'error')));
 
     on('loginForm', 'submit', (e) => {
@@ -1363,7 +1423,13 @@
 
     // Keyboard shortcuts: "/" focuses search, Escape closes drawer/modals
     document.addEventListener('keydown', (e) => {
-      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+      const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+      if (!inField && e.key === '[') {
+        e.preventDefault();
+        toggleInmoNav();
+        return;
+      }
+      if (e.key === '/' && !inField) {
         e.preventDefault();
         $('inpSearch')?.focus();
       } else if (e.key === 'Escape') {

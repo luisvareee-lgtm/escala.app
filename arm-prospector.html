@@ -657,6 +657,246 @@
       .metrics-strip { grid-template-columns: 1fr 1fr; }
       .metrics-strip .metric-pill:last-child { grid-column: 1 / -1; }
     }
+
+    /* Linear / Vercel Studio Prospector Layer (v53.4) */
+    :root, :root[data-theme="dark"] {
+      --bg: #08090c;
+      --surface: rgba(15, 17, 23, 0.88);
+      --surface-solid: #0f1117;
+      --surface-elevated: #141720;
+      --surface-hover: #1b1f2c;
+      --border: rgba(255, 255, 255, 0.075);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --gold: #dfc06c;
+      --gold-soft: rgba(223, 192, 108, 0.13);
+      --gold-border: rgba(223, 192, 108, 0.36);
+      --backdrop: rgba(3, 5, 10, 0.72);
+      --ambient-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.32);
+    }
+    :root[data-theme="light"] {
+      --bg: #f6f7f9;
+      --surface: rgba(255, 255, 255, 0.92);
+      --surface-solid: #ffffff;
+      --surface-elevated: #f8fafc;
+      --surface-hover: #eef1f6;
+      --gold: #9a7420;
+      --gold-soft: rgba(180, 140, 45, 0.12);
+      --gold-border: rgba(180, 140, 45, 0.35);
+      --backdrop: rgba(15, 23, 42, 0.45);
+      --ambient-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px rgba(15, 23, 42, 0.06);
+    }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist", "Segoe UI", Roboto, sans-serif;
+    }
+    header {
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .scanner-card, .pain-card, .pcard {
+      box-shadow: var(--ambient-shadow);
+      transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms ease;
+    }
+    .pain-card:hover, .pcard:hover { border-color: var(--border-strong); transform: translateY(-1.5px); }
+    .modal-card { animation: pModalIn 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes pModalIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* =====================================================================
+       LINEAR COMMAND CENTER — SHARED COLLAPSIBLE LEFT RAIL (v53.4)
+       ===================================================================== */
+    .cmd-shell-body {
+      flex: 1;
+      display: grid;
+      --nav-w: 224px;
+      grid-template-columns: var(--nav-w) minmax(0, 1fr);
+      min-height: 0;
+      transition: grid-template-columns 200ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .cmd-shell-body.nav-collapsed {
+      --nav-w: 60px;
+    }
+    .cmd-content {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .nav-mobile-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 48;
+      background: var(--backdrop);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .nav-mobile-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .nav-rail {
+      position: sticky;
+      top: 56px;
+      height: calc(100dvh - 56px);
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 25;
+      user-select: none;
+    }
+    .nav-rail-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 12px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .nav-group { display: flex; flex-direction: column; gap: 2px; }
+    .nav-group-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      padding: 2px 10px 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: opacity 160ms ease, height 160ms ease, padding 160ms ease;
+    }
+    .cmd-shell-body.nav-collapsed .nav-group-label { opacity: 0; height: 0; padding: 0; }
+    .cmd-shell-body.nav-collapsed .nav-group + .nav-group { padding-top: 8px; border-top: 1px solid var(--border); }
+
+    .nav-item {
+      position: relative;
+      width: 100%;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-soft);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 10px;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 160ms cubic-bezier(0.4, 0, 0.2, 1), color 160ms ease, border-color 160ms ease;
+    }
+    .nav-item:hover { background: var(--ghost-hover); color: var(--strong); border-color: transparent; }
+    .nav-item.active {
+      background: var(--surface-elevated);
+      color: var(--strong);
+      border-color: var(--border-strong);
+      box-shadow: inset 2px 0 0 var(--emerald);
+      font-weight: 600;
+    }
+    .nav-item.gold-active {
+      background: var(--surface-elevated);
+      color: var(--gold);
+      border-color: var(--gold-border);
+      box-shadow: inset 2px 0 0 var(--gold);
+      font-weight: 600;
+    }
+    .nav-item.emerald-accent { color: var(--emerald-ink); }
+    .nav-item.gold-accent { color: var(--gold); }
+    .nav-item.amber-accent { color: var(--amber-ink); }
+    .nav-item.blue-accent { color: var(--blue-ink); }
+    .nav-item.rose-accent { color: var(--rose-ink); }
+    .nav-item-text { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+    .nav-item-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+      flex-shrink: 0;
+    }
+    .nav-item-pill.on { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.35); color: var(--emerald-ink); }
+    .nav-item-pill.hot { background: var(--rose-soft); border-color: rgba(244, 63, 94, 0.4); color: var(--rose-ink); }
+    .nav-item-pill.warn { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.38); color: var(--amber-ink); }
+
+    .cmd-shell-body.nav-collapsed .nav-item { justify-content: center; padding: 0; }
+    .cmd-shell-body.nav-collapsed .nav-item-text,
+    .cmd-shell-body.nav-collapsed .nav-item-pill { display: none; }
+
+    @media (min-width: 861px) {
+      .cmd-shell-body.nav-collapsed .nav-rail,
+      .cmd-shell-body.nav-collapsed .nav-rail-scroll { overflow: visible; }
+      .cmd-shell-body.nav-collapsed .nav-item[data-tip]::after {
+        content: attr(data-tip);
+        position: absolute;
+        left: calc(100% + 10px);
+        top: 50%;
+        transform: translateY(-50%) translateX(-4px);
+        padding: 5px 9px;
+        border-radius: 7px;
+        background: var(--surface-solid, var(--surface));
+        border: 1px solid var(--border-strong);
+        color: var(--strong);
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        box-shadow: var(--shadow-pop);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 80;
+        transition: opacity 150ms ease, transform 150ms ease;
+      }
+      .cmd-shell-body.nav-collapsed .nav-item[data-tip]:hover::after {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+      }
+    }
+
+    .nav-rail-foot {
+      padding: 8px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .nav-collapse-ico { transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1); }
+    .cmd-shell-body.nav-collapsed .nav-collapse-ico { transform: rotate(180deg); }
+
+    @media (max-width: 860px) {
+      .cmd-shell-body,
+      .cmd-shell-body.nav-collapsed { grid-template-columns: 1fr; }
+      .nav-rail {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        height: 100dvh;
+        width: min(272px, 84vw);
+        z-index: 52;
+        transform: translateX(-100%);
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+        box-shadow: var(--shadow-pop);
+      }
+      .nav-rail.open-mobile { transform: translateX(0); }
+      .nav-rail.open-mobile .nav-item { justify-content: flex-start; padding: 0 11px; }
+      .nav-rail.open-mobile .nav-item-text,
+      .nav-rail.open-mobile .nav-item-pill { display: inline-flex; }
+      .nav-rail.open-mobile .nav-group-label { opacity: 1; height: auto; padding: 2px 10px 5px; }
+      #btnNavCollapseDesktop { display: none; }
+    }
+
   </style>
 </head>
 <body>
@@ -665,10 +905,13 @@
   <div class="app-shell">
     <header>
       <div class="brand">
+        <button type="button" class="btn-ghost btn-icon hidden" id="btnToggleNavSidebar" aria-label="Menú lateral" title="Menú lateral ([)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
         <div class="brand-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </div>
-        <span class="brand-title">Prospector Experto · v34</span>
+        <span class="brand-title">Prospector Comercial</span>
         <span id="providerBadge" class="badge badge-blue hidden"></span>
       </div>
 
@@ -695,7 +938,54 @@
       </form>
     </div>
 
-    <main id="appBody" class="container hidden">
+    <div id="navMobileBackdrop" class="nav-mobile-backdrop" aria-hidden="true"></div>
+    <div id="appBody" class="cmd-shell-body hidden">
+      <nav class="nav-rail" id="prospNavSidebar" aria-label="Navegación Prospector">
+        <div class="nav-rail-scroll">
+          <div class="nav-group">
+            <div class="nav-group-label">Plataforma</div>
+            <a href="/arm-inbox" class="nav-item" data-tip="Volver al Inbox">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+              <span class="nav-item-text">Bandeja Inbox</span>
+            </a>
+            <button type="button" class="nav-item active" id="navProspHome" data-tip="Prospector Comercial">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span class="nav-item-text">Prospector</span>
+              <span class="nav-item-pill" id="navProspAllPill">0</span>
+            </button>
+          </div>
+          <div class="nav-group">
+            <div class="nav-group-label">Segmentos</div>
+            <button type="button" class="nav-item emerald-accent" id="navSegTop6" data-tip="Top 6 táctico para hoy">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span class="nav-item-text">Top 6 táctico</span>
+            </button>
+            <button type="button" class="nav-item rose-accent" id="navSegA" data-tip="Segmento A · Dolor operativo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <span class="nav-item-text">Seg. A · Dolor</span>
+              <span class="nav-item-pill hot" id="navSegAPill">0</span>
+            </button>
+            <button type="button" class="nav-item amber-accent" id="navSegB" data-tip="Segmento B · Blindaje">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span class="nav-item-text">Seg. B · Blindaje</span>
+              <span class="nav-item-pill warn" id="navSegBPill">0</span>
+            </button>
+            <button type="button" class="nav-item blue-accent" id="navSegC" data-tip="Segmento C · Líderes">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span class="nav-item-text">Seg. C · Líderes</span>
+              <span class="nav-item-pill" id="navSegCPill">0</span>
+            </button>
+          </div>
+        </div>
+        <div class="nav-rail-foot">
+          <button type="button" class="nav-item" id="btnNavCollapseDesktop" data-tip="Expandir barra ([)">
+            <svg class="nav-collapse-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
+            <span class="nav-item-text">Colapsar menú</span>
+          </button>
+        </div>
+      </nav>
+      <div class="cmd-content">
+      <main class="container">
       <section class="scanner-card">
         <div id="missingKeyWarn" class="warn-banner hidden">
           Falta agregar la variable <b>SERPER_API_KEY</b> en Cloudflare Pages (Configuración → Variables y secretos). Sacala gratis sin tarjeta en <b>serper.dev</b> (2.500 consultas) y reintentá la implementación.
@@ -757,7 +1047,9 @@
       <div id="mixNote" class="mix-note hidden"></div>
 
       <section class="cards-grid" id="cardsGrid"></section>
-    </main>
+      </main>
+      </div>
+    </div>
   </div>
 
 
@@ -769,7 +1061,7 @@
           <h3 id="customModalTitle">Personalizar agente en visita</h3>
           <div id="customModalSub" style="font-size:11.5px;color:var(--muted);margin-top:2px;">Cargá la operatoria real con el dueño para adaptar la demo en vivo.</div>
         </div>
-        <button type="button" class="btn-ghost btn-icon" id="btnCloseCustomModal" aria-label="Cerrar">✕</button>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseCustomModal" aria-label="Cerrar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
 
       <input type="hidden" id="custProspectId" />
@@ -895,7 +1187,7 @@
   </div>
 
   <script
-    src="/arm-prospector.js?v=10"
+    src="/arm-prospector.js?v=53.4"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-prospector.js';"
   ></script>

@@ -504,6 +504,266 @@
       .grid-2 { grid-template-columns: 1fr; }
     }
 
+
+    /* Linear / Vercel Studio KDS Layer (v53.4) */
+    :root, :root[data-theme="dark"] {
+      --bg: #08090c;
+      --surface: rgba(15, 17, 23, 0.88);
+      --surface-solid: #0f1117;
+      --surface-elevated: #141720;
+      --surface-hover: #1b1f2c;
+      --border: rgba(255, 255, 255, 0.075);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --gold: #dfc06c;
+      --gold-soft: rgba(223, 192, 108, 0.13);
+      --gold-border: rgba(223, 192, 108, 0.36);
+      --ambient-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.32);
+    }
+    :root[data-theme="light"] {
+      --bg: #f6f7f9;
+      --surface: rgba(255, 255, 255, 0.92);
+      --surface-solid: #ffffff;
+      --surface-elevated: #f8fafc;
+      --surface-hover: #eef1f6;
+      --gold: #9a7420;
+      --gold-soft: rgba(180, 140, 45, 0.12);
+      --gold-border: rgba(180, 140, 45, 0.35);
+      --ambient-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px rgba(15, 23, 42, 0.06);
+    }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist", "Segoe UI", Roboto, sans-serif;
+    }
+    header {
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .status-dot { animation: kdsPulse 2.4s infinite ease-in-out; }
+    @keyframes kdsPulse {
+      0%, 100% { box-shadow: 0 0 0 2px var(--emerald-soft); }
+      50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.04); }
+    }
+    button, input, textarea, select, a.btn-link {
+      transition: background 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms cubic-bezier(0.4, 0, 0.2, 1), transform 150ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 180ms ease;
+    }
+    .stat-card {
+      box-shadow: var(--ambient-shadow);
+      transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms ease;
+    }
+    .stat-card:hover { transform: translateY(-1.5px); border-color: var(--border-strong); }
+    .stat-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .stat-ico {
+      width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+      border: 1px solid var(--border); background: var(--surface-elevated); color: var(--muted);
+    }
+    .stat-ico.amber { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.3); color: var(--amber-ink); }
+    .stat-ico.rose { background: var(--rose-soft); border-color: rgba(244, 63, 94, 0.3); color: var(--rose-ink); }
+    .stat-ico.blue { background: var(--blue-soft); border-color: rgba(59, 130, 246, 0.3); color: var(--blue-ink); }
+    .stat-ico.emerald { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.3); color: var(--emerald-ink); }
+    .col { box-shadow: var(--ambient-shadow); }
+    .order-card { box-shadow: var(--ambient-shadow); transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms ease; }
+    .order-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+    .salon-call-bar {
+      margin: 12px 14px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    @media print { .nav-rail, .nav-mobile-backdrop { display: none !important; } }
+
+    /* =====================================================================
+       LINEAR COMMAND CENTER — SHARED COLLAPSIBLE LEFT RAIL (v53.4)
+       ===================================================================== */
+    .cmd-shell-body {
+      flex: 1;
+      display: grid;
+      --nav-w: 224px;
+      grid-template-columns: var(--nav-w) minmax(0, 1fr);
+      min-height: 0;
+      transition: grid-template-columns 200ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .cmd-shell-body.nav-collapsed {
+      --nav-w: 60px;
+    }
+    .cmd-content {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .nav-mobile-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 48;
+      background: var(--backdrop);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .nav-mobile-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .nav-rail {
+      position: sticky;
+      top: 56px;
+      height: calc(100dvh - 56px);
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 25;
+      user-select: none;
+    }
+    .nav-rail-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 12px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .nav-group { display: flex; flex-direction: column; gap: 2px; }
+    .nav-group-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      padding: 2px 10px 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: opacity 160ms ease, height 160ms ease, padding 160ms ease;
+    }
+    .cmd-shell-body.nav-collapsed .nav-group-label { opacity: 0; height: 0; padding: 0; }
+    .cmd-shell-body.nav-collapsed .nav-group + .nav-group { padding-top: 8px; border-top: 1px solid var(--border); }
+
+    .nav-item {
+      position: relative;
+      width: 100%;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-soft);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 10px;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 160ms cubic-bezier(0.4, 0, 0.2, 1), color 160ms ease, border-color 160ms ease;
+    }
+    .nav-item:hover { background: var(--ghost-hover); color: var(--strong); border-color: transparent; }
+    .nav-item.active {
+      background: var(--surface-elevated);
+      color: var(--strong);
+      border-color: var(--border-strong);
+      box-shadow: inset 2px 0 0 var(--emerald);
+      font-weight: 600;
+    }
+    .nav-item.gold-active {
+      background: var(--surface-elevated);
+      color: var(--gold);
+      border-color: var(--gold-border);
+      box-shadow: inset 2px 0 0 var(--gold);
+      font-weight: 600;
+    }
+    .nav-item.emerald-accent { color: var(--emerald-ink); }
+    .nav-item.gold-accent { color: var(--gold); }
+    .nav-item.amber-accent { color: var(--amber-ink); }
+    .nav-item.blue-accent { color: var(--blue-ink); }
+    .nav-item.rose-accent { color: var(--rose-ink); }
+    .nav-item-text { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+    .nav-item-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+      flex-shrink: 0;
+    }
+    .nav-item-pill.on { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.35); color: var(--emerald-ink); }
+    .nav-item-pill.hot { background: var(--rose-soft); border-color: rgba(244, 63, 94, 0.4); color: var(--rose-ink); }
+    .nav-item-pill.warn { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.38); color: var(--amber-ink); }
+
+    .cmd-shell-body.nav-collapsed .nav-item { justify-content: center; padding: 0; }
+    .cmd-shell-body.nav-collapsed .nav-item-text,
+    .cmd-shell-body.nav-collapsed .nav-item-pill { display: none; }
+
+    @media (min-width: 861px) {
+      .cmd-shell-body.nav-collapsed .nav-rail,
+      .cmd-shell-body.nav-collapsed .nav-rail-scroll { overflow: visible; }
+      .cmd-shell-body.nav-collapsed .nav-item[data-tip]::after {
+        content: attr(data-tip);
+        position: absolute;
+        left: calc(100% + 10px);
+        top: 50%;
+        transform: translateY(-50%) translateX(-4px);
+        padding: 5px 9px;
+        border-radius: 7px;
+        background: var(--surface-solid, var(--surface));
+        border: 1px solid var(--border-strong);
+        color: var(--strong);
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        box-shadow: var(--shadow-pop);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 80;
+        transition: opacity 150ms ease, transform 150ms ease;
+      }
+      .cmd-shell-body.nav-collapsed .nav-item[data-tip]:hover::after {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+      }
+    }
+
+    .nav-rail-foot {
+      padding: 8px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .nav-collapse-ico { transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1); }
+    .cmd-shell-body.nav-collapsed .nav-collapse-ico { transform: rotate(180deg); }
+
+    @media (max-width: 860px) {
+      .cmd-shell-body,
+      .cmd-shell-body.nav-collapsed { grid-template-columns: 1fr; }
+      .nav-rail {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        height: 100dvh;
+        width: min(272px, 84vw);
+        z-index: 52;
+        transform: translateX(-100%);
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+        box-shadow: var(--shadow-pop);
+      }
+      .nav-rail.open-mobile { transform: translateX(0); }
+      .nav-rail.open-mobile .nav-item { justify-content: flex-start; padding: 0 11px; }
+      .nav-rail.open-mobile .nav-item-text,
+      .nav-rail.open-mobile .nav-item-pill { display: inline-flex; }
+      .nav-rail.open-mobile .nav-group-label { opacity: 1; height: auto; padding: 2px 10px 5px; }
+      #btnNavCollapseDesktop { display: none; }
+    }
+
     /* Hoja de impresión optimizada para ticketeras térmicas 80mm / 58mm */
     @media print {
       @page {
@@ -557,6 +817,9 @@
   <div class="app-shell">
     <header>
       <div class="brand">
+        <button type="button" class="btn-ghost btn-icon hidden" id="btnToggleNavSidebar" aria-label="Menú lateral" title="Menú lateral ([)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
         <div class="brand-mark" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
         </div>
@@ -619,25 +882,66 @@
       <a href="/arm-inbox" class="btn-link btn-primary" style="justify-content:center;">Volver al Inbox</a>
     </div>
 
-    <div id="appBody" class="hidden">
+    <div id="navMobileBackdrop" class="nav-mobile-backdrop" aria-hidden="true"></div>
+    <div id="appBody" class="cmd-shell-body hidden">
+      <nav class="nav-rail" id="cocinaNavSidebar" aria-label="Navegación Comandas">
+        <div class="nav-rail-scroll">
+          <div class="nav-group">
+            <div class="nav-group-label">Plataforma</div>
+            <a href="/arm-inbox" class="nav-item" data-tip="Volver al Inbox">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+              <span class="nav-item-text">Bandeja Inbox</span>
+            </a>
+            <button type="button" class="nav-item active" id="navKdsHome" data-tip="Pantalla de Comandas">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+              <span class="nav-item-text">Comandas KDS</span>
+              <span class="nav-item-pill hot" id="navKdsKitchenPill">0</span>
+            </button>
+          </div>
+          <div class="nav-group">
+            <div class="nav-group-label">Acciones Cocina</div>
+            <button type="button" class="nav-item emerald-accent" id="navKdsManual" data-tip="Cargar pedido manual">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span class="nav-item-text">Pedido manual</span>
+            </button>
+            <button type="button" class="nav-item" id="navKdsSound" data-tip="Timbre de nuevos pedidos">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="nav-item-text">Timbre</span>
+              <span class="nav-item-pill" id="navKdsSoundPill">OFF</span>
+            </button>
+            <button type="button" class="nav-item" id="navKdsPrint" data-tip="Auto-impresión térmica">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              <span class="nav-item-text">Auto-Print</span>
+              <span class="nav-item-pill" id="navKdsPrintPill">OFF</span>
+            </button>
+          </div>
+        </div>
+        <div class="nav-rail-foot">
+          <button type="button" class="nav-item" id="btnNavCollapseDesktop" data-tip="Expandir barra ([)">
+            <svg class="nav-collapse-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
+            <span class="nav-item-text">Colapsar menú</span>
+          </button>
+        </div>
+      </nav>
+      <div class="cmd-content" id="kdsMainContent">
       <section class="stats-bar">
         <div class="stat-card">
-          <span class="stat-label">Por validar pago</span>
+          <div class="stat-top"><span class="stat-label">Por validar pago</span><span class="stat-ico amber"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span></div>
           <span class="stat-value" id="stPending">0</span>
           <span class="stat-sub">Transferencias / MP</span>
         </div>
         <div class="stat-card">
-          <span class="stat-label">En cocina</span>
+          <div class="stat-top"><span class="stat-label">En cocina</span><span class="stat-ico rose"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-2 6-2 9a4 4 0 1 0 8 0c0-4-3-6-6-9z"/></svg></span></div>
           <span class="stat-value" id="stKitchen">0</span>
           <span class="stat-sub">En preparación ahora</span>
         </div>
         <div class="stat-card">
-          <span class="stat-label">Listos / En camino</span>
+          <div class="stat-top"><span class="stat-label">Listos / En camino</span><span class="stat-ico blue"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span></div>
           <span class="stat-value" id="stOut">0</span>
           <span class="stat-sub">Retiro o delivery</span>
         </div>
         <div class="stat-card">
-          <span class="stat-label">Ventas confirmadas hoy</span>
+          <div class="stat-top"><span class="stat-label">Ventas confirmadas hoy</span><span class="stat-ico emerald"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span></div>
           <span class="stat-value" id="stSales">$0</span>
           <span class="stat-sub" id="stSalesBreakdown">Efec $0 · Transf $0</span>
         </div>
@@ -683,6 +987,7 @@
           <div class="col-list" id="colDone"></div>
         </section>
       </main>
+      </div>
     </div>
   </div>
 
@@ -691,7 +996,7 @@
     <form id="manualOrderForm" class="modal-card">
       <div class="modal-head">
         <h3>Nuevo pedido manual</h3>
-        <button type="button" class="btn-ghost btn-icon" id="btnCloseManual" aria-label="Cerrar">✕</button>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseManual" aria-label="Cerrar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
 
       <div class="grid-2">
@@ -765,7 +1070,7 @@
   </div>
 
   <script
-    src="/arm-cocina.js?v=51.1"
+    src="/arm-cocina.js?v=53.4"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-cocina.js';"
   ></script>
