@@ -661,6 +661,60 @@ async function findAndLinkOrderForProof(env, {
   };
 }
 
+
+async function sendInmoAdvisorWaAlert(env, tenant, {
+  title = 'LEAD CALIFICADO',
+  leadName = 'Interesado',
+  leadPhone = '',
+  operation = 'venta',
+  budget = 0,
+  currency = 'USD',
+  zone = '',
+  propertyTitle = '',
+  bantScore = 0,
+  visitWhen = '',
+  isVip = false,
+} = {}) {
+  const ic = tenant?.agent_config?.inmo_config || {};
+  const targetWa = String(ic.advisor_alert_whatsapp || tenant?.owner_whatsapp || '').replace(/\D/g, '');
+  const phoneNumberId = String(tenant?.wa_phone_number_id || env.WA_PHONE_NUMBER_ID || '').trim();
+  const accessToken = String(tenant?.wa_access_token || env.WA_ACCESS_TOKEN || '').trim();
+  if (!targetWa || !phoneNumberId || !accessToken) return false;
+
+  const cleanLead = String(leadPhone || '').replace(/\D/g, '');
+  const fmtBud = budget > 0 ? `${currency === 'USD' ? 'USD ' : '$'}${Math.round(budget).toLocaleString('es-AR')}` : '';
+  const bodyText = [
+    `${isVip ? '⭐' : '🏢'} *${title}* — ${tenant.name || tenant.slug}`,
+    `👤 *${leadName}*${cleanLead ? ` · ${cleanLead}` : ''}`,
+    `📌 ${String(operation || 'venta').toUpperCase()}${bantScore ? ` · BANT ${bantScore}%` : ''}`,
+    propertyTitle ? `🏠 Unidad: ${propertyTitle}` : '',
+    zone ? `📍 Zona: ${zone}` : '',
+    fmtBud ? `💰 Presupuesto: *${fmtBud}*` : '',
+    visitWhen ? `📅 Visita confirmada: *${visitWhen}*` : '',
+    cleanLead ? `\n👉 Abrir chat: https://wa.me/${cleanLead}` : '',
+  ].filter(Boolean).join('\n');
+
+  const cands = [targetWa];
+  if (targetWa.startsWith('549')) cands.push('54' + targetWa.slice(3));
+  else if (targetWa.startsWith('54')) cands.push('549' + targetWa.slice(2));
+
+  for (const cand of [...new Set(cands)]) {
+    try {
+      const res = await fetch(`https://graph.facebook.com/v22.0/${phoneNumberId}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_product: 'whatsapp', to: cand, type: 'text', text: { body: bodyText } }),
+      });
+      if (res.ok) return true;
+      const t = await res.text();
+      if (!(res.status === 400 && t.includes('131030'))) return false;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function buildCandidateModels(env) {
   const rawModel = (env.ARM_LLM_MODEL || '').trim().replace(/^models\//i, '').trim();
   const primaryModel = rawModel && !rawModel.includes('/') ? rawModel : 'gemini-3.5-flash-lite';
@@ -1641,6 +1695,22 @@ async function executeArmTool(env, toolName, args, ctx) {
           capiEvents.push({ event_name: 'Lead', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
         }
       }
+      let advisorAlertedAt = prevCrm.advisor_alerted_at || '';
+      if (qualified && !advisorAlertedAt) {
+        const sentAdv = await sendInmoAdvisorWaAlert(ctx.tenant ? env : env, ctx.tenant, {
+          title: (Boolean(mergedSlots.es_inversor || prevCrm.is_vip || (cur === 'USD' && bud >= 200000)) ? 'LEAD VIP CALIFICADO' : 'LEAD CALIFICADO BANT'),
+          leadName: args.customer_name || ctx.contactName || 'Interesado',
+          leadPhone: ctx.externalUserId,
+          operation: op,
+          budget: bud,
+          currency: cur,
+          zone: mergedSlots.zona_interes || prevCrm.zone || '',
+          propertyTitle: mergedSlots.propiedad_interes || prevCrm.property_title || '',
+          bantScore: score,
+          isVip: Boolean(mergedSlots.es_inversor || prevCrm.is_vip || (cur === 'USD' && bud >= 200000)),
+        }).catch(() => false);
+        if (sentAdv) advisorAlertedAt = new Date().toISOString();
+      }
 
       mergedSlots.inmo_crm = {
         ...prevCrm,
@@ -1659,6 +1729,7 @@ async function executeArmTool(env, toolName, args, ctx) {
         bant_score: score,
         meets_floor: meetsFloor,
         capi_events: capiEvents.slice(-8),
+        ...(advisorAlertedAt ? { advisor_alerted_at: advisorAlertedAt } : {}),
       };
     }
     ctx.collectedSlots = mergedSlots;
@@ -2169,6 +2240,19 @@ async function executeArmTool(env, toolName, args, ctx) {
           }).catch(() => ({ ok: false }));
           if (capiRes?.ok) capiEvents.push({ event_name: 'Schedule', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
         }
+        await sendInmoAdvisorWaAlert(env, ctx.tenant, {
+          title: 'VISITA AGENDADA',
+          leadName: customerName,
+          leadPhone: ctx.externalUserId,
+          operation: crm.operation || 'venta',
+          budget: Number(crm.budget || 0),
+          currency: crm.currency || 'USD',
+          zone: crm.zone || '',
+          propertyTitle: serviceTitle,
+          bantScore: Number(crm.bant_score || 0),
+          visitWhen: formatArDateTimeLabel(apRow.starts_at),
+          isVip: Boolean(crm.is_vip),
+        }).catch(() => {});
         ctx.collectedSlots = { ...ctx.collectedSlots, inmo_crm: { ...crm, stage: 'visita', capi_events: capiEvents.slice(-8) } };
       }
       ctx.interactivePayload = null;
@@ -4007,6 +4091,19 @@ export async function runArmOrchestrator(env, input) {
           }).catch(() => ({ ok: false }));
           if (capiRes?.ok) capiEvents.push({ event_name: 'Schedule', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
         }
+        await sendInmoAdvisorWaAlert(env, tenant, {
+          title: 'VISITA CONFIRMADA',
+          leadName: ap.customer_name || contact.full_name || 'Interesado',
+          leadPhone: input.externalUserId,
+          operation: crm.operation || 'venta',
+          budget: Number(crm.budget || 0),
+          currency: crm.currency || 'USD',
+          zone: crm.zone || '',
+          propertyTitle: ap.service_title || '',
+          bantScore: Number(crm.bant_score || 0),
+          visitWhen: formatArDateTimeLabel(ap.starts_at),
+          isVip: Boolean(crm.is_vip),
+        }).catch(() => {});
         inmoCrmLocked = { ...crm, stage: 'visita', capi_events: capiEvents.slice(-8) };
       }
 

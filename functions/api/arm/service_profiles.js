@@ -293,6 +293,12 @@ PERFIL OPERATIVO — ESTUDIO JURÍDICO ARGENTINO (ADMISIÓN, DOCUMENTAL Y CONTRO
     const ic = tenant?.agent_config?.inmo_config || {};
     const minUsd = Number(ic.min_budget_usd || 40000);
     const minArs = Number(ic.min_rent_ars || 250000);
+    const depM = Number(ic.rent_deposit_months ?? 1);
+    const comM = Number(ic.rent_commission_months ?? 1);
+    const repFee = Math.round(Number(ic.rent_reports_fee ?? 35000));
+    const adjLbl = String(ic.rent_adjustment_label || 'ICL cuatrimestral').trim();
+    const roiPct = Number(ic.pozo_roi_annual_pct ?? 7.5);
+    const appPct = Number(ic.pozo_appreciation_pct ?? 18);
     return `
 PERFIL OPERATIVO — INMOBILIARIA & DESARROLLADORA (CALIFICACIÓN BANT + AGENDA CONDICIONAL):
 1. CRITERIO Y JERGA INMOBILIARIA LOCAL:
@@ -313,7 +319,11 @@ PERFIL OPERATIVO — INMOBILIARIA & DESARROLLADORA (CALIFICACIÓN BANT + AGENDA 
    - Solo abrí horarios de visita con "get_available_slots" cuando el cliente haya completado su calificación mínima y su presupuesto alcance el piso operativo del estudio (ref. Venta/Pozo desde USD ${minUsd.toLocaleString('es-AR')} · Alquiler desde $${minArs.toLocaleString('es-AR')}).
    - Si el presupuesto está por debajo de la unidad consultada, NO le cierres la puerta ni inventes descuentos: informale con amabilidad el valor real y ofrecele alternativas acordes de la cartera (ej. unidades en pozo financiadas o zonas cercanas).
 
-4. CASOS VIP / INVERSORES Y TASACIONES (PASE INMEDIATO CON RESUMEN):
+4. CÁLCULO DE INGRESO EN ALQUILERES Y PROYECCIÓN INVERSOR (POZO):
+   - En ALQUILERES, cuando pregunten cuánto hace falta para entrar, usá "calculate_totals" aplicando la fórmula oficial de la inmobiliaria: 1 mes de adelanto + ${depM} mes(es) de depósito + ${comM} mes(es) de honorarios${repFee > 0 ? ` + $${repFee.toLocaleString('es-AR')} de informes estimados` : ''} (ajuste ref.: ${adjLbl}), aclarando siempre que es estimativo sujeto a verificación documental.
+   - En INVERSIONES EN POZO (ideal inversores locales o del exterior), además de anticipo y cuotas podés informar la proyección orientativa de renta anual (${roiPct}% estimado) y revalorización durante obra (+${appPct}% estimado), siempre aclarando que son referencias proyectadas según el proyecto.
+
+5. CASOS VIP / INVERSORES Y TASACIONES (PASE INMEDIATO CON RESUMEN):
    - Si el cliente menciona compra de varias unidades, piso entero, inversión en efectivo de alto ticket, contraoferta formal, reserva o tasación de propiedad propia, guardá todos los datos en "update_slots" (marcando es_inversor si aplica) y ejecutá "escalate_to_human" (prioridad rojo si es inversor multi-unidad o oferta firme; amarillo en tasaciones).
 `.trim();
   }

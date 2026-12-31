@@ -61,6 +61,71 @@ async function sbGet(env, path) {
   }
 }
 
+async function sbWrite(env, method, path, body) {
+  const baseUrl = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!baseUrl || !serviceKey) return null;
+  try {
+    const res = await fetchWithTimeout(`${baseUrl}/rest/v1/${path}`, {
+      method,
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify(body),
+    }, 6000);
+    const txt = await res.text();
+    if (!res.ok) return null;
+    return txt ? JSON.parse(txt) : [];
+  } catch {
+    return null;
+  }
+}
+
+function buildArWaCandidates(phone) {
+  const clean = String(phone || '').replace(/\D/g, '');
+  if (!clean) return [];
+  const list = [clean];
+  if (clean.startsWith('549')) {
+    list.push('54' + clean.slice(3));
+    if (clean.startsWith('54911') && clean.length === 13) list.push('541115' + clean.slice(5));
+  } else if (clean.startsWith('541115') && clean.length === 14) {
+    list.push('54911' + clean.slice(6), '5411' + clean.slice(6));
+  } else if (clean.startsWith('54')) {
+    list.push('549' + clean.slice(2));
+    if (clean.startsWith('5411') && clean.length === 12) list.push('541115' + clean.slice(4));
+  }
+  return [...new Set(list)];
+}
+
+async function sendWaNotification(env, tenantObj, toPhone, payloadObj) {
+  const phoneNumberId = String(tenantObj?.wa_phone_number_id || env.WA_PHONE_NUMBER_ID || '').trim();
+  const accessToken = String(tenantObj?.wa_access_token || env.WA_ACCESS_TOKEN || '').trim();
+  const cands = buildArWaCandidates(toPhone);
+  if (!phoneNumberId || !accessToken || !cands.length) return { ok: false, error: 'missing_wa_creds' };
+  for (const cand of cands) {
+    try {
+      const res = await fetchWithTimeout(
+        `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messaging_product: 'whatsapp', to: cand, ...payloadObj }),
+        },
+        6000
+      );
+      const txt = await res.text();
+      if (res.ok) return { ok: true, to: cand };
+      if (!(res.status === 400 && txt.includes('131030'))) return { ok: false, error: txt.slice(0, 180) };
+    } catch {
+      return { ok: false, error: 'timeout' };
+    }
+  }
+  return { ok: false, error: 'all_candidates_failed' };
+}
+
 async function resolveTenantBySocialId(env, channel, recipientId) {
   const defaultSlug = env.WA_DEFAULT_TENANT_SLUG || 'corralon-piloto-sur';
   const col = channel === 'instagram' ? 'ig_account_id' : 'fb_page_id';
@@ -70,13 +135,14 @@ async function resolveTenantBySocialId(env, channel, recipientId) {
       // 1) Buscar por columna dedicada (si se corrió 009_arm_omnichannel_flows.sql)
       const direct = await sbGet(
         env,
-        `arm_tenants?select=id,slug,meta_page_access_token,agent_config&${col}=eq.${encodeURIComponent(recipientId)}&is_active=eq.true&limit=1`
+        `arm_tenants?select=id,slug,name,vertical,owner_whatsapp,wa_phone_number_id,wa_access_token,meta_page_access_token,agent_config&${col}=eq.${encodeURIComponent(recipientId)}&is_active=eq.true&limit=1`
       );
       if (direct?.[0]?.slug) {
         const sc = direct[0].agent_config?.social_channels || {};
         return {
           tenantId: direct[0].id,
           tenantSlug: direct[0].slug,
+          tenantRow: direct[0],
           socialConfig: sc,
           accessToken:
             direct[0].meta_page_access_token ||
@@ -87,7 +153,7 @@ async function resolveTenantBySocialId(env, channel, recipientId) {
       }
 
       // 2) Respaldo: buscar en agent_config.social_channels (si aún no se corrió 009 SQL)
-      const allActive = (await sbGet(env, 'arm_tenants?select=id,slug,agent_config&is_active=eq.true&limit=50')) || [];
+      const allActive = (await sbGet(env, 'arm_tenants?select=id,slug,name,vertical,owner_whatsapp,wa_phone_number_id,wa_access_token,meta_page_access_token,agent_config&is_active=eq.true&limit=50')) || [];
       const matched = allActive.find((t) => {
         const sc = t.agent_config?.social_channels || {};
         return String(sc[col] || '').trim() === String(recipientId).trim();
@@ -97,6 +163,7 @@ async function resolveTenantBySocialId(env, channel, recipientId) {
         return {
           tenantId: matched.id,
           tenantSlug: matched.slug,
+          tenantRow: matched,
           socialConfig: sc,
           accessToken:
             sc.page_access_token ||
@@ -510,6 +577,252 @@ async function processSocialEvent(env, channel, entryId, event) {
   }
 }
 
+
+
+function parseLeadRangeBudget(rawText) {
+  const s = String(rawText || '').trim();
+  if (!s) return { budget: 0, currency: 'USD' };
+  const isArs = /ars|pesos|\$\s*\d{3}\.?\d{3}/i.test(s) && !/usd|u\$s|dolar|dólar/i.test(s);
+  const currency = isArs ? 'ARS' : 'USD';
+  // Extraer primer monto de un rango tipo "50.000 usd. a 65.000 usd." o "100k a 150k"
+  const kMatches = [...s.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:k|mil)\b/gi)].map((m) => Math.round(Number(m[1].replace(',', '.')) * 1000));
+  if (kMatches.length > 0 && Number.isFinite(kMatches[0])) {
+    return { budget: kMatches[0], currency };
+  }
+  const numMatches = [...s.matchAll(/\d{1,3}(?:[.,]\d{3})+|\d{4,9}/g)]
+    .map((m) => Number(m[0].replace(/[.,]/g, '')))
+    .filter((n) => Number.isFinite(n) && n >= 1000);
+  if (numMatches.length > 0) {
+    return { budget: numMatches[0], currency };
+  }
+  return { budget: 0, currency };
+}
+
+async function processMetaLeadgen(env, entryId, change) {
+  if (String(change?.field || '').toLowerCase() !== 'leadgen') return;
+  const val = change?.value || {};
+  const leadgenId = String(val.leadgen_id || '').trim();
+  const pageId = String(val.page_id || entryId || '').trim();
+  if (!leadgenId || !pageId) return;
+
+  const tenant = await resolveTenantBySocialId(env, 'messenger', pageId);
+  if (!tenant.accessToken || !tenant.tenantId) {
+    console.error(`Leadgen ignorado: falta tenant/token para page_id=${pageId}`);
+    return;
+  }
+
+  // Idempotencia: evitar duplicar el mismo leadgen_id si Meta reintenta
+  const dup = await sbGet(
+    env,
+    `arm_messages?select=id&wa_message_id=eq.${encodeURIComponent(`leadgen_${leadgenId}`)}&limit=1`
+  );
+  if (Array.isArray(dup) && dup.length > 0) return;
+
+  // Consultar Graph API para obtener las respuestas reales del formulario instantáneo
+  let leadData = null;
+  try {
+    const res = await fetchWithTimeout(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(leadgenId)}?fields=created_time,field_data,ad_name,campaign_name,form_id&access_token=${encodeURIComponent(tenant.accessToken)}`,
+      { method: 'GET' },
+      6500
+    );
+    if (!res.ok) {
+      console.error(`Meta Leadgen fetch error (${res.status}):`, (await res.text()).slice(0, 220));
+      return;
+    }
+    leadData = await res.json();
+  } catch (err) {
+    console.error('Meta Leadgen fetch exception:', err?.message || err);
+    return;
+  }
+
+  const fields = Array.isArray(leadData?.field_data) ? leadData.field_data : [];
+  let fullName = '';
+  let phoneRaw = '';
+  let email = '';
+  let budgetRaw = '';
+  let zoneRaw = '';
+  let opRaw = '';
+  let inquiryRaw = '';
+  const extraPairs = [];
+
+  for (const f of fields) {
+    const k = String(f?.name || '').toLowerCase();
+    const v = Array.isArray(f?.values) ? String(f.values[0] || '').trim() : '';
+    if (!v) continue;
+    if (/full_name|nombre/.test(k) && !fullName) fullName = v;
+    else if (/phone|whatsapp|tel[eé]fono|celular/.test(k) && !phoneRaw) phoneRaw = v;
+    else if (/email|correo/.test(k) && !email) email = v;
+    else if (/inversi[oó]n|presupuesto|rango|budget|monto|precio/.test(k)) budgetRaw = v;
+    else if (/zona|barrio|ciudad|ubicaci[oó]n|city/.test(k)) zoneRaw = v;
+    else if (/operaci[oó]n|inter[eé]s|tipo|compra|alquil|pozo/.test(k)) opRaw = v;
+    else if (/consulta|mensaje|respuesta|rentabilidad|pregunta/.test(k)) inquiryRaw = v;
+    else extraPairs.push(`${f.name}: ${v}`);
+  }
+
+  const cleanPhone = phoneRaw.replace(/\D/g, '');
+  const externalId = cleanPhone || `lead_${leadgenId.slice(-10)}`;
+  const displayName = fullName || (cleanPhone ? `Lead ${cleanPhone.slice(-4)}` : 'Lead Meta Ads');
+  const parsedBud = parseLeadRangeBudget(budgetRaw);
+  const fullContext = `${opRaw} ${inquiryRaw} ${leadData?.ad_name || ''} ${leadData?.campaign_name || ''}`.toLowerCase();
+  const operation = /alquil|renta\s+mensual/.test(fullContext)
+    ? 'alquiler'
+    : (/tasac|vender\s+mi/.test(fullContext)
+        ? 'tasacion'
+        : (/pozo|invers|rentabilidad|entrega\s+202|niveles/.test(fullContext) ? 'pozo' : 'venta'));
+
+  const ic = tenant.tenantRow?.agent_config?.inmo_config || {};
+  const minUsd = Number(ic.min_budget_usd || 40000);
+  const minArs = Number(ic.min_rent_ars || 250000);
+  const meetsFloor = parsedBud.budget === 0
+    ? true
+    : (operation === 'alquiler' && parsedBud.currency === 'ARS' ? parsedBud.budget >= minArs : parsedBud.budget >= minUsd);
+  const bantScore = (parsedBud.budget > 0 ? (meetsFloor ? 35 : 15) : 0) + (zoneRaw || leadData?.ad_name ? 25 : 0) + 20 + 20;
+  const qualified = bantScore >= 70 && meetsFloor;
+  const stage = qualified ? 'calificado' : 'calificando';
+  const isVip = parsedBud.currency === 'USD' && parsedBud.budget >= 150000;
+  const nowIso = new Date().toISOString();
+
+  // 1) Buscar o crear contacto
+  let existingContacts = await sbGet(
+    env,
+    `arm_contacts?select=*&tenant_id=eq.${encodeURIComponent(tenant.tenantId)}&external_id=eq.${encodeURIComponent(externalId)}&limit=1`
+  );
+  let contact = existingContacts?.[0] || null;
+  if (!contact) {
+    const createdC = await sbWrite(env, 'POST', 'arm_contacts', {
+      tenant_id: tenant.tenantId,
+      channel: cleanPhone ? 'whatsapp' : 'messenger',
+      external_id: externalId,
+      full_name: displayName,
+      funnel_stage: qualified ? 'cotizado' : 'calificando',
+      last_interaction_at: nowIso,
+    });
+    contact = createdC?.[0] || null;
+  } else if (fullName && (!contact.full_name || /^cliente|^lead/i.test(contact.full_name))) {
+    await sbWrite(env, 'PATCH', `arm_contacts?id=eq.${encodeURIComponent(contact.id)}`, {
+      full_name: fullName,
+      funnel_stage: qualified ? 'cotizado' : 'calificando',
+      last_interaction_at: nowIso,
+    });
+  }
+  if (!contact?.id) return;
+
+  // 2) Crear conversación + proyección inmo_crm lista para /arm-inmo
+  const adLabel = String(leadData?.ad_name || leadData?.campaign_name || 'Anuncio Meta Lead Ads').trim().slice(0, 140);
+  const summaryText = [
+    `[Formulario Meta Lead Ads · ${adLabel}]`,
+    `Nombre: ${displayName}${cleanPhone ? ` · WA: ${cleanPhone}` : ''}${email ? ` · Email: ${email}` : ''}`,
+    budgetRaw ? `Rango de inversión: ${budgetRaw}` : '',
+    zoneRaw ? `Zona: ${zoneRaw}` : '',
+    inquiryRaw ? `Consulta: ${inquiryRaw}` : '',
+    ...extraPairs,
+  ].filter(Boolean).join('\n');
+
+  const inmoCrm = {
+    client_name: displayName,
+    stage,
+    operation,
+    currency: parsedBud.currency,
+    budget: parsedBud.budget,
+    down_payment: 0,
+    zone: zoneRaw || '',
+    rooms: '',
+    timing: 'Inmediato (Formulario Meta Ads)',
+    authority: 'Titular / Formulario verificado',
+    property_title: adLabel,
+    source: 'Meta Lead Ads',
+    notes: [budgetRaw ? `Rango: ${budgetRaw}` : '', inquiryRaw, email ? `Email: ${email}` : ''].filter(Boolean).join(' · '),
+    is_vip: isVip,
+    bant_score: bantScore,
+    meets_floor: meetsFloor,
+    capi_events: [],
+  };
+
+  const createdConv = await sbWrite(env, 'POST', 'arm_conversations', {
+    tenant_id: tenant.tenantId,
+    contact_id: contact.id,
+    status: 'ai_active',
+    collected_slots: {
+      operacion: operation,
+      presupuesto_usd: parsedBud.budget > 0 ? `${parsedBud.currency} ${parsedBud.budget}` : budgetRaw,
+      moneda_presupuesto: parsedBud.currency,
+      zona_interes: zoneRaw,
+      propiedad_interes: adLabel,
+      notas_adicionales: inmoCrm.notes,
+      inmo_crm: inmoCrm,
+    },
+    last_user_msg_at: nowIso,
+    updated_at: nowIso,
+  });
+  const conv = createdConv?.[0];
+  if (!conv?.id) return;
+
+  await sbWrite(env, 'POST', 'arm_messages', {
+    tenant_id: tenant.tenantId,
+    conversation_id: conv.id,
+    wa_message_id: `leadgen_${leadgenId}`,
+    sender_type: 'user',
+    content: summaryText,
+    media_type: 'text',
+  });
+
+  await sbWrite(env, 'POST', 'arm_handoff_events', {
+    tenant_id: tenant.tenantId,
+    conversation_id: conv.id,
+    priority: isVip ? 'rojo' : 'amarillo',
+    reason: 'meta_lead_ads',
+    summary_3_lines: `Lead verificado desde ${adLabel}: ${displayName} (${budgetRaw || 'presupuesto a confirmar'}). ${inquiryRaw || ''}`.slice(0, 280),
+  });
+
+  // 3) Alerta inmediata al asesor / broker por WhatsApp con enlace wa.me directo
+  const alertWa = String(ic.advisor_alert_whatsapp || tenant.tenantRow?.owner_whatsapp || '').replace(/\D/g, '');
+  if (alertWa) {
+    const waDirect = cleanPhone ? `\n👉 Abrir chat: https://wa.me/${cleanPhone}` : '';
+    const alertText = [
+      `${isVip ? '⭐ *LEAD VIP' : '🏢 *NUEVO LEAD'} · META LEAD ADS* (${tenant.tenantRow?.name || tenant.tenantSlug})`,
+      `👤 *${displayName}*${cleanPhone ? ` · ${cleanPhone}` : ''}`,
+      `📌 Anuncio: ${adLabel}`,
+      budgetRaw ? `💰 Rango: *${budgetRaw}* (BANT ${bantScore}%)` : `📊 Score BANT: ${bantScore}%`,
+      inquiryRaw ? `💬 Consulta: ${inquiryRaw}` : '',
+      waDirect,
+    ].filter(Boolean).join('\n');
+    await sendWaNotification(env, tenant.tenantRow, alertWa, { type: 'text', text: { body: alertText } }).catch(() => {});
+  }
+
+  // 4) Si configuraron plantilla oficial de WhatsApp para primer contacto automático (cumple regla 24h Meta)
+  const tplName = String(ic.leadgen_wa_template || '').trim();
+  const tplLang = String(ic.leadgen_wa_template_lang || 'es_AR').trim();
+  if (tplName && cleanPhone) {
+    const firstName = displayName.split(/\s+/)[0] || 'Hola';
+    const tplRes = await sendWaNotification(env, tenant.tenantRow, cleanPhone, {
+      type: 'template',
+      template: {
+        name: tplName,
+        language: { code: tplLang },
+        components: [
+          {
+            type: 'body',
+            parameters: [
+              { type: 'text', text: firstName.slice(0, 40) },
+              { type: 'text', text: adLabel.slice(0, 60) },
+            ],
+          },
+        ],
+      },
+    }).catch(() => ({ ok: false }));
+    if (tplRes?.ok) {
+      await sbWrite(env, 'POST', 'arm_messages', {
+        tenant_id: tenant.tenantId,
+        conversation_id: conv.id,
+        sender_type: 'ai',
+        content: `[Plantilla WA enviada automáticamente: ${tplName}]`,
+        media_type: 'text',
+      });
+    }
+  }
+}
+
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
   const mode = url.searchParams.get('hub.mode');
@@ -559,11 +872,19 @@ export async function onRequestPost(context) {
     }
     const changesList = Array.isArray(entry.changes) ? entry.changes : [];
     for (const ch of changesList) {
-      tasks.push(
-        processSocialComment(env, channel, entryId, ch).catch((err) => {
-          console.error(`Error procesando comentario ${channel}:`, err);
-        })
-      );
+      if (String(ch?.field || '').toLowerCase() === 'leadgen') {
+        tasks.push(
+          processMetaLeadgen(env, entryId, ch).catch((err) => {
+            console.error('Error procesando Meta Lead Ads (leadgen):', err);
+          })
+        );
+      } else {
+        tasks.push(
+          processSocialComment(env, channel, entryId, ch).catch((err) => {
+            console.error(`Error procesando comentario ${channel}:`, err);
+          })
+        );
+      }
     }
   }
 

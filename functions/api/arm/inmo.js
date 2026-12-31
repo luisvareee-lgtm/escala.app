@@ -135,6 +135,18 @@ export function getInmoConfig(tenant) {
     min_rent_ars: Math.max(0, Math.round(Number(ic.min_rent_ars) || 250000)),
     default_down_payment_pct: Math.min(80, Math.max(10, Math.round(Number(ic.default_down_payment_pct) || 35))),
     default_installments: Math.min(120, Math.max(1, Math.round(Number(ic.default_installments) || 36))),
+    // Parámetros de Alquiler (ingreso total exacto)
+    rent_deposit_months: Math.min(3, Math.max(0, Number(ic.rent_deposit_months ?? 1))),
+    rent_commission_months: Math.min(3, Math.max(0, Number(ic.rent_commission_months ?? 1))),
+    rent_reports_fee: Math.max(0, Math.round(Number(ic.rent_reports_fee ?? 35000))),
+    rent_adjustment_label: String(ic.rent_adjustment_label || 'ICL cuatrimestral').trim().slice(0, 60),
+    // Parámetros Inversor Pozo (Asunción / Desarrolladoras)
+    pozo_roi_annual_pct: Math.min(25, Math.max(0, Number(ic.pozo_roi_annual_pct ?? 7.5))),
+    pozo_appreciation_pct: Math.min(60, Math.max(0, Number(ic.pozo_appreciation_pct ?? 18))),
+    // Alertas & Meta Lead Ads
+    advisor_alert_whatsapp: String(ic.advisor_alert_whatsapp || tenant?.owner_whatsapp || '').replace(/\D/g, '').slice(0, 30),
+    leadgen_wa_template: String(ic.leadgen_wa_template || '').trim().slice(0, 80),
+    leadgen_wa_template_lang: String(ic.leadgen_wa_template_lang || 'es_AR').trim().slice(0, 12),
     advisors: Array.isArray(ic.advisors) && ic.advisors.length > 0
       ? ic.advisors.slice(0, 20)
       : (Array.isArray(cfg.resources) ? cfg.resources.slice(0, 20) : []),
@@ -146,6 +158,27 @@ export function getInmoConfig(tenant) {
       token_masked: capi.token_masked,
     },
   };
+}
+
+export function computeRentalMoveIn(monthlyRent, inmoCfg) {
+  const base = Math.max(0, Math.round(Number(monthlyRent) || 0));
+  const depM = Number(inmoCfg?.rent_deposit_months ?? 1);
+  const comM = Number(inmoCfg?.rent_commission_months ?? 1);
+  const reports = Math.max(0, Math.round(Number(inmoCfg?.rent_reports_fee ?? 35000)));
+  const deposit = Math.round(base * depM);
+  const commission = Math.round(base * comM);
+  const total = base + deposit + commission + reports;
+  return { base, depM, deposit, comM, commission, reports, total };
+}
+
+export function computePozoInvestorProjection(unitPrice, inmoCfg) {
+  const base = Math.max(0, Math.round(Number(unitPrice) || 0));
+  const roiPct = Number(inmoCfg?.pozo_roi_annual_pct ?? 7.5);
+  const appPct = Number(inmoCfg?.pozo_appreciation_pct ?? 18);
+  const annualRent = Math.round((base * roiPct) / 100);
+  const monthlyRent = Math.round(annualRent / 12);
+  const estDeliveryVal = Math.round(base * (1 + appPct / 100));
+  return { roiPct, appPct, annualRent, monthlyRent, estDeliveryVal };
 }
 
 function parseNumericBudget(raw) {
@@ -369,7 +402,7 @@ function wrapPdfLines(text, maxChars = 76) {
   return lines;
 }
 
-function buildPropertySheetPdf({ tenantName, deal, property, downPct = 35, installments = 36 }) {
+function buildPropertySheetPdf({ tenantName, deal, property, downPct = 35, installments = 36, inmoCfg = {} }) {
   const ops = [];
   const W = 595;
   const H = 842;
@@ -430,14 +463,14 @@ function buildPropertySheetPdf({ tenantName, deal, property, downPct = 35, insta
 
     let rows = [];
     if (isRent) {
-      const mesAdelanto = basePrice;
-      const deposito = basePrice;
-      const totalIngreso = mesAdelanto + deposito;
+      const mv = computeRentalMoveIn(basePrice, inmoCfg);
       rows = [
-        ['Alquiler mensual base', fmtCurrencyVal(mesAdelanto, propCurrency)],
-        ['Deposito en garantia (ref. 1 mes)', fmtCurrencyVal(deposito, propCurrency)],
-        ['Total estimado de ingreso (sin sellados/gastos)', fmtCurrencyVal(totalIngreso, propCurrency)],
-        ['Requisitos orientativos', 'DNI, ingresos demostrables + garantia propietaria o caucion'],
+        ['Mes de adelanto (alquiler base)', fmtCurrencyVal(mv.base, propCurrency)],
+        [`Deposito en garantia (${mv.depM} mes${mv.depM === 1 ? '' : 'es'})`, fmtCurrencyVal(mv.deposit, propCurrency)],
+        [`Honorarios / comision inmobiliaria (${mv.comM} mes${mv.comM === 1 ? '' : 'es'})`, fmtCurrencyVal(mv.commission, propCurrency)],
+        ...(mv.reports > 0 ? [['Informes / certificacion estimada', fmtCurrencyVal(mv.reports, propCurrency)]] : []),
+        ['TOTAL ESTIMADO PARA INGRESAR', fmtCurrencyVal(mv.total, propCurrency)],
+        [`Ajuste de contrato (${inmoCfg.rent_adjustment_label || 'ICL'})`, 'DNI, ingresos + garantia propietaria o caucion'],
       ];
     } else {
       const pct = Math.min(80, Math.max(10, Number(downPct) || 35));
@@ -451,6 +484,13 @@ function buildPropertySheetPdf({ tenantName, deal, property, downPct = 35, insta
         ['Saldo a financiar', fmtCurrencyVal(saldo, propCurrency)],
         [`${cuotas} cuotas mensuales estimadas (base)`, `${fmtCurrencyVal(cuotaMensual, propCurrency)} / mes`],
       ];
+      if (deal.operation === 'pozo' && Number(inmoCfg.pozo_roi_annual_pct) > 0) {
+        const inv = computePozoInvestorProjection(basePrice, inmoCfg);
+        rows.push(
+          [`Proyeccion renta anual estimada (${inv.roiPct}% ROI)`, `${fmtCurrencyVal(inv.annualRent, propCurrency)}/ano (${fmtCurrencyVal(inv.monthlyRent, propCurrency)}/mes)`],
+          [`Valor estimado al finalizar obra (+${inv.appPct}%)`, fmtCurrencyVal(inv.estDeliveryVal, propCurrency)]
+        );
+      }
     }
 
     for (let i = 0; i < rows.length; i++) {
@@ -577,6 +617,7 @@ export async function onRequestGet({ request, env }) {
         property: prop,
         downPct,
         installments,
+        inmoCfg,
       });
 
       return new Response(pdfBytes, {
@@ -924,9 +965,16 @@ export async function onRequestPost({ request, env }) {
         const anticipo = Math.round((price * downPct) / 100);
         const saldo = Math.max(0, price - anticipo);
         const cuota = Math.round(saldo / installments);
-        planBlock = `\n• Valor de referencia: *${fmtCurrencyVal(price, currency)}*\n• Anticipo estimado (${downPct}%): *${fmtCurrencyVal(anticipo, currency)}*\n• Financiación orientativa: *${installments} cuotas de ${fmtCurrencyVal(cuota, currency)}*`;
+        const roiLine = deal.operation === 'pozo' && inmoCfg.pozo_roi_annual_pct > 0
+          ? (() => {
+              const inv = computePozoInvestorProjection(price, inmoCfg);
+              return `\n• Renta estimada inversor (${inv.roiPct}% anual): *${fmtCurrencyVal(inv.monthlyRent, currency)}/mes* · Valor est. entrega (+${inv.appPct}%): *${fmtCurrencyVal(inv.estDeliveryVal, currency)}*`;
+            })()
+          : '';
+        planBlock = `\n• Valor de referencia: *${fmtCurrencyVal(price, currency)}*\n• Anticipo estimado (${downPct}%): *${fmtCurrencyVal(anticipo, currency)}*\n• Financiación orientativa: *${installments} cuotas de ${fmtCurrencyVal(cuota, currency)}*${roiLine}`;
       } else if (price > 0) {
-        planBlock = `\n• Valor mensual: *${fmtCurrencyVal(price, currency)}*`;
+        const mv = computeRentalMoveIn(price, inmoCfg);
+        planBlock = `\n• Alquiler mensual: *${fmtCurrencyVal(mv.base, currency)}*\n• Depósito (${mv.depM}m): ${fmtCurrencyVal(mv.deposit, currency)} · Honorarios (${mv.comM}m): ${fmtCurrencyVal(mv.commission, currency)}${mv.reports > 0 ? ` · Informes: ${fmtCurrencyVal(mv.reports, currency)}` : ''}\n• *Total estimado para ingresar: ${fmtCurrencyVal(mv.total, currency)}*`;
       }
 
       const msg = `Hola${firstName ? ` ${firstName}` : ''}, te compartimos desde *${tenant.name}* el resumen de *${propTitle}*:${planBlock}\n\nSi te cierra esta propuesta, decime qué día y horario te queda cómodo y coordinamos la visita presencial o por videollamada.`;
@@ -1010,6 +1058,15 @@ export async function onRequestPost({ request, env }) {
         min_rent_ars: Math.max(0, Math.round(Number(body.min_rent_ars) || 0)),
         default_down_payment_pct: Math.min(80, Math.max(10, Math.round(Number(body.default_down_payment_pct) || 35))),
         default_installments: Math.min(120, Math.max(1, Math.round(Number(body.default_installments) || 36))),
+        rent_deposit_months: Math.min(3, Math.max(0, Number(body.rent_deposit_months ?? prevInmo.rent_deposit_months ?? 1))),
+        rent_commission_months: Math.min(3, Math.max(0, Number(body.rent_commission_months ?? prevInmo.rent_commission_months ?? 1))),
+        rent_reports_fee: Math.max(0, Math.round(Number(body.rent_reports_fee ?? prevInmo.rent_reports_fee ?? 35000))),
+        rent_adjustment_label: String(body.rent_adjustment_label ?? prevInmo.rent_adjustment_label ?? 'ICL cuatrimestral').trim().slice(0, 60),
+        pozo_roi_annual_pct: Math.min(25, Math.max(0, Number(body.pozo_roi_annual_pct ?? prevInmo.pozo_roi_annual_pct ?? 7.5))),
+        pozo_appreciation_pct: Math.min(60, Math.max(0, Number(body.pozo_appreciation_pct ?? prevInmo.pozo_appreciation_pct ?? 18))),
+        advisor_alert_whatsapp: String(body.advisor_alert_whatsapp ?? prevInmo.advisor_alert_whatsapp ?? '').replace(/\D/g, '').slice(0, 30),
+        leadgen_wa_template: String(body.leadgen_wa_template ?? prevInmo.leadgen_wa_template ?? '').trim().slice(0, 80),
+        leadgen_wa_template_lang: String(body.leadgen_wa_template_lang ?? prevInmo.leadgen_wa_template_lang ?? 'es_AR').trim().slice(0, 12),
         advisors,
         meta_capi: {
           enabled: Boolean(body.capi_enabled),
@@ -1069,6 +1126,47 @@ export async function onRequestPost({ request, env }) {
         ok: true,
         note: `Conexión verificada: Meta recibió ${resCapi.events_received} evento de prueba (ID ${resCapi.event_id}).`,
       });
+    }
+
+    // 9. Enviar alerta estructurada al WhatsApp del asesor/broker con link wa.me directo (1 clic)
+    if (action === 'alert_advisor_wa') {
+      const id = String(body.deal_id || '').trim();
+      if (!isValidUuid(id)) return json({ ok: false, error: 'ID inválido.' }, 400);
+
+      const targetWa = String(body.advisor_phone || inmoCfg.advisor_alert_whatsapp || tenant.owner_whatsapp || '').replace(/\D/g, '');
+      if (!targetWa) {
+        return json({ ok: false, error: 'Cargá un WhatsApp de alertas en Config (o en owner_whatsapp) para avisar al asesor.' }, 400);
+      }
+
+      const convs = await sbSafeGet(env, `arm_conversations?select=*&id=eq.${encodeURIComponent(id)}&tenant_id=eq.${tid}&limit=1`);
+      const conv = convs[0];
+      if (!conv) return json({ ok: false, error: 'Oportunidad no encontrada.' }, 404);
+      const contacts = isValidUuid(conv.contact_id)
+        ? await sbSafeGet(env, `arm_contacts?select=*&id=eq.${encodeURIComponent(conv.contact_id)}&tenant_id=eq.${tid}&limit=1`)
+        : [];
+      const contact = contacts[0] || null;
+      const deal = projectConversationToDeal(conv, contact, null, null, inmoCfg);
+
+      const cleanLeadPhone = String(deal.phone || '').replace(/\D/g, '');
+      const waLink = cleanLeadPhone && !String(deal.phone).startsWith('manual_')
+        ? `\n👉 Abrir WhatsApp del cliente: https://wa.me/${cleanLeadPhone}`
+        : '';
+
+      const lines = [
+        `${deal.is_vip ? '⭐ *LEAD VIP' : '🏢 *RESUMEN DE LEAD'} — ${tenant.name}*`,
+        `👤 *${deal.name}*${cleanLeadPhone ? ` · ${cleanLeadPhone}` : ''}`,
+        `📌 Operación: *${String(deal.operation || '').toUpperCase()}* · Etapa: *${deal.stage}* · BANT *${deal.bant.score}%*`,
+        deal.property_title ? `🏠 Interés: ${deal.property_title}` : '',
+        deal.zone || deal.rooms ? `📍 Busca: ${[deal.zone, deal.rooms].filter(Boolean).join(' · ')}` : '',
+        deal.budget > 0 ? `💰 Presupuesto: *${fmtCurrencyVal(deal.budget, deal.currency)}*${deal.down_payment > 0 ? ` (Anticipo: ${fmtCurrencyVal(deal.down_payment, deal.currency)})` : ''}` : '',
+        deal.timing ? `⏱ Plazo: ${deal.timing}` : '',
+        deal.notes ? `📝 Notas: ${deal.notes.slice(0, 220)}` : '',
+        waLink,
+      ].filter(Boolean).join('\n');
+
+      const sent = await sendWaMessage(env, tenant, targetWa, lines);
+      if (!sent.ok) return json({ ok: false, error: sent.error || 'No se pudo enviar el aviso al asesor.' }, 502);
+      return json({ ok: true, sent_to: sent.resolvedTo || targetWa });
     }
 
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);
