@@ -1063,6 +1063,10 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
                 <span id="voiceMenuLabel">Voz: Solo texto</span>
               </button>
+              <button type="button" id="btnSocialConfig">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
+                <span id="socialMenuLabel">Redes IG / FB</span>
+              </button>
               <div class="more-sep"></div>
               <button type="button" id="btnRefresh">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
@@ -2049,8 +2053,63 @@
     </div>
   </div>
 
+
+  <!-- Modal Redes Sociales (Instagram DM, Messenger y Comentarios -> DM) (v52.2) -->
+  <div id="socialModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="socialModalTitle">
+    <form id="socialConfigForm" class="modal-card">
+      <div class="modal-head">
+        <h3 id="socialModalTitle">Redes Sociales · IG &amp; Messenger</h3>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseSocialModal" aria-label="Cerrar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="field-hint">
+        Conectá Instagram DM y Facebook Messenger al mismo agente y respondé comentarios de Reels/Posts automáticamente por mensaje privado.
+      </div>
+      <div class="field">
+        <label for="inpSocWebhookUrl">Webhook URL para Meta Developers (Instagram &amp; Messenger)</label>
+        <div class="voice-id-row">
+          <input id="inpSocWebhookUrl" type="text" readonly style="font-size:11.5px;font-family:ui-monospace,monospace;" />
+          <button type="button" class="btn-sm" id="btnCopySocWebhook">Copiar</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+        <div class="field">
+          <label for="inpSocIgId">Instagram Account ID</label>
+          <input id="inpSocIgId" type="text" placeholder="Ej: 17841400..." />
+        </div>
+        <div class="field">
+          <label for="inpSocFbId">Facebook Page ID</label>
+          <input id="inpSocFbId" type="text" placeholder="Ej: 10928374..." />
+        </div>
+      </div>
+      <div class="field">
+        <label for="inpSocToken">Page Access Token de Meta <span id="socTokenStatus" style="color:var(--emerald-ink);font-weight:600;"></span></label>
+        <input id="inpSocToken" type="password" autocomplete="off" placeholder="Dejar vacío para conservar el token actual" />
+      </div>
+      <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;">
+        <label class="checkbox-row" style="font-weight:600;">
+          <input id="chkSocCommentsEn" type="checkbox" checked />
+          Captar comentarios públicos en Posts/Reels y enviar DM automático
+        </label>
+        <div class="field">
+          <label for="inpSocKeywords">Palabras clave disparadoras (opcional, separadas por coma)</label>
+          <input id="inpSocKeywords" type="text" placeholder="Ej: info, precio, pozo, turno (vacío = responde toda consulta)" />
+        </div>
+        <div class="field">
+          <label for="inpSocPublicReply">Respuesta pública breve en el comentario (opcional)</label>
+          <input id="inpSocPublicReply" type="text" placeholder="Ej: ¡Hola! Te acabo de escribir por privado con toda la info 🙌" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" id="btnCancelSocialModal">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btnSaveSocial">Guardar redes</button>
+      </div>
+    </form>
+  </div>
+
   <script
-    src="/arm-inbox.js?v=52"
+    src="/arm-inbox.js?v=52.2"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

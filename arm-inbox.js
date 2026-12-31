@@ -1248,6 +1248,11 @@
       state.reviewConfig = parsedReview;
       updateReviewHeaderButton();
     }
+    if (data.tenant?.social_config) {
+      state.socialConfig = data.tenant.social_config;
+      const connected = Boolean(state.socialConfig.ig_account_id || state.socialConfig.fb_page_id);
+      setText('socialMenuLabel', connected ? 'Redes IG / FB (activo)' : 'Redes IG / FB');
+    }
     setText('syncLabel', `Actualizado ${fmtTime(new Date().toISOString())}`);
     renderList();
     return data;
@@ -1499,6 +1504,24 @@
 
   function closeVoiceModal() {
     toggleHidden('voiceModalBackdrop', true);
+  }
+
+  function openSocialModal() {
+    closeMoreMenu();
+    const sc = state.socialConfig || {};
+    if ($('inpSocWebhookUrl')) $('inpSocWebhookUrl').value = `${location.origin}/api/arm/webhook-meta-social`;
+    if ($('inpSocIgId')) $('inpSocIgId').value = sc.ig_account_id || '';
+    if ($('inpSocFbId')) $('inpSocFbId').value = sc.fb_page_id || '';
+    if ($('inpSocToken')) $('inpSocToken').value = '';
+    setText('socTokenStatus', sc.has_page_token ? `(guardado: ${sc.token_masked})` : '(sin cargar)');
+    if ($('chkSocCommentsEn')) $('chkSocCommentsEn').checked = sc.comments_enabled !== false;
+    if ($('inpSocKeywords')) $('inpSocKeywords').value = (sc.comment_keywords || []).join(', ');
+    if ($('inpSocPublicReply')) $('inpSocPublicReply').value = sc.public_comment_reply || '';
+    toggleHidden('socialModalBackdrop', false);
+  }
+
+  function closeSocialModal() {
+    toggleHidden('socialModalBackdrop', true);
   }
 
   async function enterApp() {
@@ -2817,6 +2840,36 @@
         `);
       }
       html.push('</div>');
+    }
+
+    // 4a. Desglose por Canal (WhatsApp · Instagram · Messenger + Comentarios/Historias)
+    const chb = report.channel_breakdown;
+    if (chb && chb.total > 0) {
+      html.push('<div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-top:2px;">Consultas por canal</div>');
+      const rows = [
+        { code: 'WA', cls: 'ch-wa', label: 'WhatsApp', count: chb.whatsapp?.count || 0, pct: chb.whatsapp?.pct || 0, color: 'var(--emerald)' },
+        { code: 'IG', cls: 'ch-ig', label: 'Instagram DM', count: chb.instagram?.count || 0, pct: chb.instagram?.pct || 0, color: '#ec4899' },
+        { code: 'FB', cls: 'ch-fb', label: 'Messenger', count: chb.messenger?.count || 0, pct: chb.messenger?.pct || 0, color: 'var(--blue)' },
+      ];
+      const orgTags = [];
+      if (chb.from_comments > 0) orgTags.push(`<span class="badge badge-blue">${chb.from_comments} desde comentarios</span>`);
+      if (chb.from_stories > 0) orgTags.push(`<span class="badge badge-amber">${chb.from_stories} desde historias IG</span>`);
+      html.push(`
+        <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:8px;">
+          ${rows.map((r) => `
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+                <span style="display:flex;align-items:center;gap:6px;"><span class="ch-pill ${r.cls}">${r.code}</span><b>${r.label}</b></span>
+                <span><b>${r.count}</b> <span style="color:var(--muted);">(${r.pct}%)</span></span>
+              </div>
+              <div style="height:5px;border-radius:999px;background:var(--surface);overflow:hidden;">
+                <div style="height:100%;width:${Math.max(r.count > 0 ? 4 : 0, r.pct)}%;background:${r.color};border-radius:999px;"></div>
+              </div>
+            </div>
+          `).join('')}
+          ${orgTags.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--border);">${orgTags.join('')}</div>` : ''}
+        </div>
+      `);
     }
 
     // 4b. Patrón de Demanda (Días y Franjas Pico + Top platos)
@@ -4248,6 +4301,45 @@
 
       // Modal Voz
       on('btnVoiceConfig', 'click', openVoiceModal);
+      on('btnSocialConfig', 'click', openSocialModal);
+      on('btnCloseSocialModal', 'click', closeSocialModal);
+      on('btnCancelSocialModal', 'click', closeSocialModal);
+      on('socialModalBackdrop', 'click', (e) => { if (e.target === $('socialModalBackdrop')) closeSocialModal(); });
+      on('btnCopySocWebhook', 'click', async () => {
+        const u = $('inpSocWebhookUrl')?.value || '';
+        if (!u) return;
+        try {
+          await navigator.clipboard.writeText(u);
+          showToast('Webhook URL copiada para Meta Developers.', 'success');
+        } catch {
+          window.prompt('Copiá la Webhook URL:', u);
+        }
+      });
+      on('socialConfigForm', 'submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnSaveSocial');
+        if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+        try {
+          const res = await apiPost('/api/arm/action', {
+            action: 'update_social_config',
+            igAccountId: $('inpSocIgId')?.value?.trim() || '',
+            fbPageId: $('inpSocFbId')?.value?.trim() || '',
+            pageAccessToken: $('inpSocToken')?.value?.trim() || '',
+            commentsEnabled: Boolean($('chkSocCommentsEn')?.checked),
+            commentKeywordsCsv: $('inpSocKeywords')?.value?.trim() || '',
+            publicCommentReply: $('inpSocPublicReply')?.value?.trim() || '',
+          });
+          state.socialConfig = res.social_config;
+          const connected = Boolean(res.social_config?.ig_account_id || res.social_config?.fb_page_id);
+          setText('socialMenuLabel', connected ? 'Redes IG / FB (activo)' : 'Redes IG / FB');
+          closeSocialModal();
+          showToast('Configuración de Instagram, Messenger y Comentarios guardada.', 'success');
+        } catch (err) {
+          showToast(err.message, 'error', 6500);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Guardar redes'; }
+        }
+      });
       on('btnCloseVoiceModal', 'click', closeVoiceModal);
       on('btnCancelVoiceModal', 'click', closeVoiceModal);
       on('voiceModalBackdrop', 'click', (e) => {
@@ -4492,6 +4584,7 @@
           closeMoreMenu();
           if ($('demoModalBackdrop') && !$('demoModalBackdrop').classList.contains('hidden')) closeDemoModal();
           if ($('voiceModalBackdrop') && !$('voiceModalBackdrop').classList.contains('hidden')) closeVoiceModal();
+          if ($('socialModalBackdrop') && !$('socialModalBackdrop').classList.contains('hidden')) closeSocialModal();
           if ($('reviewModalBackdrop') && !$('reviewModalBackdrop').classList.contains('hidden')) closeReviewModal();
           if ($('catalogModalBackdrop') && !$('catalogModalBackdrop').classList.contains('hidden')) closeCatalogModal();
         }
