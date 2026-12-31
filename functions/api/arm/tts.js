@@ -299,6 +299,7 @@ async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, voic
       headers: {
         'xi-api-key': apiKey,
         'Content-Type': 'application/json',
+        Accept: /^mp3/i.test(outputFormat) ? 'audio/mpeg' : 'audio/ogg',
       },
       body: JSON.stringify(payload),
     },
@@ -318,30 +319,42 @@ export async function synthesizeSpeech(env, text, voiceConfig = {}) {
     const firstTimeout = isMulti ? (voiceConfig.preferMp3 ? 7200 : 5400) : TTS_TIMEOUT_MS;
 
     const preferMp3 = Boolean(voiceConfig.preferMp3);
+    const extractValidAudio = async (res, fallbackMime, filename, isVoiceNote, mdl) => {
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json') || ct.includes('text/')) {
+        return { ok: false, error: `ElevenLabs devolvió respuesta de texto (${ct}): ${(await res.text()).slice(0, 160)}` };
+      }
+      const buf = await res.arrayBuffer();
+      if (!buf || buf.byteLength < 256) {
+        return { ok: false, error: `Audio vacío recibido de ElevenLabs (${buf?.byteLength || 0} bytes).` };
+      }
+      return {
+        ok: true,
+        buffer: buf,
+        mimeType: ct.startsWith('audio/') ? ct.split(';')[0].trim() : fallbackMime,
+        filename,
+        isVoiceNote,
+        modelUsed: mdl,
+      };
+    };
+
     const tryModel = async (mdl, tout) => {
       if (preferMp3) {
         let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, true, tout);
         if (res.ok) {
-          return {
-            ok: true,
-            buffer: await res.arrayBuffer(),
-            mimeType: 'audio/mpeg',
-            filename: 'prueba-voz.mp3',
-            isVoiceNote: false,
-            modelUsed: mdl,
-          };
+          const parsed = await extractValidAudio(res, 'audio/mpeg', 'prueba-voz.mp3', false, mdl);
+          if (parsed.ok) return parsed;
         }
-        if (res.status === 400 || res.status === 422) {
-          res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, false, 4000);
+        if (res.status === 400 || res.status === 403 || res.status === 422) {
+          res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, false, 4500);
           if (res.ok) {
-            return {
-              ok: true,
-              buffer: await res.arrayBuffer(),
-              mimeType: 'audio/mpeg',
-              filename: 'prueba-voz.mp3',
-              isVoiceNote: false,
-              modelUsed: mdl,
-            };
+            const parsed = await extractValidAudio(res, 'audio/mpeg', 'prueba-voz.mp3', false, mdl);
+            if (parsed.ok) return parsed;
+          }
+          res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_22050_32', voiceConfig, false, 4000);
+          if (res.ok) {
+            const parsed = await extractValidAudio(res, 'audio/mpeg', 'prueba-voz.mp3', false, mdl);
+            if (parsed.ok) return parsed;
           }
         }
         return { ok: false, error: `ElevenLabs ${res.status} (${mdl}): ${(await res.text()).slice(0, 180)}` };

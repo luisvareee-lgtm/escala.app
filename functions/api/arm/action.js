@@ -782,18 +782,36 @@ export async function onRequestPost({ request, env }) {
         instructions: String(body.ttsInstructions || '').trim(),
         preferMp3: true,
       });
-      if (!ttsRes?.ok || !ttsRes.buffer) {
+      if (!ttsRes?.ok || !ttsRes.buffer || ttsRes.buffer.byteLength < 256) {
         return json({ ok: false, error: ttsRes?.error || 'No se pudo generar el audio de prueba.' }, 502);
+      }
+      const mime = ttsRes.mimeType || 'audio/mpeg';
+      const byteLen = ttsRes.buffer.byteLength;
+      if (body.rawAudio === true) {
+        return new Response(ttsRes.buffer, {
+          status: 200,
+          headers: {
+            'Content-Type': mime,
+            'Content-Length': String(byteLen),
+            'Cache-Control': 'no-store',
+            'X-Voice-Model': String(ttsRes.modelUsed || ''),
+            'X-Voice-Bytes': String(byteLen),
+            'Access-Control-Expose-Headers': 'X-Voice-Model, X-Voice-Bytes, Content-Type',
+            ...CORS_HEADERS,
+          },
+        });
       }
       const bytes = new Uint8Array(ttsRes.buffer);
       let bin = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      for (let i = 0; i < bytes.length; i += 0x1000) {
+        const slice = bytes.subarray(i, Math.min(bytes.length, i + 0x1000));
+        bin += String.fromCharCode.apply(null, slice);
       }
       return json({
         ok: true,
         audio_base64: btoa(bin),
-        mime_type: ttsRes.mimeType || 'audio/ogg',
+        mime_type: mime,
+        byte_length: byteLen,
         model_used: ttsRes.modelUsed || null,
       });
     }
