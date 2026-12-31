@@ -2237,7 +2237,7 @@
                   <span>${esc(whenStr)}</span>
                   <span style="color:var(--muted);font-weight:500;">·</span>
                   <span>${esc(ap.customer_name)}</span>
-                  ${ap.reminder_confirmed_at ? '<span class="badge badge-emerald">Asistencia OK</span>' : ''}
+                  ${ap.reminder_confirmed_at ? '<span class="badge badge-emerald">Asistencia OK</span>' : ''}${ap.reminder_24h_sent_at ? '<span class="badge badge-blue">Rec. 24h</span>' : ''}${ap.reminder_2h_sent_at ? '<span class="badge badge-blue">Rec. 2h</span>' : ''}
                 </div>
                 <div style="font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4;">
                   ${ap.professional_name ? `<span style="color:var(--v-accent);font-weight:600;">${esc(ap.professional_name)} · </span>` : ''}${esc(ap.service_title)} (${esc(ap.duration_min || 30)} min)${ap.notes ? ` · ${esc(ap.notes)}` : ''}
@@ -3305,6 +3305,31 @@
     const showMoney = Boolean($('chkResShowMoney')?.checked);
     const html = [];
 
+    // 0. Donut SVG % Automatizado por IA (indicador ejecutivo de autonomía)
+    const activeTotal = (state.conversations || []).length;
+    const aiManaged = (state.conversations || []).filter((c) => c.status === 'ai_active' && !c.open_handoff).length;
+    const reportAiCard = (report.summary_cards || []).find((c) => /auto|ia|resuelt/i.test(String(c.label || '')));
+    const parsedReportPct = reportAiCard ? Number(String(reportAiCard.value || '').replace(/[^\d]/g, '')) : NaN;
+    const aiAutoPct = Number.isFinite(parsedReportPct) && parsedReportPct > 0 && parsedReportPct <= 100
+      ? parsedReportPct
+      : (activeTotal > 0 ? Math.round((aiManaged / activeTotal) * 100) : 100);
+    const dR = 28, dC = 2 * Math.PI * dR, dOff = dC * (1 - aiAutoPct / 100);
+    html.push(`
+      <div class="studio-card" style="display:flex;align-items:center;gap:14px;padding:12px 14px;">
+        <div style="position:relative;width:68px;height:68px;flex-shrink:0;display:grid;place-items:center;">
+          <svg width="68" height="68" viewBox="0 0 68 68" style="transform:rotate(-90deg);" aria-hidden="true">
+            <circle cx="34" cy="34" r="${dR}" fill="none" stroke="var(--border-strong)" stroke-width="6.5" />
+            <circle cx="34" cy="34" r="${dR}" fill="none" stroke="var(--v-accent)" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${dC.toFixed(1)}" stroke-dashoffset="${dOff.toFixed(1)}" />
+          </svg>
+          <span style="position:absolute;font-size:15px;font-weight:800;color:var(--strong);">${aiAutoPct}%</span>
+        </div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:13px;font-weight:700;color:var(--strong);">Autonomía del agente IA</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.4;">Porcentaje de conversaciones gestionadas sin intervención manual directa (${aiManaged} de ${activeTotal} chats actuales).</div>
+        </div>
+      </div>
+    `);
+
     // 1. Resumen general (2x2)
     const cards = report.summary_cards || [];
     if (cards.length) {
@@ -3900,6 +3925,44 @@
       on('navGoResults', 'click', () => { closeMobileNavDrawer(); openResultsModal(); });
       on('navCatalog', 'click', () => { closeMobileNavDrawer(); openCatalogModal(); });
       on('navReviews', 'click', () => { closeMobileNavDrawer(); openReviewModal(); });
+      on('navExportContactsCsv', 'click', () => {
+        closeMobileNavDrawer();
+        const convs = state.conversations || [];
+        if (!convs.length) return showToast('No hay conversaciones para exportar todavía.', 'info');
+        const cell = (v) => {
+          const s = String(v ?? '').replace(/\r?\n/g, ' ').trim();
+          return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const headers = ['Nombre', 'Contacto', 'Canal', 'Estado', 'Etapa', 'Derivacion', 'Datos capturados', 'Ultima actualizacion'];
+        const rows = convs.map((c) => {
+          const ct = c.contact || {};
+          const slotStr = Object.entries(c.collected_slots || {})
+            .filter(([k, v]) => v !== null && v !== undefined && typeof v !== 'object' && !/^booking_|active_appointment/.test(k))
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(' | ');
+          return [
+            ct.full_name || 'Sin nombre',
+            ct.external_id || '',
+            ct.channel || 'whatsapp',
+            c.status || '',
+            ct.funnel_stage || '',
+            c.open_handoff?.reason || '',
+            slotStr,
+            c.updated_at ? new Date(c.updated_at).toLocaleString('es-AR') : '',
+          ].map(cell).join(';');
+        });
+        const csv = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Contactos-${(state.tenant || 'eskalapp').replace(/[^a-z0-9-]+/gi, '-')}-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+        showToast(`Exportados ${convs.length} contactos a CSV (Excel / Google Sheets).`, 'success');
+      });
       on('navVoice', 'click', () => { closeMobileNavDrawer(); openVoiceModal(); });
       on('navSocial', 'click', () => { closeMobileNavDrawer(); openSocialModal(); });
       on('navDemos', 'click', () => { closeMobileNavDrawer(); openDemoModal(); });

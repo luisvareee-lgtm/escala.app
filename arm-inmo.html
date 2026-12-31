@@ -1216,6 +1216,75 @@
       animation: fadeUp 180ms cubic-bezier(0.4, 0, 0.2, 1);
     }
 
+
+    /* V54 Studio Modals: Donut SVG, Advisor Performance Bars & AI Importer */
+    .donut-card {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 16px;
+      border-radius: 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .donut-wrap {
+      position: relative;
+      width: 96px;
+      height: 96px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+    }
+    .donut-wrap svg { transform: rotate(-90deg); }
+    .donut-center {
+      position: absolute;
+      text-align: center;
+      line-height: 1.05;
+    }
+    .donut-pct { font-size: 21px; font-weight: 800; color: var(--emerald-ink); }
+    .donut-sub { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .adv-bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+    }
+    .adv-bar-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .adv-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--gold), var(--emerald));
+      transition: width 450ms var(--ease-spring);
+    }
+    .ai-ingest-box {
+      grid-column: 1 / -1;
+      background: var(--surface-solid);
+      border: 1px dashed var(--gold-border);
+      border-radius: 11px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .auto-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 640px) {
+      .auto-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
   </style>
 </head>
 <body>
@@ -1327,6 +1396,20 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               <span class="nav-item-text">Nueva oportunidad</span>
             </button>
+            <button type="button" class="nav-item blue-accent" id="navAnalytics" data-tip="Analíticas IA y Equipo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+              <span class="nav-item-text">Analíticas IA</span>
+              <span class="nav-item-pill on" id="navAiPctPill">100%</span>
+            </button>
+            <button type="button" class="nav-item" id="navAutomations" data-tip="Recordatorios y Seguimientos">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span class="nav-item-text">Automatizaciones</span>
+              <span class="nav-item-pill" id="navAutoPill">0</span>
+            </button>
+            <button type="button" class="nav-item" id="navExportCsv" data-tip="Exportar leads a CSV / Sheets">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span class="nav-item-text">Exportar CSV</span>
+            </button>
           </div>
 
           <div class="nav-group">
@@ -1431,6 +1514,11 @@
             <input id="inpSearch" type="search" placeholder="Buscar cliente, zona o unidad" />
             <span class="kbd-hint">/</span>
           </div>
+
+          <button type="button" class="btn-sm" id="btnExportCsv" title="Exportar oportunidades filtradas a CSV / Excel / Google Sheets">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="hide-sm">CSV</span>
+          </button>
 
           <div class="seg-control" id="viewSegControl">
             <div class="seg-indicator" id="viewSegIndicator"></div>
@@ -1744,6 +1832,19 @@
         </div>
       </div>
       <form id="addPropForm" class="props-form-collapsible hidden" style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:13px;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+        <div class="ai-ingest-box">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--gold);display:flex;align-items:center;gap:6px;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
+            <span>Autocompletar con IA desde URL o Brochure PDF</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <input id="apImportUrl" type="url" placeholder="Pegá link web del desarrollo o aviso (https://...)" style="flex:1;min-width:180px;font-size:12px;" />
+            <button type="button" class="btn-gold btn-sm" id="btnExtractPropUrl">Leer URL</button>
+            <button type="button" class="btn-sm" id="btnExtractPropFile">Subir PDF / Foto</button>
+            <input id="inpPropBrochure" type="file" accept="application/pdf,image/*" class="hidden" />
+          </div>
+          <div id="apImportStatus" class="hidden" style="font-size:11.5px;color:var(--muted);"></div>
+        </div>
         <input id="apTitle" type="text" placeholder="Título (ej: Depto 2 amb pozo con balcón) *" style="grid-column:1/-1;" required />
         <select id="apOp">
           <option value="venta">Venta</option>
@@ -1869,6 +1970,83 @@
     </form>
   </div>
 
-  <script src="/arm-inmo.js?v=53.5" defer></script>
+
+  <!-- Modal: Analíticas IA & Rendimiento por Asesor (v54) -->
+  <div class="modal-backdrop" id="analyticsBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:min(740px,96vw);">
+      <div class="modal-head">
+        <h3>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+          <span>Analíticas IA &amp; Rendimiento del Equipo</span>
+        </h3>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseAnalytics" aria-label="Cerrar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="donut-card">
+        <div class="donut-wrap" id="anAiDonutWrap"></div>
+        <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:5px;">
+          <div style="font-size:14.5px;font-weight:700;color:var(--strong);">Automatización conversacional real</div>
+          <div id="anAiBreakdown" style="font-size:12.5px;color:var(--text-soft);line-height:1.45;">Calculando ratio de respuestas automáticas vs. intervención humana...</div>
+          <div id="anFunnelBadges" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;"></div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);">Rendimiento por asesor (leads, calificados, citas y volumen)</div>
+        <div id="anAdvisorBars" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Automatizaciones en Vivo (Recordatorios & Seguimientos · v54) -->
+  <div class="modal-backdrop" id="autoBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:min(740px,96vw);">
+      <div class="modal-head">
+        <div>
+          <h3>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>Automatizaciones · Recordatorios y Seguimientos</span>
+          </h3>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">Motor automático 24h / 2h antes de cada cita + seguimiento consultivo 4h–22h</div>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" id="btnCloseAuto" aria-label="Cerrar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="auto-kpi-grid">
+        <div class="kpi-card" style="padding:11px 12px;">
+          <span class="kpi-label">Recordatorios</span>
+          <span class="kpi-val emerald" id="autoKpiRem" style="font-size:20px;">0</span>
+        </div>
+        <div class="kpi-card" style="padding:11px 12px;">
+          <span class="kpi-label">Asistencia OK</span>
+          <span class="kpi-val gold" id="autoKpiConf" style="font-size:20px;">0</span>
+        </div>
+        <div class="kpi-card" style="padding:11px 12px;">
+          <span class="kpi-label">Seguimientos</span>
+          <span class="kpi-val" id="autoKpiFol" style="font-size:20px;">0</span>
+        </div>
+        <div class="kpi-card" style="padding:11px 12px;">
+          <span class="kpi-label">Pendientes hoy</span>
+          <span class="kpi-val" id="autoKpiPend" style="font-size:20px;color:var(--amber-ink);">0</span>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);">Actividad y cola programada</span>
+        <button type="button" class="btn-emerald btn-sm" id="btnRunAutoNow">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>Ejecutar barrido ahora</span>
+        </button>
+      </div>
+
+      <div id="autoEventsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </div>
+
+  <script src="/arm-inmo.js?v=54" defer></script>
 </body>
 </html>

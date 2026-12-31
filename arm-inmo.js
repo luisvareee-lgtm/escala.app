@@ -63,6 +63,10 @@
     properties: [],
     propertyStats: {},
     radar: { pending_total: 0, by_property: {}, top_matches: [] },
+    aiMetrics: { ai_messages: 0, human_messages: 0, total_outbound: 0, ai_pct: 100 },
+    advisorStats: [],
+    funnel: {},
+    automations: { reminders_sent: 0, confirmed_attendance: 0, followups_sent: 0, pending_followups: 0, events: [] },
     radarSelectedSku: 'all',
     selectedDealId: null,
     dragDealId: null,
@@ -276,6 +280,8 @@
     setText('navRadarPill', String(k.radar_pending_count || 0));
     setText('navVipPill', String(k.vip_count || 0));
     setText('navPropsPill', String((state.properties || []).length));
+    setText('navAiPctPill', `${state.aiMetrics?.ai_pct ?? 100}%`);
+    setText('navAutoPill', String((state.automations?.events || []).length));
     const daysPipe = [0, 0, 0, 0, 0, 0, 0];
     const daysVisits = [0, 0, 0, 0, 0, 0, 0];
     const daysVip = [0, 0, 0, 0, 0, 0, 0];
@@ -684,6 +690,8 @@
     box.querySelectorAll('.radar-open-deal').forEach((b) => {
       b.addEventListener('click', () => {
         closeModal('radarBackdrop');
+        closeModal('analyticsBackdrop');
+        closeModal('autoBackdrop');
         closeMobileInmoNav();
         openDealDrawer(b.dataset.id);
       });
@@ -893,6 +901,10 @@
     state.properties = data.properties || [];
     state.radar = data.radar || { pending_total: 0, by_property: {}, top_matches: [] };
     state.propertyStats = data.property_stats || {};
+    state.aiMetrics = data.ai_metrics || { ai_messages: 0, human_messages: 0, total_outbound: 0, ai_pct: 100 };
+    state.advisorStats = data.advisor_stats || [];
+    state.funnel = data.funnel || {};
+    state.automations = data.automations || { reminders_sent: 0, confirmed_attendance: 0, followups_sent: 0, pending_followups: 0, events: [] };
 
     setText('tenantTitle', `${data.tenant?.name || state.tenant} · CRM`);
     setText('syncLabel', `Actualizado ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`);
@@ -984,6 +996,150 @@
     }
   }
 
+
+  function csvCell(v) {
+    const s = String(v ?? '').replace(/\r?\n/g, ' ').trim();
+    return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function exportDealsCsv() {
+    const list = getFilteredDeals();
+    if (!list.length) return showToast('No hay oportunidades en la vista actual para exportar.', 'info');
+    const headers = ['Nombre', 'WhatsApp', 'Canal', 'Operacion', 'Etapa', 'Moneda', 'Presupuesto', 'Anticipo', 'Zona', 'Tipologia', 'Score BANT %', 'VIP', 'Asesor', 'Propiedad', 'Plazo', 'Ultima actividad', 'Notas'];
+    const rows = list.map((d) => [
+      d.name, d.phone, d.source || d.channel, d.operation, d.stage, d.currency,
+      d.budget || 0, d.down_payment || 0, d.zone, d.rooms, d.bant?.score || 0,
+      d.is_vip ? 'SI' : 'NO', d.advisor, d.property_title, d.timing,
+      d.updated_at ? new Date(d.updated_at).toLocaleString('es-AR') : '', d.notes,
+    ].map(csvCell).join(';'));
+    const csv = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Leads-${(state.tenant || 'inmobiliaria').replace(/[^a-z0-9-]+/gi, '-')}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    showToast(`Exportados ${list.length} registros a CSV (listo para Excel y Google Sheets).`, 'success');
+  }
+
+  function renderAnalyticsModal() {
+    const ai = state.aiMetrics || { ai_messages: 0, human_messages: 0, total_outbound: 0, ai_pct: 100 };
+    const pct = Math.min(100, Math.max(0, Number(ai.ai_pct ?? 100)));
+    const r = 38;
+    const c = 2 * Math.PI * r;
+    const offset = c * (1 - pct / 100);
+    const donutEl = $('anAiDonutWrap');
+    if (donutEl) {
+      donutEl.innerHTML = `
+        <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">
+          <circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--border-strong)" stroke-width="8" />
+          <circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--emerald)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" />
+        </svg>
+        <div class="donut-center">
+          <div class="donut-pct">${pct}%</div>
+          <div class="donut-sub">IA Auto</div>
+        </div>
+      `;
+    }
+    setText(
+      'anAiBreakdown',
+      ai.total_outbound > 0
+        ? `${ai.ai_messages} respuestas resueltas automáticamente por la IA frente a ${ai.human_messages} intervenciones humanas (${ai.total_outbound} mensajes salientes analizados).`
+        : 'Todavía no hay mensajes salientes en este tablero. A medida que atienda la IA se actualiza automáticamente.'
+    );
+    const f = state.funnel || {};
+    const fBox = $('anFunnelBadges');
+    if (fBox) {
+      fBox.innerHTML = [
+        ['Consulta', f.consulta || 0],
+        ['BANT', f.calificando || 0],
+        ['Calificado', f.calificado || 0],
+        ['Cita', f.visita || 0],
+        ['Reserva', f.negociacion || 0],
+        ['Cerrado', f.cerrado || 0],
+      ].map(([lbl, n]) => `<span class="mini-pill"><b>${n}</b> ${esc(lbl)}</span>`).join('');
+    }
+
+    const advBox = $('anAdvisorBars');
+    if (advBox) {
+      const list = state.advisorStats || [];
+      const maxLeads = Math.max(1, ...list.map((a) => a.leads || 0));
+      advBox.innerHTML = list.length
+        ? list.map((a) => {
+            const w = Math.max(6, Math.round(((a.leads || 0) / maxLeads) * 100));
+            return `
+              <div class="adv-bar-row">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <div style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;">
+                    <span class="adv-avatar">${esc(getInitials(a.name))}</span>
+                    <span>${esc(a.name)}</span>
+                    ${a.sla_breached > 0 ? `<span class="mini-pill sla">${a.sla_breached} SLA</span>` : ''}
+                  </div>
+                  <div style="font-size:12px;color:var(--text-soft);">
+                    <b>${a.leads}</b> leads · <b>${a.qualified}</b> BANT · <b>${a.visits}</b> citas${a.volume_usd > 0 ? ` · <b style="color:var(--gold);">${esc(fmtMoney(a.volume_usd, 'USD'))}</b>` : ''}
+                  </div>
+                </div>
+                <div class="adv-bar-track"><div class="adv-bar-fill" style="width:${w}%;"></div></div>
+              </div>
+            `;
+          }).join('')
+        : '<div class="k-empty">Todavía no hay oportunidades asignadas a asesores.</div>';
+    }
+  }
+
+  function renderAutomationsModal() {
+    const au = state.automations || { reminders_sent: 0, confirmed_attendance: 0, followups_sent: 0, pending_followups: 0, events: [] };
+    setText('autoKpiRem', String(au.reminders_sent || 0));
+    setText('autoKpiConf', String(au.confirmed_attendance || 0));
+    setText('autoKpiFol', String(au.followups_sent || 0));
+    setText('autoKpiPend', String(au.pending_followups || 0));
+
+    const box = $('autoEventsList');
+    if (!box) return;
+    const evs = au.events || [];
+    if (!evs.length) {
+      box.innerHTML = '<div class="k-empty">Sin recordatorios ni seguimientos registrados todavía. Cuando se agenden citas o entren consultas aparecerán acá.</div>';
+      return;
+    }
+    box.innerHTML = evs.map((ev) => {
+      const cls = ev.status === 'confirmed' || ev.status === 'sent' ? 'capi' : (ev.status === 'pending' ? 'visit' : '');
+      const whenTxt = ev.when ? new Date(ev.when).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div style="background:var(--surface-elevated);border:1px solid var(--border);border-radius:11px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="min-width:190px;flex:1;">
+            <div style="font-size:13px;font-weight:700;">${esc(ev.title)} <span style="font-size:11.5px;color:var(--muted);font-weight:500;">· ${esc(whenTxt)}</span></div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px;">${esc(ev.subtitle)}</div>
+          </div>
+          <span class="mini-pill ${cls}">${esc(ev.status_label)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function applyExtractedPropertyToForm(ex) {
+    if (!ex) return;
+    if ($('apTitle') && ex.title) $('apTitle').value = ex.title;
+    if ($('apOp') && ex.operation) $('apOp').value = ex.operation;
+    if ($('apCurr') && ex.currency) $('apCurr').value = ex.currency;
+    if ($('apPrice') && ex.price > 0) $('apPrice').value = String(ex.price);
+    if ($('apZone') && ex.zone) $('apZone').value = ex.zone;
+    if ($('apRooms') && ex.rooms) $('apRooms').value = ex.rooms;
+    if ($('apPhotoUrl') && ex.photo_url) $('apPhotoUrl').value = ex.photo_url;
+    if ($('apDesc') && ex.description) $('apDesc').value = ex.description;
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ''));
+      r.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+      r.readAsDataURL(file);
+    });
+  }
+
   function init() {
     applyTheme(state.theme, false);
     on('btnThemeToggle', 'click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark', true));
@@ -1003,6 +1159,87 @@
     on('navConfig', 'click', () => { closeMobileInmoNav(); $('btnOpenConfig')?.click(); });
     on('navFilterVip', 'click', () => { closeMobileInmoNav(); $('chipVip')?.click(); });
     on('navFilterSla', 'click', () => { closeMobileInmoNav(); $('chipSla')?.click(); });
+    on('navAnalytics', 'click', () => { closeMobileInmoNav(); renderAnalyticsModal(); openModal('analyticsBackdrop'); });
+    on('btnCloseAnalytics', 'click', () => closeModal('analyticsBackdrop'));
+    on('analyticsBackdrop', 'click', (e) => { if (e.target === $('analyticsBackdrop')) closeModal('analyticsBackdrop'); });
+
+    on('navAutomations', 'click', () => { closeMobileInmoNav(); renderAutomationsModal(); openModal('autoBackdrop'); });
+    on('btnCloseAuto', 'click', () => closeModal('autoBackdrop'));
+    on('autoBackdrop', 'click', (e) => { if (e.target === $('autoBackdrop')) closeModal('autoBackdrop'); });
+    on('btnRunAutoNow', 'click', async () => {
+      const btn = $('btnRunAutoNow');
+      if (btn) { btn.disabled = true; btn.textContent = 'Ejecutando...'; }
+      try {
+        const res = await apiInmo('/api/arm/cron-automations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tenantSlug: state.tenant || '' }),
+        });
+        const t = res.totals || {};
+        showToast(`Barrido OK: ${t.reminders_sent || 0} recordatorios · ${t.followups_sent || 0} seguimientos · ${t.expired_holds || 0} vencidos.`, 'success', 5500);
+        await loadBoard(true);
+        renderAutomationsModal();
+      } catch (err) {
+        showToast(err.message, 'error', 6000);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Ejecutar barrido ahora'; }
+      }
+    });
+
+    on('navExportCsv', 'click', () => { closeMobileInmoNav(); exportDealsCsv(); });
+    on('btnExportCsv', 'click', exportDealsCsv);
+
+    // Ingesta IA de Propiedades por URL o Brochure PDF
+    on('btnExtractPropUrl', 'click', async () => {
+      const urlVal = $('apImportUrl')?.value?.trim() || '';
+      if (!urlVal) return showToast('Pegá una URL https:// de un desarrollo o aviso.', 'info');
+      const btn = $('btnExtractPropUrl');
+      const stEl = $('apImportStatus');
+      if (btn) { btn.disabled = true; btn.textContent = 'Leyendo...'; }
+      if (stEl) { stEl.classList.remove('hidden'); stEl.textContent = 'Analizando contenido web con IA...'; }
+      try {
+        const r = await apiInmo('/api/arm/inmo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'extract_property_source', source_url: urlVal }),
+        });
+        applyExtractedPropertyToForm(r.extracted);
+        if (stEl) stEl.textContent = 'Datos extraídos. Revisá los campos y tocá "+ Sumar a cartera".';
+        showToast('Propiedad leída con IA desde la URL.', 'success');
+      } catch (err) {
+        if (stEl) stEl.textContent = err.message;
+        showToast(err.message, 'error', 6000);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Leer URL'; }
+      }
+    });
+
+    on('btnExtractPropFile', 'click', () => $('inpPropBrochure')?.click());
+    on('inpPropBrochure', 'change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const btn = $('btnExtractPropFile');
+      const stEl = $('apImportStatus');
+      if (btn) { btn.disabled = true; btn.textContent = 'Leyendo...'; }
+      if (stEl) { stEl.classList.remove('hidden'); stEl.textContent = `Extrayendo datos de "${file.name}" con IA...`; }
+      try {
+        const b64 = await readFileAsBase64(file);
+        const r = await apiInmo('/api/arm/inmo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'extract_property_source', file_base64: b64, mime_type: file.type || 'application/pdf' }),
+        });
+        applyExtractedPropertyToForm(r.extracted);
+        if (stEl) stEl.textContent = 'Brochure leído. Revisá los datos y tocá "+ Sumar a cartera".';
+        showToast('Brochure procesado con IA.', 'success');
+      } catch (err) {
+        if (stEl) stEl.textContent = err.message;
+        showToast(err.message, 'error', 6000);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Subir PDF / Foto'; }
+      }
+    });
     on('btnRefreshNow', 'click', () => loadBoard(true).then(() => showToast('Tablero actualizado.', 'info', 2000)).catch((e) => showToast(e.message, 'error')));
 
     on('loginForm', 'submit', (e) => {
