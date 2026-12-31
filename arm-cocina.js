@@ -312,6 +312,7 @@
     const elapsed = fmtElapsed(order.created_at);
     const isOpen = ['pending_payment', 'fraud_review', 'kitchen', 'ready', 'out_for_delivery'].includes(order.order_status);
     const isPickup = order.fulfillment_type === 'pickup';
+    const isTable = order.fulfillment_type === 'table';
     const pay = paymentLabel(order);
 
     const itemsArr = Array.isArray(order.items) && order.items.length > 0 ? order.items : [];
@@ -464,7 +465,12 @@
     const fillCol = (id, list, emptyText) => {
       const el = $(id);
       if (!el) return;
-      el.innerHTML = list.length ? list.map(buildCardHtml).join('') : `<div class="col-empty">${emptyText}</div>`;
+      el.innerHTML = list.length
+        ? list.map((ord) => {
+            try { return buildCardHtml(ord); }
+            catch (e) { return `<div class="col-empty">Error mostrando comanda #${esc(ord?.order_number || '')}: ${esc(e?.message || '')}</div>`; }
+          }).join('')
+        : `<div class="col-empty">${emptyText}</div>`;
     };
 
     fillCol('colPending', pending, 'Sin pagos pendientes de validar.');
@@ -525,8 +531,6 @@
         payload = { action: 'delete_order', orderId };
       } else if (act === 'table_checkin') {
         payload = { action: 'table_checkin', orderId };
-      } else if (act === 'table_checkin') {
-        showToast(res.notified ? 'Se preguntó por WhatsApp si está todo bien y se ofreció la carta.' : 'La mesa no tiene WhatsApp vinculado.', res.notified ? 'success' : 'info');
       } else if (act === 'delivered_review') {
         payload = { action: 'update_status', orderId, order_status: 'delivered', notifyCustomer: true, includeReview: true };
       } else if (act === 'cancel') {
@@ -545,6 +549,8 @@
       } else if (act === 'approve_payment_and_kitchen') {
         showToast(`Aprobado — Comanda #${res.order?.order_number || ''} enviada a cocina.`, 'success');
         if (state.autoPrint && res.order && !res.order.printed_at) printOrderTicket(res.order);
+      } else if (act === 'table_checkin') {
+        showToast(res.notified ? 'Se preguntó por WhatsApp si está todo bien y se ofreció la carta.' : 'La mesa no tiene WhatsApp vinculado.', res.notified ? 'success' : 'info');
       } else if (act === 'delivered_review') {
         showToast('Entregado + link de reseña enviado por WhatsApp.', 'success');
       } else {
