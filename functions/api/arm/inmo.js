@@ -1047,6 +1047,222 @@ function buildOwnerPropertyReportPdf({ tenantName, prop, stats }) {
   return new TextEncoder().encode(pdf);
 }
 
+
+
+// ===========================================================================
+// V54: ANALÍTICAS IA (% AUTOMATIZADO + ASESORES), AUTOMATIZACIONES E INGESTA URL/PDF
+// ===========================================================================
+function computeAiAndAdvisorAnalytics(deals, recentMsgs) {
+  let aiMsgs = 0;
+  let humanMsgs = 0;
+  for (const m of recentMsgs || []) {
+    if (m?.sender_type === 'ai') aiMsgs++;
+    else if (m?.sender_type === 'human') humanMsgs++;
+  }
+  const totalOut = aiMsgs + humanMsgs;
+  const aiPct = totalOut > 0 ? Math.round((aiMsgs / totalOut) * 100) : 100;
+
+  const byAdv = new Map();
+  const ensureAdv = (name) => {
+    const key = String(name || 'Sin asignar').trim() || 'Sin asignar';
+    if (!byAdv.has(key)) {
+      byAdv.set(key, { name: key, leads: 0, qualified: 0, visits: 0, closed: 0, sla_breached: 0, volume_usd: 0 });
+    }
+    return byAdv.get(key);
+  };
+
+  const funnel = { consulta: 0, calificando: 0, calificado: 0, visita: 0, negociacion: 0, cerrado: 0 };
+  for (const d of deals || []) {
+    if (funnel[d.stage] !== undefined) funnel[d.stage]++;
+    const row = ensureAdv(d.advisor || 'Sin asignar');
+    row.leads++;
+    if (d.bant?.qualified || ['calificado', 'visita', 'negociacion', 'cerrado'].includes(d.stage)) row.qualified++;
+    if (d.stage === 'visita' || d.stage === 'negociacion' || d.stage === 'cerrado' || Boolean(d.next_visit)) row.visits++;
+    if (d.stage === 'cerrado') row.closed++;
+    if (d.sla?.breached) row.sla_breached++;
+    if (d.currency === 'USD' && d.budget > 0 && d.stage !== 'descartado') row.volume_usd += d.budget;
+  }
+
+  const advisorStats = [...byAdv.values()].sort((a, b) => b.visits - a.visits || b.leads - a.leads);
+  return {
+    ai_metrics: { ai_messages: aiMsgs, human_messages: humanMsgs, total_outbound: totalOut, ai_pct: aiPct },
+    advisor_stats: advisorStats,
+    funnel,
+  };
+}
+
+function computeAutomationsFeed(convs, contactsMap, appts) {
+  const nowMs = Date.now();
+  let reminders24h = 0;
+  let reminders2h = 0;
+  let confirmedAtt = 0;
+  let followupsSent = 0;
+  let pendingFollowups = 0;
+  const events = [];
+
+  for (const a of appts || []) {
+    if (a.reminder_24h_sent_at) reminders24h++;
+    if (a.reminder_2h_sent_at) reminders2h++;
+    if (a.reminder_confirmed_at) confirmedAtt++;
+    events.push({
+      kind: 'reminder',
+      title: a.customer_name || a.customer_phone || 'Interesado',
+      subtitle: a.service_title || 'Cita agendada',
+      when: a.starts_at,
+      status: a.reminder_confirmed_at
+        ? 'confirmed'
+        : (a.reminder_2h_sent_at ? 'rem_2h' : (a.reminder_24h_sent_at ? 'rem_24h' : 'scheduled')),
+      status_label: a.reminder_confirmed_at
+        ? 'Asistencia confirmada'
+        : (a.reminder_2h_sent_at ? 'Recordatorio 2h enviado' : (a.reminder_24h_sent_at ? 'Recordatorio 24h enviado' : 'Programado (24h/2h)')),
+    });
+  }
+
+  for (const c of convs || []) {
+    const ct = contactsMap[c.contact_id] || {};
+    const name = ct.full_name && !/^(cliente|usuario)$/i.test(ct.full_name) ? ct.full_name : (ct.external_id || 'Interesado');
+    if (Number(c.followup_count || 0) > 0) {
+      followupsSent++;
+      events.push({
+        kind: 'followup',
+        title: name,
+        subtitle: 'Seguimiento automático consultivo (4h–22h)',
+        when: c.last_followup_at || c.updated_at,
+        status: 'sent',
+        status_label: 'Seguimiento enviado',
+      });
+    } else if (c.status === 'ai_active' && c.last_user_msg_at) {
+      const ageH = (nowMs - new Date(c.last_user_msg_at).getTime()) / 3600000;
+      const booked = c.collected_slots?.booking_state === 'confirmed';
+      if (!booked && ageH >= 4 && ageH <= 22) {
+        pendingFollowups++;
+        events.push({
+          kind: 'followup',
+          title: name,
+          subtitle: `Sin respuesta hace ${Math.round(ageH)}h · Elegible en ventana gratuita`,
+          when: c.last_user_msg_at,
+          status: 'pending',
+          status_label: 'Pendiente de seguimiento',
+        });
+      }
+    }
+  }
+
+  events.sort((a, b) => new Date(b.when || 0).getTime() - new Date(a.when || 0).getTime());
+  return {
+    reminders_sent: reminders24h + reminders2h,
+    confirmed_attendance: confirmedAtt,
+    followups_sent: followupsSent,
+    pending_followups: pendingFollowups,
+    events: events.slice(0, 25),
+  };
+}
+
+function isSafePublicHttpsUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?|\[?fe80:|\[?fc|\[?fd)/i.test(h)) return false;
+    return h.includes('.');
+  } catch {
+    return false;
+  }
+}
+
+function stripHtmlToReadableText(html) {
+  const ogImgMatch = html.match(/<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["'](https:\/\/[^"']+)["']/i)
+    || html.match(/<meta[^>]+content=["'](https:\/\/[^"']+)["'][^>]+(?:property|name)=["']og:image["']/i);
+  const ogImage = ogImgMatch ? ogImgMatch[1].trim() : '';
+  const cleaned = String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 14000);
+  return { text: cleaned, ogImage };
+}
+
+async function extractPropertyWithGemini(env, { sourceText = '', fileBase64 = '', mimeType = '', fallbackPhoto = '' }) {
+  if (!env.GEMINI_API_KEY) throw new Error('Falta GEMINI_API_KEY en Cloudflare.');
+  const rawModel = String(env.ARM_LLM_MODEL || '').trim().replace(/^models\//i, '');
+  const models = [...new Set([rawModel || 'gemini-2.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'])];
+
+  const prompt = `Extraé los datos estructurados de esta propiedad o emprendimiento inmobiliario (aviso web o brochure PDF/imagen) para cargarlos en un CRM inmobiliario de Argentina/Paraguay.
+Devolvé EXCLUSIVAMENTE un JSON válido (sin markdown ni texto extra) con estas claves exactas:
+{
+  "title": "Título comercial claro y conciso (máx 110 chars, ej: Depto 2 ambientes con balcón — Recoleta)",
+  "operation": "venta | pozo | alquiler",
+  "currency": "USD | ARS",
+  "price": 0,
+  "zone": "Barrio o ciudad (ej: Adrogué, Recoleta, Palermo)",
+  "rooms": "Ambientes y m² si figuran (ej: 2 amb · 48 m²)",
+  "down_payment_pct": 35,
+  "installments": 36,
+  "photo_url": "",
+  "description": "Resumen objetivo de características reales, entrega, expensas, cochera y financiación (máx 420 chars). NO inventes datos ausentes."
+}`;
+
+  const parts = [{ text: prompt }];
+  if (sourceText) parts.push({ text: `CONTENIDO DE LA PÁGINA:\n${sourceText}` });
+  if (fileBase64) {
+    const cleanB64 = String(fileBase64).replace(/^data:[^;]+;base64,/i, '').trim();
+    parts.push({ inline_data: { mime_type: mimeType || 'application/pdf', data: cleanB64 } });
+  }
+
+  let lastErr = 'No se pudo analizar el documento.';
+  for (const mdl of models) {
+    try {
+      const res = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mdl)}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts }],
+            generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
+          }),
+        },
+        14000
+      );
+      if (!res.ok) {
+        lastErr = `Gemini ${res.status} (${mdl})`;
+        continue;
+      }
+      const data = await res.json();
+      const rawOut = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+      const cleanedJson = rawOut.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const parsed = JSON.parse(cleanedJson);
+      const op = ['venta', 'pozo', 'alquiler'].includes(String(parsed.operation || '').toLowerCase())
+        ? String(parsed.operation).toLowerCase()
+        : 'venta';
+      const cur = String(parsed.currency || '').toUpperCase() === 'ARS' ? 'ARS' : 'USD';
+      const photoCandidate = sanitizeHttpsUrlList([parsed.photo_url, fallbackPhoto], 1)[0] || '';
+      return {
+        title: String(parsed.title || '').trim().slice(0, 150),
+        operation: op,
+        currency: cur,
+        price: parseNumericBudget(parsed.price || 0),
+        zone: String(parsed.zone || '').trim().slice(0, 80),
+        rooms: String(parsed.rooms || '').trim().slice(0, 45),
+        down_payment_pct: Math.min(80, Math.max(10, Math.round(Number(parsed.down_payment_pct) || 35))),
+        installments: Math.min(120, Math.max(1, Math.round(Number(parsed.installments) || 36))),
+        photo_url: photoCandidate,
+        description: String(parsed.description || '').trim().slice(0, 480),
+      };
+    } catch (err) {
+      lastErr = err?.message || lastErr;
+    }
+  }
+  throw new Error(lastErr);
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -1072,7 +1288,7 @@ export async function onRequestGet({ request, env }) {
     const [convs, openHandoffs, appts, properties, recentMsgs] = await Promise.all([
       sbSafeGet(env, `arm_conversations?select=*&tenant_id=eq.${tid}&order=updated_at.desc&limit=120`),
       sbSafeGet(env, `arm_handoff_events?select=*&tenant_id=eq.${tid}&resolved_at=is.null&order=created_at.desc&limit=100`),
-      sbSafeGet(env, `arm_appointments?select=id,customer_phone,customer_name,service_title,starts_at,status,professional_name&tenant_id=eq.${tid}&starts_at=gte.${encodeURIComponent(nowIso)}&status=in.(pending,confirmed)&order=starts_at.asc&limit=80`),
+      sbSafeGet(env, `arm_appointments?select=id,customer_phone,customer_name,service_title,starts_at,status,professional_name,reminder_24h_sent_at,reminder_2h_sent_at,reminder_confirmed_at&tenant_id=eq.${tid}&starts_at=gte.${encodeURIComponent(nowIso)}&status=in.(pending,confirmed)&order=starts_at.asc&limit=80`),
       sbSafeGet(env, `arm_knowledge_items?select=id,external_sku_id,item_type,title,description,price,currency,stock_qty,metadata,media_urls,is_active&tenant_id=eq.${tid}&is_active=eq.true&order=title.asc&limit=120`),
       sbSafeGet(env, `arm_messages?select=conversation_id,sender_type,content,created_at&tenant_id=eq.${tid}&order=created_at.desc&limit=400`),
     ]);
@@ -1182,6 +1398,9 @@ export async function onRequestGet({ request, env }) {
       activeProps.map((p) => [p.external_sku_id || p.id, computePropertyAnalytics(p, deals, userMsgsByConv)])
     );
 
+    const teamAnalytics = computeAiAndAdvisorAnalytics(deals, recentMsgs);
+    const automations = computeAutomationsFeed(convs, contactsMap, appts);
+
     return json({
       ok: true,
       tenant: {
@@ -1201,11 +1420,16 @@ export async function onRequestGet({ request, env }) {
         vip_count: vipCount,
         sla_breached_count: slaBreachedCount,
         radar_pending_count: radar.pending_total,
+        ai_pct: teamAnalytics.ai_metrics.ai_pct,
       },
       deals,
       properties: activeProps,
       property_stats: propertyStats,
       radar,
+      ai_metrics: teamAnalytics.ai_metrics,
+      advisor_stats: teamAnalytics.advisor_stats,
+      funnel: teamAnalytics.funnel,
+      automations,
     });
   } catch (err) {
     return json({ ok: false, error: err.message || 'Error cargando CRM inmobiliario' }, 500);
@@ -1979,6 +2203,52 @@ export async function onRequestPost({ request, env }) {
       }
 
       return json({ ok: true, escalated_count: escalatedCount, rotated_count: rotatedCount });
+    }
+
+
+    // 15. Ingesta IA de Propiedad desde URL pública (web/portal) o Brochure PDF/Imagen (v54)
+    if (action === 'extract_property_source') {
+      const sourceUrl = String(body.source_url || '').trim();
+      const fileBase64 = String(body.file_base64 || '').trim();
+      const mimeType = String(body.mime_type || 'application/pdf').trim().toLowerCase();
+
+      if (!sourceUrl && !fileBase64) {
+        return json({ ok: false, error: 'Pegá una URL pública https:// o subí un brochure PDF/imagen.' }, 400);
+      }
+
+      if (sourceUrl) {
+        if (!isSafePublicHttpsUrl(sourceUrl)) {
+          return json({ ok: false, error: 'Ingresá una URL pública válida que comience con https://' }, 400);
+        }
+        let html = '';
+        try {
+          const res = await fetchWithTimeout(sourceUrl, {
+            method: 'GET',
+            headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EskalAppBot/1.0)' },
+          }, 8000);
+          if (!res.ok) {
+            return json({ ok: false, error: `Ese sitio bloqueó la lectura directa (HTTP ${res.status}). Probá subir el brochure PDF o una captura de pantalla.` }, 422);
+          }
+          html = (await res.text()).slice(0, 120000);
+        } catch {
+          return json({ ok: false, error: 'No pudimos conectar con esa URL a tiempo. Probá subir el brochure PDF o captura.' }, 422);
+        }
+        const { text, ogImage } = stripHtmlToReadableText(html);
+        if (text.length < 60) {
+          return json({ ok: false, error: 'Esa página carga sus datos con protección anti-bot. Subí una captura o brochure PDF y la IA extrae todo al instante.' }, 422);
+        }
+        const extracted = await extractPropertyWithGemini(env, { sourceText: text, fallbackPhoto: ogImage });
+        return json({ ok: true, extracted });
+      }
+
+      if (fileBase64.length > 6_200_000) {
+        return json({ ok: false, error: 'El archivo supera el límite de 4.5 MB. Comprimilo o subí la página principal del brochure.' }, 400);
+      }
+      if (!/^(application\/pdf|image\/(jpeg|jpg|png|webp))$/.test(mimeType)) {
+        return json({ ok: false, error: 'Formato soportado: PDF, JPG, PNG o WebP.' }, 400);
+      }
+      const extracted = await extractPropertyWithGemini(env, { fileBase64, mimeType });
+      return json({ ok: true, extracted });
     }
 
     return json({ ok: false, error: `Acción no soportada: ${action}` }, 400);
