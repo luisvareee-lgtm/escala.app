@@ -1465,20 +1465,70 @@
   }
 
   // --- Modal Voz ---
+  const VOICE_UI_PRESETS = {
+    calido_proactivo: { stability_fast: 0.52, stability_multi: 0.44, style: 0.18, speed: 0.96, sales: 'cálido, cercano, proactivo y consultivo' },
+    ejecutivo_sobrio: { stability_fast: 0.60, stability_multi: 0.52, style: 0.10, speed: 0.95, sales: 'cálido, sereno, profesional y consultivo' },
+    cercano_barrio: { stability_fast: 0.48, stability_multi: 0.40, style: 0.22, speed: 0.99, sales: 'cercano, simpático, ágil y resolutivo' },
+  };
+
+  function syncVoiceSliderLabels() {
+    if ($('rngVoiceStability')) setText('lblVoiceStability', Number($('rngVoiceStability').value).toFixed(2));
+    if ($('rngVoiceSpeed')) setText('lblVoiceSpeed', Number($('rngVoiceSpeed').value).toFixed(2));
+    if ($('rngVoiceStyle')) setText('lblVoiceStyle', Number($('rngVoiceStyle').value).toFixed(2));
+  }
+
+  function applyVoicePresetToSliders(profileKey) {
+    const p = VOICE_UI_PRESETS[profileKey];
+    if (!p) return;
+    const isMulti = ($('selVoiceModel')?.value || '').includes('multilingual');
+    if ($('rngVoiceStability')) $('rngVoiceStability').value = String(isMulti ? p.stability_multi : p.stability_fast);
+    if ($('rngVoiceSpeed')) $('rngVoiceSpeed').value = String(p.speed);
+    if ($('rngVoiceStyle')) $('rngVoiceStyle').value = String(p.style);
+    if ($('inpSalesStyle')) $('inpSalesStyle').value = p.sales;
+    syncVoiceSliderLabels();
+  }
+
   function syncVoiceModalFields() {
     const providerEl = $('selVoiceProvider');
     const voiceEl = $('inpVoiceId');
-    toggleHidden('voiceInstructionsWrap', !providerEl || providerEl.value !== 'openai');
+    const isOpenAi = Boolean(providerEl && providerEl.value === 'openai');
+    const isMulti = ($('selVoiceModel')?.value || '').includes('multilingual');
+    toggleHidden('voiceInstructionsWrap', !isOpenAi);
+    toggleHidden('voiceModelWrap', isOpenAi);
+    toggleHidden('voiceTuningSliders', isOpenAi);
+    toggleHidden('voiceStyleSliderWrap', isOpenAi || !isMulti);
     toggleHidden('voicePlaceholderWarn', !voiceEl || !hasPlaceholderVoiceId(voiceEl.value));
+    syncVoiceSliderLabels();
   }
 
   async function openVoiceModal() {
     closeMoreMenu();
     const vc = state.voiceConfig || {};
+    const prof = vc.profile || 'calido_proactivo';
+    const mdl = vc.model || 'eleven_flash_v2_5';
+    const pDef = VOICE_UI_PRESETS[prof] || VOICE_UI_PRESETS.calido_proactivo;
+    const isMulti = mdl.includes('multilingual');
+
     if ($('selVoiceMode')) $('selVoiceMode').value = vc.mode || 'off';
     if ($('selVoiceProvider')) $('selVoiceProvider').value = vc.provider || 'elevenlabs';
     if ($('inpVoiceId')) $('inpVoiceId').value = vc.voice || '';
+    if ($('selVoiceProfile')) $('selVoiceProfile').value = prof;
+    if ($('selVoiceModel')) $('selVoiceModel').value = mdl;
+    if ($('rngVoiceStability')) $('rngVoiceStability').value = String(vc.stability ?? (isMulti ? pDef.stability_multi : pDef.stability_fast));
+    if ($('rngVoiceSpeed')) $('rngVoiceSpeed').value = String(vc.speed ?? pDef.speed);
+    if ($('rngVoiceStyle')) $('rngVoiceStyle').value = String(vc.style ?? pDef.style);
+    if ($('inpSalesStyle')) $('inpSalesStyle').value = vc.sales_style || pDef.sales;
     if ($('inpVoiceInstructions')) $('inpVoiceInstructions').value = vc.instructions || '';
+    if ($('inpVoicePreviewText') && !$('inpVoicePreviewText').value.trim()) {
+      const profRubro = detectPanelVerticalProfile();
+      const samples = {
+        inmobiliaria: '¡Hola! ¿Cómo andás? Mirá, te cuento rápido qué opciones reales tenemos hoy y, si te parece, vemos cuál se acerca más a lo que buscás.',
+        gastronomia: '¡Hola! ¿Cómo andás? Hoy tenemos todo saliendo calentito de cocina. Contame qué te tentó y si querés envío o retiro.',
+        barberia: '¡Hola! ¿Cómo andás? Si querés te digo cuánta espera hay ahora y te anoto en la fila así no perdés tiempo esperando sentado.',
+        juridico: 'Hola, ¿cómo estás? Gracias por escribirnos. Contame brevemente tu consulta así te oriento sobre qué documentación conviene tener a mano.',
+      };
+      $('inpVoicePreviewText').value = samples[profRubro] || `¡Hola! ¿Cómo andás? Qué bueno que nos escribiste. Contame qué estás buscando y lo vemos juntos.`;
+    }
     syncVoiceModalFields();
     toggleHidden('voiceModalBackdrop', false);
 
@@ -4347,6 +4397,21 @@
       });
 
       on('selVoiceProvider', 'change', syncVoiceModalFields);
+      on('selVoiceModel', 'change', () => {
+        const pKey = $('selVoiceProfile')?.value || 'calido_proactivo';
+        if (VOICE_UI_PRESETS[pKey]) applyVoicePresetToSliders(pKey);
+        syncVoiceModalFields();
+      });
+      on('selVoiceProfile', 'change', (e) => {
+        if (VOICE_UI_PRESETS[e.target.value]) applyVoicePresetToSliders(e.target.value);
+        syncVoiceModalFields();
+      });
+      ['rngVoiceStability', 'rngVoiceSpeed', 'rngVoiceStyle'].forEach((id) => {
+        on(id, 'input', () => {
+          if ($('selVoiceProfile')) $('selVoiceProfile').value = 'personalizado';
+          syncVoiceSliderLabels();
+        });
+      });
       on('inpVoiceId', 'input', syncVoiceModalFields);
       on('selVoicePreset', 'change', (e) => {
         if (e.target.value && $('inpVoiceId')) {
@@ -4358,6 +4423,32 @@
         if ($('inpVoiceId')) $('inpVoiceId').value = '';
         if ($('selVoicePreset')) $('selVoicePreset').value = '';
         syncVoiceModalFields();
+      });
+
+      on('btnPreviewVoice', 'click', async () => {
+        const btn = $('btnPreviewVoice');
+        if (btn) { btn.disabled = true; btn.textContent = 'Generando...'; }
+        try {
+          const res = await apiPost('/api/arm/action', {
+            action: 'preview_voice',
+            ttsProvider: $('selVoiceProvider')?.value || 'elevenlabs',
+            ttsVoice: $('inpVoiceId')?.value?.trim() || '',
+            ttsModel: $('selVoiceModel')?.value || 'eleven_flash_v2_5',
+            voiceProfile: $('selVoiceProfile')?.value || 'calido_proactivo',
+            ttsStability: $('rngVoiceStability')?.value ?? '',
+            ttsStyle: $('rngVoiceStyle')?.value ?? '',
+            ttsSpeed: $('rngVoiceSpeed')?.value ?? '',
+            ttsInstructions: $('inpVoiceInstructions')?.value?.trim() || '',
+            sampleText: $('inpVoicePreviewText')?.value?.trim() || '',
+          });
+          const audio = new Audio(`data:${res.mime_type || 'audio/ogg'};base64,${res.audio_base64}`);
+          await audio.play();
+          showToast(`Reproduciendo prueba (${res.model_used || $('selVoiceProvider')?.value || 'TTS'}).`, 'success', 2600);
+        } catch (err) {
+          showToast(err.message, 'error', 6000);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = '▶ Escuchar'; }
+        }
       });
 
       on('voiceConfigForm', 'submit', async (e) => {
@@ -4377,12 +4468,18 @@
             voiceMode: $('selVoiceMode') ? $('selVoiceMode').value : 'off',
             ttsProvider: $('selVoiceProvider') ? $('selVoiceProvider').value : 'elevenlabs',
             ttsVoice: voiceVal,
+            ttsModel: $('selVoiceModel') ? $('selVoiceModel').value : 'eleven_flash_v2_5',
+            voiceProfile: $('selVoiceProfile') ? $('selVoiceProfile').value : 'calido_proactivo',
+            ttsStability: $('rngVoiceStability') ? $('rngVoiceStability').value : '',
+            ttsStyle: $('rngVoiceStyle') ? $('rngVoiceStyle').value : '',
+            ttsSpeed: $('rngVoiceSpeed') ? $('rngVoiceSpeed').value : '',
+            salesStyle: $('inpSalesStyle') ? $('inpSalesStyle').value.trim() : '',
             ttsInstructions: $('inpVoiceInstructions') ? $('inpVoiceInstructions').value.trim() : '',
           });
           state.voiceConfig = res.voice_config;
           updateVoiceButton();
           closeVoiceModal();
-          showToast('Voz actualizada.', 'success');
+          showToast('Voz y perfil comercial guardados.', 'success');
         } catch (err) {
           showToast(err.message, 'error', 6500);
         } finally {
