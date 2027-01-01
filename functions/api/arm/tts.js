@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.5
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.6
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -7,9 +7,9 @@ const GRAPH_API_VERSION = 'v22.0';
 
 export const VOICE_PROFILES = {
   calido_proactivo: {
-    stability: 0.44,
+    stability: 0.40,
     similarity_boost: 0.78,
-    style: 0.26,
+    style: 0.30,
     speed: 0.98,
     instructions: 'Hablá en español rioplatense bien natural, cálido y relajado —como mandando un audio de WhatsApp a un colega— respetando las pausas de los puntos suspensivos y sin apurar las frases.',
   },
@@ -290,8 +290,8 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/\bSLA\b/g, 'tiempo de respuesta');
   t = t.replace(/\bCSV\b/g, 'planilla');
   t = t.replace(/\bAPI\b/g, 'conexión oficial');
-  t = t.replace(/\bPDF\b/g, 'pe de efe');
-  t = t.replace(/\bQR\b/g, 'cu erre');
+  t = t.replace(/\bPDF\b/gi, 'pedeéfe');
+  t = t.replace(/\bQR\b/gi, 'cuérre');
   t = t.replace(/\bWSP\b/gi, 'WhatsApp');
   t = t.replace(/\bWA\b/g, 'WhatsApp');
   t = t.replace(/\bIG\b/g, 'Instagram');
