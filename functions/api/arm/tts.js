@@ -1,481 +1,332 @@
-// Generación de notas de voz rápidas y claras con timeout seguro (ElevenLabs Flash v2.5 / OpenAI)
-// v23: Usa eleven_flash_v2_5 por defecto (~5x más rápido que multilingual_v2, con soporte nativo 'es'),
-//      baja timeouts a 5s para evitar cortes en Cloudflare y caer a texto al instante si ElevenLabs demora.
-const GRAPH_API_VERSION = 'v22.0';
-const TTS_TIMEOUT_MS = 6000;
-const UPLOAD_TIMEOUT_MS = 4500;
-
-async function fetchWithTimeout(url, options, timeoutMs = TTS_TIMEOUT_MS) {
-  const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(id);
-  }
-}
-
-const UNITS = ['', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
-const UNITS_APOCOPE = ['', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
-const TEENS = [
-  'diez', 'once', 'doce', 'trece', 'catorce', 'quince',
-  'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve',
-];
-const TWENTIES = [
-  'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro',
-  'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
-];
-const TWENTIES_APOCOPE = [
-  'veinte', 'veintiún', 'veintidós', 'veintitrés', 'veinticuatro',
-  'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
-];
-const TENS = [
-  '', '', 'veinte', 'treinta', 'cuarenta', 'cincuenta',
-  'sesenta', 'setenta', 'ochenta', 'noventa',
-];
-const HUNDREDS = [
-  '', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos',
-  'seiscientos', 'setecientos', 'ochocientos', 'novecientos',
-];
-
-function underThousandToWords(n, apocope = false) {
-  if (n === 0) return '';
-  if (n === 100) return 'cien';
-
-  const parts = [];
-  const h = Math.floor(n / 100);
-  const rem = n % 100;
-
-  if (h > 0) parts.push(HUNDREDS[h]);
-
-  if (rem > 0) {
-    if (rem < 10) {
-      parts.push((apocope ? UNITS_APOCOPE : UNITS)[rem]);
-    } else if (rem < 20) {
-      parts.push(TEENS[rem - 10]);
-    } else if (rem < 30) {
-      parts.push((apocope ? TWENTIES_APOCOPE : TWENTIES)[rem - 20]);
-    } else {
-      const t = Math.floor(rem / 10);
-      const u = rem % 10;
-      if (u === 0) {
-        parts.push(TENS[t]);
-      } else {
-        parts.push(`${TENS[t]} y ${(apocope ? UNITS_APOCOPE : UNITS)[u]}`);
-      }
-    }
-  }
-
-  return parts.join(' ');
-}
-
-export function numberToSpanishWords(num, apocope = false) {
-  const n = Math.floor(Number(num));
-  if (!Number.isFinite(n) || n < 0 || n > 999999999) return String(num);
-  if (n === 0) return 'cero';
-
-  const parts = [];
-  const millions = Math.floor(n / 1000000);
-  const thousands = Math.floor((n % 1000000) / 1000);
-  const rest = n % 1000;
-
-  if (millions > 0) {
-    parts.push(millions === 1 ? 'un millón' : `${underThousandToWords(millions, true)} millones`);
-  }
-  if (thousands > 0) {
-    parts.push(thousands === 1 ? 'mil' : `${underThousandToWords(thousands, true)} mil`);
-  }
-  if (rest > 0) {
-    parts.push(underThousandToWords(rest, apocope));
-  }
-
-  return parts.join(' ');
-}
-
-function formatMoneyForSpeech(intDigits, decDigits, currencyWord = 'pesos') {
-  const intVal = parseInt(String(intDigits).replace(/\./g, ''), 10);
-  if (!Number.isFinite(intVal)) return `${intDigits} ${currencyWord}`;
-
-  const isExactMillions = intVal >= 1000000 && intVal % 1000000 === 0;
-  const words = numberToSpanishWords(intVal, true);
-  const singularUnit = currencyWord === 'dólares' ? 'dólar' : 'peso';
-  const unit = intVal === 1 ? singularUnit : (isExactMillions ? `de ${currencyWord}` : currencyWord);
-
-  if (decDigits && parseInt(decDigits, 10) > 0) {
-    const decVal = parseInt(decDigits.length === 1 ? `${decDigits}0` : decDigits, 10);
-    return `${words} ${unit} con ${numberToSpanishWords(decVal, false)}`;
-  }
-  return `${words} ${unit}`;
-}
-
-export function cleanTextForSpeech(bubbles) {
-  let text = (bubbles || []).join('. ');
-
-  text = text
-    .replace(/https?:\/\/\S+/gi, '')
-    .replace(/[*_~`#]/g, '')
-    .replace(/\(\s*[A-Z]{2,6}-[A-Z0-9-]{2,}\s*\)/g, '')
-    .replace(/\b[A-Z]{2,6}-[A-Z0-9-]{2,}\b/g, '')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
-
-  text = text.replace(
-    /\b0?(\d{1,2}):00\s*(?:-|a|hasta)\s*0?(\d{1,2}):00(?:\s*hs?\.?)?\b/gi,
-    'de $1 a $2 horas'
-  );
-  text = text.replace(/\b0?(\d{1,2}):30(?:\s*hs?\.?)?\b/gi, '$1 y media');
-  text = text.replace(/\b0?(\d{1,2}):15(?:\s*hs?\.?)?\b/gi, '$1 y cuarto');
-  text = text.replace(/\b0?(\d{1,2}):45(?:\s*hs?\.?)?\b/gi, '$1 y cuarenta y cinco');
-  text = text.replace(/\b0?(\d{1,2}):00(?:\s*hs?\.?)?\b/gi, '$1 horas');
-
-  text = text.replace(
-    /\b(?:USD|US\$|U\$S)\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?\b/gi,
-    (_, intPart, decPart) => formatMoneyForSpeech(intPart, decPart, 'dólares')
-  );
-
-  text = text.replace(
-    /\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?(?:\s*ARS)?\b/gi,
-    (_, intPart, decPart) => formatMoneyForSpeech(intPart, decPart, 'pesos')
-  );
-
-  text = text.replace(/\b(\d{1,3}(?:\.\d{3})+)\b/g, (m) => {
-    const val = parseInt(m.replace(/\./g, ''), 10);
-    return Number.isFinite(val) && val <= 999999999 ? numberToSpanishWords(val, false) : m.replace(/\./g, '');
-  });
-
-  // Reemplazos fonéticos anti-errores de TTS en español argentino (evita "chusmees" -> "choferes")
-  text = text
-    .replace(/\bchusmees\b/gi, 'mires')
-    .replace(/\bchusmear\b/gi, 'mirar')
-    .replace(/\bchusme[aá]s\b/gi, 'mirás')
-    .replace(/\bchequees\b/gi, 'revises')
-    .replace(/\bchequear\b/gi, 'revisar')
-    .replace(/\bPDF\b/g, 'pe de efe')
-    .replace(/\bWhatsApp\b/gi, 'guasap')
-    .replace(/\bCABA\b/g, 'Capital')
-    .replace(/\bICL\b/g, 'índice de alquiler')
-    .replace(/\bUVA\b/g, 'uva')
-    .replace(/\bROI\b/g, 'retorno anual')
-    .replace(/\b1\s*m[3³]\b/gi, 'un metro cúbico')
-    .replace(/\b(\d+)\s*m[3³]\b/gi, '$1 metros cúbicos')
-    .replace(/\b1\s*m[2²]\b/gi, 'un metro cuadrado')
-    .replace(/\b(\d+)\s*m[2²]\b/gi, '$1 metros cuadrados')
-    .replace(/\b(\d+)\s*amb\.?\b/gi, '$1 ambientes')
-    .replace(/\b(\d+(?:[.,]\d+)?)\s*%/g, '$1 por ciento')
-    .replace(/\bc\/\s*/gi, 'con ')
-    .replace(/\bs\/\s*/gi, 'sin ')
-    .replace(/\b1\s*kg\.?\b/gi, 'un kilo')
-    .replace(/\b(\d+)\s*kg\.?\b/gi, '$1 kilos')
-    .replace(/\b(\d+)\s*(?:grs|gr)\.?\b/gi, '$1 gramos')
-    .replace(/\b(\d+)\s*cm\.?\b/gi, '$1 centímetros')
-    .replace(/\b(\d+)\s*mm\.?\b/gi, '$1 milímetros')
-    .replace(/\b(\d+)\s*(?:lts|lt)\.?\b/gi, '$1 litros')
-    .replace(/\bhs\.?\b/gi, 'horas')
-    .replace(/\bARS\b/g, 'pesos')
-    .replace(/\bUSD\b/g, 'dólares')
-    .replace(/\b(?:x|X)\s*(\d+)/g, 'por $1')
-    .replace(/[•·—–]/g, ', ')
-    .replace(/(?:^|\n)\s*[-*]\s+/g, ', ')
-    .replace(/\n+/g, '. ')
-    .replace(/\s*,\s*,\s*/g, ', ')
-    .replace(/\s+/g, ' ')
-    .replace(/\.{2,}/g, '.')
-    .replace(/\.\s*,/g, '.')
-    .trim();
-
-  if (text && !/[.?!…]$/.test(text)) {
-    text += '.';
-  }
-
-  return text;
-}
-
-export function shouldSendAsVoice({ mode, incomingMediaType, bubbles }) {
-  if (!mode || mode === 'off') return false;
-  if (mode === 'mirror' && incomingMediaType !== 'audio') return false;
-
-  const fullText = cleanTextForSpeech(bubbles);
-  if (!fullText || fullText.length > 480) return false;
-
-  const raw = (bubbles || []).join(' ');
-  const priceCount = (raw.match(/(?:\$|USD|US\$|U\$S)\s?\d/gi) || []).length;
-  if (/https?:\/\/|cbu|cvu|alias/i.test(raw) || priceCount >= 3) return false;
-
-  return true;
-}
+// Motor TTS (ElevenLabs + OpenAI fallback) con normalización fonética rioplatense — v54.3
+// Garantiza pronunciación limpia de "EskalApp" (sin sigla "ARM") y compatibilidad con action.js y webhook-wa.js
 
 export const VOICE_PROFILES = {
   calido_proactivo: {
-    label: 'Cálido y proactivo (equilibrado para todos los rubros)',
-    stability_fast: 0.52,
-    stability_multi: 0.44,
-    similarity_boost: 0.80,
-    style_multi: 0.18,
-    speed: 0.96,
-    openai_instructions:
-      'Hablá en español argentino rioplatense (Buenos Aires), con voz cálida, cercana, amable y sonrisa natural —como una asesora comercial con experiencia que escucha y ayuda sin apurar— con pausas suaves en las comas y entonación conversacional.',
+    stability: 0.48,
+    similarity_boost: 0.78,
+    style: 0.22,
+    speed: 1.0,
+    instructions: 'Hablá en español rioplatense cálido, cercano, pausado y consultivo, como un asesor de confianza.',
   },
   ejecutivo_sobrio: {
-    label: 'Ejecutivo y sobrio (inmobiliaria, desarrolladoras y estudio jurídico)',
-    stability_fast: 0.60,
-    stability_multi: 0.52,
-    similarity_boost: 0.82,
-    style_multi: 0.10,
-    speed: 0.95,
-    openai_instructions:
-      'Hablá en español argentino rioplatense (Buenos Aires), con voz serena, cálida, profesional y confiable, tono consultivo y pausado al explicar cifras, plazos y detalles importantes.',
+    stability: 0.64,
+    similarity_boost: 0.80,
+    style: 0.10,
+    speed: 0.98,
+    instructions: 'Hablá en español rioplatense profesional, claro, sobrio y sereno, con dicción precisa.',
   },
   cercano_barrio: {
-    label: 'Cercano y ágil (gastronomía, barbería, estética y comercio)',
-    stability_fast: 0.48,
-    stability_multi: 0.40,
+    stability: 0.42,
+    similarity_boost: 0.76,
+    style: 0.28,
+    speed: 1.02,
+    instructions: 'Hablá en español rioplatense amigable, ágil y natural, como atendiendo en un comercio de confianza.',
+  },
+  personalizado: {
+    stability: 0.50,
     similarity_boost: 0.78,
-    style_multi: 0.22,
-    speed: 0.99,
-    openai_instructions:
-      'Hablá en español argentino rioplatense (Buenos Aires), con voz simpática, ágil, cercana y súper natural de mostrador, como alguien con buena onda que atiende un local de barrio.',
+    style: 0.18,
+    speed: 1.0,
+    instructions: 'Hablá en español rioplatense natural, claro y cordial.',
   },
 };
 
-function clampNum(v, min, max, fallback) {
-  const n = Number(v);
+function clampNumber(val, min, max, fallback) {
+  if (val === '' || val === null || val === undefined) return fallback;
+  const n = Number(val);
   if (!Number.isFinite(n)) return fallback;
   return Math.round(Math.min(max, Math.max(min, n)) * 100) / 100;
 }
 
-function resolveElevenVoiceSettings(voiceConfig = {}, modelId = 'eleven_flash_v2_5') {
-  const isFastModel = /flash|turbo/i.test(modelId);
-  const profileKey = VOICE_PROFILES[voiceConfig.profile] ? voiceConfig.profile : 'calido_proactivo';
-  const preset = VOICE_PROFILES[profileKey];
+/**
+ * Normaliza marcas, siglas y abreviaturas para que ElevenLabs y OpenAI TTS
+ * las pronuncien de forma natural en español rioplatense.
+ */
+export function normalizeBrandPronunciation(rawText) {
+  let t = String(rawText || '');
 
-  const defaultStability = isFastModel ? preset.stability_fast : preset.stability_multi;
-  const stability = voiceConfig.stability !== undefined && voiceConfig.stability !== null && voiceConfig.stability !== ''
-    ? clampNum(voiceConfig.stability, 0.30, 0.85, defaultStability)
-    : defaultStability;
+  // 1. Marca EskalApp: evitar lectura inglesa ("Scal-app arm") -> español claro ("Escaláp")
+  t = t.replace(/\bEskalApp\s+ARM\b/gi, 'Escaláp');
+  t = t.replace(/\bEskalApp\b/gi, 'Escaláp');
+  t = t.replace(/\beskalapp\.com\b/gi, 'escaláp punto com');
+  t = t.replace(/\beskalapp\.app\b/gi, 'escaláp punto ap');
 
-  const rawStyle = voiceConfig.style !== undefined && voiceConfig.style !== null && voiceConfig.style !== ''
-    ? clampNum(voiceConfig.style, 0.0, 0.45, preset.style_multi)
-    : preset.style_multi;
-  // En Flash/Turbo v2.5 mantenemos style en 0.0 para evitar muletillas/distorsiones; en Multilingual v2 aplica calidez plena
-  const style = isFastModel ? 0.0 : rawStyle;
+  // 2. Siglas técnicas que suenan robóticas en nota de voz
+  t = t.replace(/\bARM\b/g, 'el sistema');
+  t = t.replace(/\bCRM\b/g, 'panel de clientes');
+  t = t.replace(/\bKDS\b/g, 'pantalla de cocina');
+  t = t.replace(/\bOCR\b/g, 'lectura automática');
+  t = t.replace(/\bBANT\b/g, 'calificación');
+  t = t.replace(/\bSLA\b/g, 'tiempo de respuesta');
+  t = t.replace(/\bCSV\b/g, 'planilla');
+  t = t.replace(/\bAPI\b/g, 'conexión oficial');
+  t = t.replace(/\bPDF\b/g, 'pe de efe');
+  t = t.replace(/\bQR\b/g, 'cu erre');
+  t = t.replace(/\bWSP\b/gi, 'WhatsApp');
+  t = t.replace(/\bWA\b/g, 'WhatsApp');
+  t = t.replace(/\bIG\b/g, 'Instagram');
+  t = t.replace(/\bFB\b/g, 'Facebook');
+  t = t.replace(/\b24\/7\b/g, 'las veinticuatro horas');
+  t = t.replace(/\bIA\b/g, 'inteligencia artificial');
 
-  const speed = voiceConfig.speed !== undefined && voiceConfig.speed !== null && voiceConfig.speed !== ''
-    ? clampNum(voiceConfig.speed, 0.85, 1.15, preset.speed)
-    : preset.speed;
+  // 3. Monedas y unidades frecuentes
+  t = t.replace(/\bARS\b/g, 'pesos');
+  t = t.replace(/\bUSD\b/g, 'dólares');
+  t = t.replace(/\bU\$S\b/gi, 'dólares');
+  t = t.replace(/(\d+)\s*hs\b/gi, '$1 horas');
+  t = t.replace(/(\d+)\s*min\b/gi, '$1 minutos');
+  t = t.replace(/(\d+)\s*m²/gi, '$1 metros cuadrados');
+  t = t.replace(/(\d+)\s*m2\b/gi, '$1 metros cuadrados');
+  t = t.replace(/(\d+)\s*km\b/gi, '$1 kilómetros');
+  t = t.replace(/(\d+)\s*kg\b/gi, '$1 kilos');
+  t = t.replace(/(\d+)\s*h\b/g, '$1 horas');
 
-  return {
-    stability,
-    similarity_boost: preset.similarity_boost,
-    style,
-    use_speaker_boost: true,
-    speed,
-  };
+  // 4. Palabras que suelen sonar forzadas en TTS
+  t = t.replace(/\bchusmees\b/gi, 'mires tranquilo');
+  t = t.replace(/\bchequees\b/gi, 'revises');
+
+  return t;
 }
 
-async function callElevenLabs(apiKey, voiceId, modelId, text, outputFormat, voiceConfig = {}, includeSpeed = true, timeoutMs = TTS_TIMEOUT_MS) {
-  const isFastModel = /flash|turbo/i.test(modelId);
-  const settings = resolveElevenVoiceSettings(voiceConfig, modelId);
-  const voiceSettings = {
-    stability: settings.stability,
-    similarity_boost: settings.similarity_boost,
-    style: settings.style,
-    use_speaker_boost: true,
-  };
-  if (includeSpeed) voiceSettings.speed = settings.speed;
+/**
+ * Limpia texto o array de burbujas para síntesis de voz limpia y fluida.
+ */
+export function cleanTextForSpeech(input, { maxChars = 1150 } = {}) {
+  const joined = Array.isArray(input)
+    ? input.map((b) => String(b || '').trim()).filter(Boolean).join('. ')
+    : String(input || '').trim();
 
-  const payload = {
-    text,
-    model_id: modelId,
-    voice_settings: voiceSettings,
-  };
+  if (!joined) return '';
 
-  if (isFastModel) {
-    payload.language_code = 'es';
+  let s = joined;
+
+  // Quitar URLs y markdown
+  s = s.replace(/https?:\/\/\S+/gi, '');
+  s = s.replace(/[*_~`#>]/g, '');
+  // Quitar emojis y pictografias Unicode
+  s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{FE0F}\u{200D}]/gu, ' ');
+  // Convertir saltos de línea / viñetas en pausas suaves
+  s = s.replace(/^\s*[-•▪▫✔✅⚡👉🔸🔹]+\s*/gm, '');
+  s = s.replace(/\s*\n+\s*/g, '. ');
+  s = s.replace(/\s*[—–|]+\s*/g, ', ');
+  s = s.replace(/\(([^)]{1,60})\)/g, ', $1,');
+
+  // Normalizar pronunciación de marca, siglas y unidades
+  s = normalizeBrandPronunciation(s);
+
+  // Limpiar signos duplicados y espacios
+  s = s.replace(/\.\s*\./g, '.');
+  s = s.replace(/,\s*,/g, ',');
+  s = s.replace(/\.\s*,/g, '.');
+  s = s.replace(/,\s*\./g, '.');
+  s = s.replace(/\s{2,}/g, ' ').trim();
+
+  if (s.length > maxChars) {
+    const cut = s.slice(0, maxChars);
+    const lastStop = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('?'), cut.lastIndexOf('!'));
+    s = (lastStop > maxChars * 0.6 ? cut.slice(0, lastStop + 1) : cut).trim();
   }
 
-  return fetchWithTimeout(
-    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`,
-    {
+  return s;
+}
+
+/**
+ * Decide si corresponde responder con nota de voz según modo y contexto del mensaje.
+ */
+export function shouldReplyWithVoice({
+  voiceMode = 'off',
+  incomingMediaType = 'text',
+  textLength = 0,
+  hasInteractive = false,
+  hasDocument = false,
+  hasLocation = false,
+} = {}) {
+  const mode = String(voiceMode || 'off').toLowerCase();
+  if (mode === 'off') return false;
+  if (hasInteractive || hasDocument || hasLocation) return false;
+  if (textLength < 8 || textLength > 1300) return false;
+  if (mode === 'always') return true;
+  if (mode === 'mirror') return incomingMediaType === 'audio';
+  return false;
+}
+
+async function fetchTtsWithTimeout(url, options, timeoutMs = 14000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function synthesizeWithElevenLabs(env, speechText, opts = {}) {
+  const apiKey = String(env.ELEVENLABS_API_KEY || '').trim();
+  if (!apiKey) {
+    return { ok: false, error: 'Falta ELEVENLABS_API_KEY en Cloudflare.' };
+  }
+
+  const voiceId = String(opts.voice || env.ELEVENLABS_VOICE_ID || 'EXAVITQu4vr4xnSDxMaL').trim();
+  const requestedModel = String(opts.model || env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5').trim();
+  const allowedModels = ['eleven_flash_v2_5', 'eleven_multilingual_v2', 'eleven_turbo_v2_5'];
+  const modelId = allowedModels.includes(requestedModel) ? requestedModel : 'eleven_flash_v2_5';
+
+  const profileKey = VOICE_PROFILES[opts.profile] ? opts.profile : 'calido_proactivo';
+  const baseProf = VOICE_PROFILES[profileKey];
+
+  const stability = clampNumber(opts.stability, 0.30, 0.85, baseProf.stability);
+  const style = clampNumber(opts.style, 0.0, 0.45, baseProf.style);
+  const speed = clampNumber(opts.speed, 0.85, 1.15, baseProf.speed);
+
+  const preferMp3 = opts.preferMp3 === true;
+  const outputFormat = preferMp3 ? 'mp3_44100_128' : String(opts.outputFormat || 'mp3_44100_128');
+  const mimeType = outputFormat.startsWith('opus') ? 'audio/ogg' : 'audio/mpeg';
+
+  const bodyPayload = {
+    text: speechText,
+    model_id: modelId,
+    voice_settings: {
+      stability,
+      similarity_boost: baseProf.similarity_boost,
+      style,
+      use_speaker_boost: true,
+      speed,
+    },
+  };
+
+  // language_code 'es' refuerza fonética española en Flash v2.5 y Turbo v2.5 (no soportado en Multilingual v2)
+  if (modelId === 'eleven_flash_v2_5' || modelId === 'eleven_turbo_v2_5') {
+    bodyPayload.language_code = 'es';
+  }
+
+  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${encodeURIComponent(outputFormat)}`;
+
+  try {
+    const res = await fetchTtsWithTimeout(url, {
       method: 'POST',
       headers: {
         'xi-api-key': apiKey,
         'Content-Type': 'application/json',
-        Accept: /^mp3/i.test(outputFormat) ? 'audio/mpeg' : 'audio/ogg',
+        Accept: mimeType,
       },
-      body: JSON.stringify(payload),
-    },
-    timeoutMs
-  );
+      body: JSON.stringify(bodyPayload),
+    }, 15000);
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      return { ok: false, error: `ElevenLabs HTTP ${res.status}: ${errTxt.slice(0, 180)}` };
+    }
+
+    const buffer = await res.arrayBuffer();
+    if (!buffer || buffer.byteLength < 256) {
+      return { ok: false, error: 'ElevenLabs devolvió un audio vacío.' };
+    }
+
+    return {
+      ok: true,
+      buffer,
+      mimeType,
+      provider: 'elevenlabs',
+      modelUsed: modelId,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.name === 'AbortError' ? 'Timeout generando audio en ElevenLabs.' : (err?.message || 'Error ElevenLabs'),
+    };
+  }
 }
 
-export async function synthesizeSpeech(env, text, voiceConfig = {}) {
-  const provider = String(voiceConfig.provider || env.TTS_PROVIDER || 'elevenlabs').toLowerCase();
-
-  if (provider === 'elevenlabs') {
-    if (!env.ELEVENLABS_API_KEY) return { ok: false, error: 'Falta ELEVENLABS_API_KEY' };
-    const voiceId = voiceConfig.voice || env.ELEVENLABS_VOICE_ID;
-    if (!voiceId) return { ok: false, error: 'Falta ELEVENLABS_VOICE_ID' };
-    const preferredModel = String(voiceConfig.model || env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5').trim();
-    const isMulti = /multilingual/i.test(preferredModel);
-    const firstTimeout = isMulti ? (voiceConfig.preferMp3 ? 7200 : 5400) : TTS_TIMEOUT_MS;
-
-    const preferMp3 = Boolean(voiceConfig.preferMp3);
-    const extractValidAudio = async (res, fallbackMime, filename, isVoiceNote, mdl) => {
-      const ct = String(res.headers.get('content-type') || '').toLowerCase();
-      if (ct.includes('application/json') || ct.includes('text/')) {
-        return { ok: false, error: `ElevenLabs devolvió respuesta de texto (${ct}): ${(await res.text()).slice(0, 160)}` };
-      }
-      const buf = await res.arrayBuffer();
-      if (!buf || buf.byteLength < 256) {
-        return { ok: false, error: `Audio vacío recibido de ElevenLabs (${buf?.byteLength || 0} bytes).` };
-      }
-      return {
-        ok: true,
-        buffer: buf,
-        mimeType: ct.startsWith('audio/') ? ct.split(';')[0].trim() : fallbackMime,
-        filename,
-        isVoiceNote,
-        modelUsed: mdl,
-      };
-    };
-
-    const tryModel = async (mdl, tout) => {
-      if (preferMp3) {
-        let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, true, tout);
-        if (res.ok) {
-          const parsed = await extractValidAudio(res, 'audio/mpeg', 'prueba-voz.mp3', false, mdl);
-          if (parsed.ok) return parsed;
-        }
-        if (res.status === 400 || res.status === 403 || res.status === 422) {
-          res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, false, 4500);
-          if (res.ok) {
-            const parsed = await extractValidAudio(res, 'audio/mpeg', 'prueba-voz.mp3', false, mdl);
-            if (parsed.ok) return parsed;
-          }
-          res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_22050_32', voiceConfig, false, 4000);
-          if (res.ok) {
-            const parsed = await extractValidAudio(res, 'audio/mpeg', 'prueba-voz.mp3', false, mdl);
-            if (parsed.ok) return parsed;
-          }
-        }
-        return { ok: false, error: `ElevenLabs ${res.status} (${mdl}): ${(await res.text()).slice(0, 180)}` };
-      }
-
-      let res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'opus_48000_64', voiceConfig, true, tout);
-      if (res.ok) {
-        return {
-          ok: true,
-          buffer: await res.arrayBuffer(),
-          mimeType: 'audio/ogg',
-          filename: 'nota-voz.ogg',
-          isVoiceNote: true,
-          modelUsed: mdl,
-        };
-      }
-      if (res.status === 400 || res.status === 403 || res.status === 422) {
-        res = await callElevenLabs(env.ELEVENLABS_API_KEY, voiceId, mdl, text, 'mp3_44100_128', voiceConfig, false, 3500);
-        if (res.ok) {
-          return {
-            ok: true,
-            buffer: await res.arrayBuffer(),
-            mimeType: 'audio/mpeg',
-            filename: 'nota-voz.mp3',
-            isVoiceNote: false,
-            modelUsed: mdl,
-          };
-        }
-      }
-      return { ok: false, error: `ElevenLabs ${res.status} (${mdl}): ${(await res.text()).slice(0, 180)}` };
-    };
-
-    try {
-      const first = await tryModel(preferredModel, firstTimeout);
-      if (first.ok) return first;
-      // Si eligieron Multilingual v2 y falló, respaldar automáticamente en Flash v2.5 para no perder el audio
-      if (isMulti) {
-        const fb = await tryModel('eleven_flash_v2_5', 3500);
-        if (fb.ok) return fb;
-      }
-      return first;
-    } catch (err) {
-      if (isMulti) {
-        try {
-          const fb = await tryModel('eleven_flash_v2_5', 3500);
-          if (fb.ok) return fb;
-        } catch {}
-      }
-      return { ok: false, error: err.name === 'AbortError' ? 'ElevenLabs timeout' : err.message };
-    }
+async function synthesizeWithOpenAI(env, speechText, opts = {}) {
+  const apiKey = String(env.OPENAI_API_KEY || '').trim();
+  if (!apiKey) {
+    return { ok: false, error: 'Falta OPENAI_API_KEY en Cloudflare.' };
   }
 
-  if (provider === 'openai') {
-    if (!env.OPENAI_API_KEY) return { ok: false, error: 'Falta OPENAI_API_KEY' };
-    try {
-      const res = await fetchWithTimeout(
-        'https://api.openai.com/v1/audio/speech',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${env.OPENAI_API_KEY}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts',
-            voice: voiceConfig.voice || 'ash',
-            input: text,
-            instructions:
-              voiceConfig.instructions ||
-              (VOICE_PROFILES[voiceConfig.profile]?.openai_instructions || VOICE_PROFILES.calido_proactivo.openai_instructions),
-            response_format: voiceConfig.preferMp3 ? 'mp3' : 'opus',
-          }),
-        },
-        TTS_TIMEOUT_MS
-      );
+  const profileKey = VOICE_PROFILES[opts.profile] ? opts.profile : 'calido_proactivo';
+  const baseProf = VOICE_PROFILES[profileKey];
 
-      if (!res.ok) {
-        return { ok: false, error: `OpenAI TTS ${res.status}: ${(await res.text()).slice(0, 180)}` };
-      }
+  const allowedVoices = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'];
+  const rawVoice = String(opts.voice || env.OPENAI_TTS_VOICE || 'coral').trim().toLowerCase();
+  const voice = allowedVoices.includes(rawVoice) ? rawVoice : 'coral';
+  const model = String(env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts').trim();
+  const speed = clampNumber(opts.speed, 0.85, 1.15, baseProf.speed);
+  const preferMp3 = opts.preferMp3 === true;
+  const responseFormat = preferMp3 ? 'mp3' : 'opus';
+  const mimeType = responseFormat === 'opus' ? 'audio/ogg' : 'audio/mpeg';
+  const instructions = String(opts.instructions || baseProf.instructions || '').trim().slice(0, 420);
 
-      return {
-        ok: true,
-        buffer: await res.arrayBuffer(),
-        mimeType: voiceConfig.preferMp3 ? 'audio/mpeg' : 'audio/ogg',
-        filename: voiceConfig.preferMp3 ? 'prueba-voz.mp3' : 'nota-voz.ogg',
-        isVoiceNote: !voiceConfig.preferMp3,
-      };
-    } catch (err) {
-      return { ok: false, error: err.name === 'AbortError' ? 'OpenAI TTS timeout (>5s)' : err.message };
-    }
-  }
-
-  return { ok: false, error: `TTS_PROVIDER no soportado: ${provider}` };
-}
-
-export async function uploadWaMedia(phoneNumberId, accessToken, { buffer, mimeType, filename }) {
-  const form = new FormData();
-  form.append('messaging_product', 'whatsapp');
-  form.append('type', mimeType);
-  form.append('file', new Blob([buffer], { type: mimeType }), filename);
+  const payload = {
+    model,
+    voice,
+    input: speechText,
+    response_format: responseFormat,
+    speed,
+    ...(model.includes('gpt-4o') && instructions ? { instructions } : {}),
+  };
 
   try {
-    const res = await fetchWithTimeout(
-      `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/media`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}` },
-        body: form,
+    const res = await fetchTtsWithTimeout('https://api.openai.com/v1/audio/speech', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
       },
-      UPLOAD_TIMEOUT_MS
-    );
+      body: JSON.stringify(payload),
+    }, 15000);
 
-    const text = await res.text();
     if (!res.ok) {
-      console.error(`Meta media upload error (${res.status}):`, text);
-      return { ok: false, error: text };
+      const errTxt = await res.text().catch(() => '');
+      return { ok: false, error: `OpenAI TTS HTTP ${res.status}: ${errTxt.slice(0, 180)}` };
     }
 
-    const parsed = JSON.parse(text);
-    return parsed?.id ? { ok: true, mediaId: parsed.id } : { ok: false, error: 'Sin media_id' };
+    const buffer = await res.arrayBuffer();
+    if (!buffer || buffer.byteLength < 256) {
+      return { ok: false, error: 'OpenAI TTS devolvió un audio vacío.' };
+    }
+
+    return {
+      ok: true,
+      buffer,
+      mimeType,
+      provider: 'openai',
+      modelUsed: `${model}:${voice}`,
+    };
   } catch (err) {
-    return { ok: false, error: err.name === 'AbortError' ? 'Meta upload timeout (>4.5s)' : err.message };
+    return {
+      ok: false,
+      error: err?.name === 'AbortError' ? 'Timeout generando audio en OpenAI.' : (err?.message || 'Error OpenAI TTS'),
+    };
   }
 }
+
+/**
+ * Genera audio hablado (ElevenLabs por defecto con fallback opcional a OpenAI).
+ * Aplica siempre cleanTextForSpeech para asegurar pronunciación limpia de EskalApp.
+ */
+export async function synthesizeSpeech(env, rawText, opts = {}) {
+  const speechText = cleanTextForSpeech(rawText);
+  if (!speechText) {
+    return { ok: false, error: 'Texto vacío para síntesis de voz.' };
+  }
+
+  const preferredProvider = String(opts.provider || env.TTS_PROVIDER || 'elevenlabs').toLowerCase().trim();
+
+  if (preferredProvider === 'openai') {
+    const primary = await synthesizeWithOpenAI(env, speechText, opts);
+    if (primary.ok) return primary;
+    if (env.ELEVENLABS_API_KEY) {
+      return synthesizeWithElevenLabs(env, speechText, opts);
+    }
+    return primary;
+  }
+
+  const primary = await synthesizeWithElevenLabs(env, speechText, opts);
+  if (primary.ok) return primary;
+  if (env.OPENAI_API_KEY) {
+    return synthesizeWithOpenAI(env, speechText, opts);
+  }
+  return primary;
+}
+Confirming successful code generation
