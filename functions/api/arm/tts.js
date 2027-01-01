@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.4
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.5
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -7,11 +7,11 @@ const GRAPH_API_VERSION = 'v22.0';
 
 export const VOICE_PROFILES = {
   calido_proactivo: {
-    stability: 0.48,
+    stability: 0.44,
     similarity_boost: 0.78,
-    style: 0.22,
-    speed: 1.0,
-    instructions: 'Hablá en español rioplatense cálido, cercano, pausado y consultivo, como un asesor de confianza.',
+    style: 0.26,
+    speed: 0.98,
+    instructions: 'Hablá en español rioplatense bien natural, cálido y relajado —como mandando un audio de WhatsApp a un colega— respetando las pausas de los puntos suspensivos y sin apurar las frases.',
   },
   ejecutivo_sobrio: {
     stability: 0.64,
@@ -172,6 +172,101 @@ function formatMoneyToSpanishSpeech(rawNum, currency, hasK = false) {
   return `${words} ${prep}${unit}`;
 }
 
+const MONTHS_ES = [
+  '', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+
+const DAYS_ABBR_ES = {
+  lun: 'lunes',
+  mar: 'martes',
+  mie: 'miércoles',
+  mié: 'miércoles',
+  jue: 'jueves',
+  vie: 'viernes',
+  sab: 'sábado',
+  sáb: 'sábado',
+  dom: 'domingo',
+};
+
+function formatTimeToSpanishSpeech(hourRaw, minRaw, includePeriod = true) {
+  const h = Number(hourRaw);
+  const m = Number(minRaw);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return null;
+  }
+
+  const h12 = h % 12;
+  const hWord = h12 === 0 ? 'doce' : (h12 === 1 ? 'una' : intToSpanishWords(h12, false));
+
+  let minPart = '';
+  if (m === 15) minPart = ' y cuarto';
+  else if (m === 30) minPart = ' y media';
+  else if (m > 0) minPart = ` y ${intToSpanishWords(m, false)}`;
+
+  let period = '';
+  if (includePeriod) {
+    if (h === 12) period = ' del mediodía';
+    else if (h >= 1 && h <= 5) period = ' de la madrugada';
+    else if (h >= 6 && h <= 11) period = ' de la mañana';
+    else if (h >= 13 && h <= 19) period = ' de la tarde';
+    else period = ' de la noche';
+  }
+
+  return {
+    spoken: `${hWord}${minPart}${period}`,
+    isOne: h12 === 1,
+  };
+}
+
+function normalizeTimesAndDatesForSpeech(rawText) {
+  let t = String(rawText || '');
+
+  // 1. Días abreviados con fecha (ej: "Sáb 02/01" -> "sábado dos de enero")
+  t = t.replace(/\b(Lun|Mar|Mi[eé]|Jue|Vie|S[aá]b|Dom)\.?\s+(\d{1,2})\/(\d{1,2})\b/gi, (full, dayAbbr, ddStr, mmStr) => {
+    const dd = Number(ddStr);
+    const mm = Number(mmStr);
+    if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return full;
+    const dayFull = DAYS_ABBR_ES[String(dayAbbr).toLowerCase()] || dayAbbr;
+    const dayWord = dd === 1 ? 'primero' : intToSpanishWords(dd, false);
+    return `${dayFull} ${dayWord} de ${MONTHS_ES[mm]}`;
+  });
+
+  // 2. Rangos horarios (ej: "de 09:00 a 19:00 hs" -> "de nueve de la mañana a siete de la tarde")
+  t = t.replace(
+    /\bde\s+(\d{1,2}):(\d{2})(?:\s*(?:horas?|hs|h)\b)?\s+a\s+(\d{1,2}):(\d{2})(?:\s*(?:horas?|hs|h)\b)?/gi,
+    (full, h1, m1, h2, m2) => {
+      const a = formatTimeToSpanishSpeech(h1, m1, true);
+      const b = formatTimeToSpanishSpeech(h2, m2, true);
+      if (!a || !b) return full;
+      return `de ${a.spoken} a ${b.spoken}`;
+    }
+  );
+
+  // 3. "a las HH:MM [hs/horas]" -> natural argentino (y corrige "a las 13:00" -> "a la una de la tarde")
+  t = t.replace(
+    /\ba\s+las?\s+(\d{1,2}):(\d{2})(?:\s*(?:horas?|hs|h)\b)?(\s+(?:de\s+la\s+(?:mañana|tarde|noche|madrugada)|del\s+mediod[ií]a))?/gi,
+    (full, hh, mm, existingPeriod) => {
+      const res = formatTimeToSpanishSpeech(hh, mm, !existingPeriod);
+      if (!res) return full;
+      const art = res.isOne ? 'a la ' : 'a las ';
+      return `${art}${res.spoken}${existingPeriod || ''}`;
+    }
+  );
+
+  // 4. Horarios sueltos "09:00 hs", "16:30 horas", "09:00" -> "nueve de la mañana", "cuatro y media de la tarde"
+  t = t.replace(
+    /\b(\d{1,2}):(\d{2})(?:\s*(?:horas?|hs|h)\b)?(\s+(?:de\s+la\s+(?:mañana|tarde|noche|madrugada)|del\s+mediod[ií]a))?/gi,
+    (full, hh, mm, existingPeriod) => {
+      const res = formatTimeToSpanishSpeech(hh, mm, !existingPeriod);
+      if (!res) return full;
+      return `${res.spoken}${existingPeriod || ''}`;
+    }
+  );
+
+  return t;
+}
+
 /**
  * Normaliza marcas, precios, siglas y abreviaturas para que ElevenLabs y OpenAI TTS
  * los pronuncien en español rioplatense natural (sin leer "$" como "dólares").
@@ -233,6 +328,9 @@ export function normalizeBrandPronunciation(rawText) {
     (_, num, k) => formatMoneyToSpanishSpeech(num, 'ARS', Boolean(k))
   );
 
+  // 6b. Horarios y fechas abreviadas en español rioplatense natural (evita '09 00 horas')
+  t = normalizeTimesAndDatesForSpeech(t);
+
   // 7. Remanentes de monedas y unidades frecuentes
   t = t.replace(/\bARS\b/g, 'pesos');
   t = t.replace(/\bUSD\b/g, 'dólares');
@@ -279,11 +377,17 @@ export function cleanTextForSpeech(input, { maxChars = 1150 } = {}) {
   // Normalizar pronunciación de marca, siglas y unidades
   s = normalizeBrandPronunciation(s);
 
-  // Limpiar signos duplicados y espacios
+  // Normalizar muletillas largas ("mmm" -> "mm", "ehhh" -> "eh") para evitar deletreo en TTS
+  s = s.replace(/\b[mM]{3,}\b/g, 'mm');
+  s = s.replace(/\b[eE]h{2,}\b/g, 'eh');
+
+  // Proteger pausas naturales ("..." o "..") antes de limpiar signos duplicados
+  s = s.replace(/\.{2,}/g, ' __PAUSA__ ');
   s = s.replace(/\.\s*\./g, '.');
   s = s.replace(/,\s*,/g, ',');
   s = s.replace(/\.\s*,/g, '.');
   s = s.replace(/,\s*\./g, '.');
+  s = s.replace(/\s*__PAUSA__\s*/g, '... ');
   s = s.replace(/\s{2,}/g, ' ').trim();
 
   if (s.length > maxChars) {
