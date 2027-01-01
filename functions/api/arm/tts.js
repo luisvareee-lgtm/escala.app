@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.9
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.0
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -10,7 +10,7 @@ export const VOICE_PROFILES = {
     stability: 0.40,
     similarity_boost: 0.78,
     style: 0.30,
-    speed: 0.98,
+    speed: 0.97,
     instructions: 'Hablá en español rioplatense bien natural, cálido y relajado —como mandando un audio de WhatsApp a un colega— respetando las pausas de los puntos suspensivos y sin apurar las frases.',
   },
   ejecutivo_sobrio: {
@@ -363,13 +363,24 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/\b([Aa])tendes\b/g, (_, c) => `${c}tendés`);
   t = t.replace(/\b([Rr])espondes\b/g, (_, c) => `${c}espondés`);
   t = t.replace(/\b([Mm])anejas\b/g, (_, c) => `${c}anejás`);
+  t = t.replace(/\b([Tt])rabajas\b/g, (_, c) => `${c}rabajás`);
+  t = t.replace(/\b([Cc])obras\b/g, (_, c) => `${c}obrás`);
+  t = t.replace(/\b([Uu])sas\b/g, (_, c) => `${c}sás`);
+  t = t.replace(/\b([Bb])uscas\b/g, (_, c) => `${c}uscás`);
+  t = t.replace(/\b([Nn])ecesitas\b/g, (_, c) => `${c}ecesitás`);
+  t = t.replace(/\b([Pp])edis\b/g, (_, c) => `${c}edís`);
+  t = t.replace(/\b([Rr])ecibis\b/g, (_, c) => `${c}ecibís`);
+  t = t.replace(/\b([Pp])referis\b/g, (_, c) => `${c}referís`);
   t = t.replace(/\b([Aa])rmas(?=\s+(?:hoy|con|tu|tus|el|la|los|las|todo|eso)\b)/g, (_, c) => `${c}rmás`);
 
-  // 10. Suavizar puntos secos tras reacciones cortas para ligar la entonación
+  // 10. Suavizar puntos secos tras reacciones cortas y micro-frases para ligar la entonación porteña
   t = t.replace(
-    /(^|[.!?]\s+)((?:[Aa]h,\s*)?(?:[Cc]laro(?:\s+que\s+s[ií])?|[Oo]bvio|[Pp]erfecto|[Tt]otalmente|[Gg]enial(?:,\s*me\s+alegro)?|[Mm]e\s+alegro|[Mm]e\s+parece\s+muy\s+bien|[Nn]o,\s*para\s+nada|[Mm]ir[aá](?:\s+vos)?|[Aa]h,\s*mir[aá]\s+vos|[Bb]ueno))\.\s+/g,
-    '$1$2, '
+    /(^|[.!?]\s+)(¡?(?:[Aa]h,\s*)?(?:[Qq]u[eé]\s+bueno|[Cc]laro(?:\s+que\s+s[ií])?|[Oo]bvio|[Pp]erfecto|[Tt]otalmente|[Gg]enial(?:,\s*me\s+alegro)?|[Mm]e\s+alegro|[Mm]e\s+parece\s+muy\s+bien|[Nn]o,\s*para\s+nada|[Mm]ir[aá](?:\s+vos)?|[Aa]h,\s*mir[aá]\s+vos|[Bb]ueno|[Tt]e\s+re\s+entiendo))([.!])\s+(?=[A-ZÁÉÍÓÚÑa-záéíóúñ])/g,
+    (full, pre, expr, punct) => `${pre}${expr}${punct === '!' ? '!' : ','} `
   );
+  // Evitar cortes secos de 2 palabras antes de "las veinticuatro horas" o después de "Mirá."
+  t = t.replace(/\b([Mm]irá)\.\s+/g, '$1, ');
+  t = t.replace(/\b(al\s+toque)\.\s+(las\s+veinticuatro\s+horas)\b/gi, '$1, $2');
 
   return t;
 }
