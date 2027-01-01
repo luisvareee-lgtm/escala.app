@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.6
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.7
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -344,8 +344,9 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/(\d+)\s*kg\b/gi, '$1 kilos');
   t = t.replace(/(\d+)\s*h\b/gi, '$1 horas');
 
-  // 8. Palabras que suelen sonar forzadas en TTS
-  t = t.replace(/\bchusmees\b/gi, 'mires tranquilo');
+  // 8. Palabras y giros forzados en TTS rioplatense
+  t = t.replace(/\brecord[aá]te\b/gi, 'acordate');
+  t = t.replace(/\bchusmees\b/gi, 'veas tranquilo');
   t = t.replace(/\bchequees\b/gi, 'revises');
 
   return t;

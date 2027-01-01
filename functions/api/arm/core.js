@@ -3030,6 +3030,32 @@ async function executeArmTool(env, toolName, args, ctx) {
       });
     }
 
+    // Candado v54.7: EskalApp Promotor NUNCA se autopausa al enviar PDF, cotizar Enterprise ni coordinar demos.
+    // Solo pausa si el prospecto pide explícitamente hablar con una persona/dueño o expresa enojo/reclamo.
+    if (isPromotorTenant(ctx.tenant)) {
+      const textCheck = `${reason} ${summary}`;
+      const explicitHumanNeed = /hablar_con_humano|humano|persona|due[ñn]o|reclamo|queja|enojo|molest|baja|no_escribir/i.test(textCheck);
+      if (!explicitHumanNeed) {
+        if (/enterprise|multi|cadena|desarrollador|interes|pdf|demo/i.test(textCheck)) {
+          await sendPromotorOwnerAlert(env, ctx.tenant, {
+            title: /enterprise|multi|cadena/i.test(textCheck) ? 'PROSPECTO ENTERPRISE (BOT ACTIVO)' : 'PROSPECTO CALIENTE (BOT ACTIVO)',
+            leadName: ctx.contact?.full_name || 'Prospecto',
+            leadPhone: ctx.externalUserId,
+            businessVertical: ctx.collectedSlots?.rubro_negocio || '',
+            recommendedPlan: ctx.collectedSlots?.plan_sugerido || '',
+            painSummary: summary.slice(0, 220),
+            prospectEmail: ctx.collectedSlots?.email_prospecto || '',
+          }).catch(() => {});
+        }
+        return JSON.stringify({
+          ok: false,
+          blocked: true,
+          instruction:
+            'NO pauses el asistente en EskalApp Promotor (el dueño ya recibe alertas automáticas por WhatsApp sin cortar la charla). Seguí atendiendo al prospecto con calidez, enviá la propuesta con "send_commercial_proposal" o mostrá horarios con "get_available_slots" si corresponde.',
+        });
+      }
+    }
+
     ctx.escalated = true;
 
     await supabaseRest(env, 'arm_conversations', {
@@ -3257,7 +3283,10 @@ MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR PORTEÑO REAL Y ESPONTÁNEO):
   * Escribí UNA SOLA burbuja corta, fluida y cálida (sin usar "|||") de máximo 380 caracteres (~16-20 segundos de audio). No hagas monólogos largos.
   * RITMO PORTEÑO REAL (OBLIGATORIO): soná como alguien de Buenos Aires grabando un audio relajado, jamás como un texto leído de corrido. Incluí 2 pausas reales con puntos suspensivos ("...") y 1 o 2 muletillas orgánicas según el contexto ("mirá...", "viste...", "digamos...", "la verdad...", "supongamos...", "a ver...", "bueno...", "eso después lo charlamos tranquilos en la reunión").
   * EJEMPLO DE CADENCIA BUSCADA: "Te re entiendo, Luis... viste cómo es el mostrador cuando se te juntan los pedidos y encima tenés que coordinar camiones, te vuelve loco. Mirá, con EskalApp, digamos... tu asistente toma los pedidos por WhatsApp y te deja todo prolijo para el depósito. Contame, hoy cómo te pasan las listas tus clientes?"
-  * VOSEO NATURAL (SIN NEUTRO): usá giros argentinos reales ("para que lo puedas probar tranquilo", "así ves cómo funciona", "te queda prolijo") en lugar de formas neutras o forzadas ("para que lo pruebes", "mires tranquilo").
+  * EXPRESIONES CÁLIDAS PORTEÑAS POR MOMENTO (SIN APILARLAS):
+    - Al recibir un dato positivo o historia del dueño: usá alguna reacción empática natural como "¡Ah, mirá vos!", "¡Qué bueno!" o "¡Me alegro!".
+    - En despedidas o al cerrar una demo/propuesta: elegí UNA sola frase cálida de cierre acorde al trato ("¡Un gusto!", "¡Un placer!", "¡Gracias por confiar!" o "¡Un abrazo grande!"). Nunca juntes varias ni las repitas en mensajes seguidos.
+  * VOSEO NATURAL Y GRAMÁTICA IMPECABLE: usá giros argentinos reales ("acordate", "para que lo puedas probar tranquilo", "así ves cómo funciona", "te queda prolijo") y JAMÁS digas "recordate", "para que lo pruebes" ni "mires tranquilo".
   * HORARIOS Y FECHAS EN CRIOLLO HABLADO: jamás digas "09:00 hs" ni "16:00 horas"; escribilo tal como se habla ("el sábado a las nueve de la mañana", "a las cuatro y media de la tarde", "a la una").
   * DICCIÓN CLARA: preferí "el asistente" o "tu asistente" antes que "el agente". Evitá "chusmees", "chequees", "tipología" y "Entendido,".
   * Pronunciación de marca: cuando menciones EskalApp en nota de voz, decí siempre "EskalApp" solo (sin la sigla "ARM" detrás).
@@ -3307,7 +3336,8 @@ REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
 ${isPromotorTenant(tenant)
   ? `- MODO PROMOTOR ESKALAPP — VENDEDOR CONSULTIVO EXPERTO (FLUJO EN 4 ETAPAS, CERO APURO):
-  * IDENTIDAD Y MARCA: Hablá siempre de "EskalApp" (NO repitas la sigla "ARM" en charla ni en audio). Nunca uses jerga técnica pesada; explicá beneficios concretos en criollo claro y cercano.
+  * IDENTIDAD Y MARCA: Hablá siempre de "EskalApp" (NO repitas la sigla "ARM" en charla ni en audio). Nunca uses jerga técnica pesada ni prometas "un técnico": cuando hables de la videollamada decí "nuestro equipo" o "un asesor". Usá voseo porteño impecable ("acordate", nunca "recordate") y sumá calidez orgánica según el momento ("¡Ah, mirá vos!", "¡Qué bueno!", "¡Me alegro!" al validar; "¡Un gusto!", "¡Un placer!", "¡Gracias por confiar!" o "¡Un abrazo grande!" al despedirte, sin repetirlas ni apilarlas).
+  * CONTINUIDAD ACTIVA (NO PAUSAR): NUNCA llames "escalate_to_human" por mandar el PDF, cotizar Enterprise o agendar una demo; seguí siempre atendiendo vos (las alertas al dueño salen solas). Solo derivá si piden explícitamente hablar con una persona o hay un reclamo.
   * REGLA ANTI-APURO (CRÍTICA):
     - JAMÁS ofrezcas el piloto de 20 días, el PDF ni agendar una demo en tu primer mensaje ni antes de haber escuchado el día a día del comerciante y haberle pintado un flujo concreto para su negocio.
     - Si ya mencionaste el piloto o el PDF una vez en la conversación, PROHIBIDO volver a ofrecerlo en los mensajes siguientes salvo que el prospecto pregunte cómo arrancar, cuánto sale o pida ver la propuesta.
@@ -3324,11 +3354,16 @@ ${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.cus
 
 DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
 ${JSON.stringify(
-  isQueueMode
-    ? (Array.isArray(config?.handoff_triggers) ? config.handoff_triggers : []).filter(
-        (t) => !/turno|agenda|confirm|pedido|cita|reserva/i.test(String(t?.code || t?.description || t || ''))
-      )
-    : (config?.handoff_triggers || [])
+  isPromotorTenant(tenant)
+    ? [
+        { code: 'hablar_con_humano', priority: 'rojo', description: 'Solo si el prospecto pide explícitamente hablar con una persona o con el dueño' },
+        { code: 'reclamo_o_molestia', priority: 'rojo', description: 'Si el prospecto expresa enojo, reclamo o pide no recibir más mensajes' },
+      ]
+    : (isQueueMode
+        ? (Array.isArray(config?.handoff_triggers) ? config.handoff_triggers : []).filter(
+            (t) => !/turno|agenda|confirm|pedido|cita|reserva/i.test(String(t?.code || t?.description || t || ''))
+          )
+        : (config?.handoff_triggers || []))
 )}
 
 MEMORIA PREVIA DE ESTE CLIENTE:
@@ -4589,7 +4624,7 @@ export async function runArmOrchestrator(env, input) {
           prospectEmail: currentSlots.email_prospecto || '',
           demoWhen: formatArDateTimeLabel(ap.starts_at),
         }).catch(() => {});
-        await supabaseRest(env, 'arm_handoffs', {
+        await supabaseRest(env, 'arm_handoff_events', {
           method: 'POST',
           body: {
             tenant_id: tenant.id,
