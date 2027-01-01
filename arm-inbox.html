@@ -2245,7 +2245,7 @@
               </button>
               <button type="button" id="btnCatalogModal">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-                <span>Catálogo</span>
+                <span id="menuCatalogLabel">Catálogo</span>
               </button>
               <button type="button" id="btnReviewConfig">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
@@ -2339,7 +2339,7 @@
 
             <button type="button" class="nav-item" id="navCatalog" data-tip="Catálogo y Precios">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-              <span class="nav-item-text">Catálogo</span>
+              <span class="nav-item-text" id="navCatalogLabel">Catálogo</span>
             </button>
 
             <button type="button" class="nav-item" id="navReviews" data-tip="Reseñas de Google">
@@ -2544,7 +2544,7 @@
             <option value="gastronomia">Gastronomía / Rotisería / Delivery</option>
             <option value="juridico">Estudio Jurídico (Salud / Laboral / Litigios)</option>
             <option value="inmobiliaria">Inmobiliaria / Desarrolladora (CRM + BANT)</option>
-            <option value="eskalapp_promotor">EskalApp Promotor · Ventas &amp; Demos 24/7</option>
+            <option value="eskalapp_promotor">Katu · EskalApp Promotor 24/7</option>
           </select>
         </div>
         <div class="field">
@@ -2753,6 +2753,31 @@
         </div>
       </div>
       <div id="catalogOcrStatus" class="hidden" style="font-size:12px;padding:8px 10px;border-radius:9px;background:var(--blue-soft);border:1px solid rgba(59,130,246,0.3);color:var(--blue-ink);"></div>
+      <div id="katuTrainerBox" class="hidden" style="display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:10px;background:var(--bg-subtle, rgba(255,255,255,0.03));border:1px solid var(--border);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:12.5px;">Entrenamiento rápido de Katu (1 ficha sin tocar lo demás)</strong>
+          <span class="field-hint" style="margin:0;">Tocá una ficha activa abajo para editarla</span>
+        </div>
+        <div style="display:grid;grid-template-columns:190px 1fr;gap:8px;">
+          <select id="selKatuItemType" aria-label="Tipo de ficha">
+            <option value="OBJ">Objeción de calle (OBJ)</option>
+            <option value="CASO">Caso real · Prueba social (CASO)</option>
+            <option value="FLUJO">Flujo de rubro / Regla (FLUJO)</option>
+            <option value="POL">Política comercial (POL)</option>
+          </select>
+          <input id="inpKatuItemTitle" type="text" placeholder="Ej: Caso Salón de uñas · Adrogué (menos ausentismo)" />
+        </div>
+        <textarea id="txtKatuItemDesc" rows="3" style="width:100%;resize:vertical;" placeholder="Escribí en 2 a 4 líneas cómo debe responder Katu o el resultado real medido (rubro, dolor previo y mejora concreta)."></textarea>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <input id="inpKatuItemSku" type="hidden" value="" />
+          <span id="katuTrainerHint" class="field-hint" style="margin:0;">Se guarda directo en la memoria activa de Katu sin borrar otras fichas.</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-ghost btn-sm" id="btnResetKatuItem">Limpiar</button>
+            <button type="button" class="btn-emerald btn-sm" id="btnSaveKatuItem">Guardar ficha en Katu</button>
+          </div>
+        </div>
+        <div id="katuActiveList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:112px;overflow-y:auto;padding-top:4px;border-top:1px solid var(--border);"></div>
+      </div>
       <div class="field">
         <label for="txtCatalogRaw">Pegá desde Excel / Google Sheets, cargá un CSV o leé una foto de lista</label>
         <textarea id="txtCatalogRaw" class="catalog-textarea" placeholder="sku;titulo;precio;precio_mayorista;stock;descripcion;tipo"></textarea>
@@ -3672,7 +3697,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=54.2"
+    src="/arm-inbox.js?v=54.9"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

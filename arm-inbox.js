@@ -452,6 +452,7 @@
         corralon: 'CEM-50KG;Cemento Loma Negra 50kg;11500;10500;200;Bolsa 50kg;product;ARS',
         juridico: 'CONS-INI;Entrevista inicial de evaluación (Meet);35000;;999;Análisis de documental y encuadre legal · 45 min;service;ARS',
         inmobiliaria: 'DEP-2AMB;Depto 2 amb en pozo con balcón (48m2);78000;;4;Anticipo 35% + 36 cuotas · Entrega 18 meses;product;USD',
+        promotor: 'CASO-ESTETICA-01;Caso real: Salón de uñas en Adrogué;0;;999;Antes perdían consultas entre turnos; con recordatorios 24h/2h bajaron el ausentismo y ordenaron la agenda en 15 días.;policy;ARS',
       };
       catTa.placeholder = catHints[prof] || 'sku;titulo;precio;precio_mayorista;stock;descripcion;tipo';
     }
@@ -982,16 +983,107 @@
     box.innerHTML = head + rows + extra;
   }
 
+  function resetKatuTrainerForm() {
+    if ($('inpKatuItemSku')) $('inpKatuItemSku').value = '';
+    if ($('inpKatuItemTitle')) $('inpKatuItemTitle').value = '';
+    if ($('txtKatuItemDesc')) $('txtKatuItemDesc').value = '';
+    setText('katuTrainerHint', 'Se guarda directo en la memoria activa de Katu sin borrar otras fichas.');
+  }
+
+  function renderKatuActiveChips(items) {
+    const box = $('katuActiveList');
+    if (!box) return;
+    const active = (Array.isArray(items) ? items : []).filter((i) => i && i.is_active !== false);
+    if (!active.length) {
+      box.innerHTML = '<span class="field-hint" style="margin:0;">Todavía no hay fichas cargadas.</span>';
+      return;
+    }
+    box.innerHTML = active
+      .slice(0, 40)
+      .map((it, idx) => {
+        const sku = String(it.external_sku_id || 'ITEM').trim();
+        const tag = sku.startsWith('CASO-') ? 'CASO' : (sku.startsWith('OBJ-') ? 'OBJ' : (sku.startsWith('FLUJO-') ? 'FLUJO' : 'BASE'));
+        return `<button type="button" class="qr-chip" data-katu-idx="${idx}" title="${esc(it.title || sku)}"><b>${esc(tag)}</b> · ${esc(String(it.title || sku).slice(0, 32))}</button>`;
+      })
+      .join('');
+    box.querySelectorAll('[data-katu-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = active[Number(btn.dataset.katuIdx)];
+        if (!it) return;
+        const sku = String(it.external_sku_id || '').trim();
+        const sel = $('selKatuItemType');
+        if (sel) {
+          if (sku.startsWith('CASO-')) sel.value = 'CASO';
+          else if (sku.startsWith('OBJ-')) sel.value = 'OBJ';
+          else if (sku.startsWith('FLUJO-')) sel.value = 'FLUJO';
+          else sel.value = 'POL';
+        }
+        if ($('inpKatuItemSku')) $('inpKatuItemSku').value = sku;
+        if ($('inpKatuItemTitle')) $('inpKatuItemTitle').value = String(it.title || '');
+        if ($('txtKatuItemDesc')) $('txtKatuItemDesc').value = String(it.description || '');
+        setText('katuTrainerHint', `Editando ficha ${sku || it.title} · Tocá "Guardar ficha en Katu" para actualizar.`);
+      });
+    });
+  }
+
+  async function saveSingleKatuTrainingItem() {
+    const typePrefix = ($('selKatuItemType') ? $('selKatuItemType').value : 'OBJ') || 'OBJ';
+    const title = String($('inpKatuItemTitle')?.value || '').trim();
+    const desc = String($('txtKatuItemDesc')?.value || '').trim();
+    const existingSku = String($('inpKatuItemSku')?.value || '').trim();
+    if (!title || desc.length < 10) {
+      showToast('Completá un título corto y una respuesta o resultado concreto.', 'error');
+      return;
+    }
+    const slugPart = title
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/^-+|-+$/g, '')
+      .toUpperCase()
+      .slice(0, 24) || String(Date.now()).slice(-6);
+    const sku = existingSku || `${typePrefix}-${slugPart}`;
+    const btn = $('btnSaveKatuItem');
+    if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+    try {
+      await apiPost('/api/arm/action', {
+        action: 'import_catalog',
+        deactivateMissing: false,
+        items: [{
+          external_sku_id: sku,
+          title,
+          description: desc,
+          price: 0,
+          stock_qty: 999,
+          item_type: 'policy',
+          currency: 'ARS',
+          is_active: true,
+        }],
+      });
+      showToast(`Ficha ${sku} guardada en el cerebro de Katu.`, 'success');
+      resetKatuTrainerForm();
+      await openCatalogModal();
+    } catch (err) {
+      showToast(err.message, 'error', 6500);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Guardar ficha en Katu'; }
+    }
+  }
+
   async function openCatalogModal() {
     closeMoreMenu();
+    const isProm = detectPanelVerticalProfile() === 'promotor';
     toggleHidden('catalogOcrStatus', true);
+    toggleHidden('katuTrainerBox', !isProm);
     toggleHidden('catalogModalBackdrop', false);
     setText('catalogCurrentCount', 'Consultando...');
     renderCatalogPreview();
     try {
       const res = await apiPost('/api/arm/action', { action: 'list_catalog' });
-      const activeCount = (res.items || []).filter((i) => i.is_active !== false).length;
-      setText('catalogCurrentCount', `${activeCount} ítems activos`);
+      const items = res.items || [];
+      const activeCount = items.filter((i) => i.is_active !== false).length;
+      setText('catalogCurrentCount', isProm ? `${activeCount} fichas activas de Katu` : `${activeCount} ítems activos`);
+      if (isProm) renderKatuActiveChips(items);
     } catch (err) {
       setText('catalogCurrentCount', 'Sin datos');
       showToast(err.message, 'error');
@@ -2100,6 +2192,12 @@
     document.documentElement.setAttribute('data-vertical', prof);
     const v = getAgendaVocab();
     setText('navAgendaLabel', v.nav);
+    const isProm = prof === 'promotor';
+    setText('navCatalogLabel', isProm ? 'Base Katu' : 'Catálogo');
+    setText('menuCatalogLabel', isProm ? 'Entrenar Katu' : 'Catálogo');
+    setText('catalogModalTitle', isProm ? 'Entrenamiento y Base de Katu' : 'Catálogo del negocio');
+    const navCatEl = $('navCatalog');
+    if (navCatEl) navCatEl.setAttribute('data-tip', isProm ? 'Entrenamiento y Prueba Social de Katu' : 'Catálogo y Precios');
     setText('menuAgendaLabel', v.modalTitle);
     setText('agendaModalTitle', v.modalTitle);
     setText('agendaModalSub', v.subtitle);
@@ -5646,6 +5744,8 @@
         e.target.value = '';
       });
       on('txtCatalogRaw', 'input', renderCatalogPreview);
+      on('btnSaveKatuItem', 'click', saveSingleKatuTrainingItem);
+      on('btnResetKatuItem', 'click', resetKatuTrainerForm);
 
       on('catalogImportForm', 'submit', async (e) => {
         e.preventDefault();
