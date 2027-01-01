@@ -1,5 +1,9 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) con normalización fonética rioplatense — v54.3
-// Garantiza pronunciación limpia de "EskalApp" (sin sigla "ARM") y compatibilidad con action.js y webhook-wa.js
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.3
+// Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
+// Exports exactos requeridos por webhook-wa.js y action.js:
+// cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
+
+const GRAPH_API_VERSION = 'v22.0';
 
 export const VOICE_PROFILES = {
   calido_proactivo: {
@@ -106,7 +110,7 @@ export function cleanTextForSpeech(input, { maxChars = 1150 } = {}) {
   // Quitar URLs y markdown
   s = s.replace(/https?:\/\/\S+/gi, '');
   s = s.replace(/[*_~`#>]/g, '');
-  // Quitar emojis y pictografias Unicode
+  // Quitar emojis y pictografías Unicode
   s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{FE0F}\u{200D}]/gu, ' ');
   // Convertir saltos de línea / viñetas en pausas suaves
   s = s.replace(/^\s*[-•▪▫✔✅⚡👉🔸🔹]+\s*/gmu, '');
@@ -134,7 +138,35 @@ export function cleanTextForSpeech(input, { maxChars = 1150 } = {}) {
 }
 
 /**
- * Decide si corresponde responder con nota de voz según modo y contexto del mensaje.
+ * Decide si la respuesta de WhatsApp debe salir como nota de voz.
+ * Firma exacta usada por webhook-wa.js: shouldSendAsVoice({ mode, incomingMediaType, bubbles })
+ */
+export function shouldSendAsVoice({
+  mode = 'off',
+  voiceMode = null,
+  incomingMediaType = 'text',
+  bubbles = [],
+} = {}) {
+  const cleanMode = String(mode ?? voiceMode ?? 'off').toLowerCase().trim();
+  if (cleanMode === 'off') return false;
+  if (cleanMode === 'mirror' && incomingMediaType !== 'audio') return false;
+  if (cleanMode !== 'always' && cleanMode !== 'mirror') return false;
+
+  const list = Array.isArray(bubbles) ? bubbles : [bubbles];
+  const raw = list.map((b) => String(b || '').trim()).filter(Boolean).join('\n');
+  if (raw.length < 8 || raw.length > 1300) return false;
+
+  // Excepción inteligente: si trae links, CBU/CVU/Alias o 3+ precios, conviene texto claro
+  if (/https?:\/\/\S+|wa\.me\/\S+/i.test(raw)) return false;
+  if (/\b(?:cbu|cvu|alias)\b|\b\d{22}\b/i.test(raw)) return false;
+  const priceHits = raw.match(/(?:\$|USD|U\$S|US\$|ARS)\s*\d[\d.,]*/gi) || [];
+  if (priceHits.length >= 3) return false;
+
+  return true;
+}
+
+/**
+ * Alias de compatibilidad.
  */
 export function shouldReplyWithVoice({
   voiceMode = 'off',
@@ -163,6 +195,43 @@ async function fetchTtsWithTimeout(url, options, timeoutMs = 14000) {
   }
 }
 
+async function requestElevenLabsAudio(apiKey, voiceId, outputFormat, bodyPayload) {
+  const isOpus = String(outputFormat || '').startsWith('opus');
+  const mimeType = isOpus ? 'audio/ogg' : 'audio/mpeg';
+  const filename = isOpus ? 'voice.ogg' : 'voice.mp3';
+  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${encodeURIComponent(outputFormat)}`;
+
+  const res = await fetchTtsWithTimeout(url, {
+    method: 'POST',
+    headers: {
+      'xi-api-key': apiKey,
+      'Content-Type': 'application/json',
+      Accept: mimeType,
+    },
+    body: JSON.stringify(bodyPayload),
+  }, 14000);
+
+  if (!res.ok) {
+    const errTxt = await res.text().catch(() => '');
+    return { ok: false, status: res.status, error: `ElevenLabs HTTP ${res.status}: ${errTxt.slice(0, 180)}` };
+  }
+
+  const buffer = await res.arrayBuffer();
+  if (!buffer || buffer.byteLength < 256) {
+    return { ok: false, status: 502, error: 'ElevenLabs devolvió un audio vacío.' };
+  }
+
+  return {
+    ok: true,
+    buffer,
+    mimeType,
+    filename,
+    isVoiceNote: isOpus,
+    provider: 'elevenlabs',
+    modelUsed: bodyPayload.model_id,
+  };
+}
+
 async function synthesizeWithElevenLabs(env, speechText, opts = {}) {
   const apiKey = String(env.ELEVENLABS_API_KEY || '').trim();
   if (!apiKey) {
@@ -184,8 +253,10 @@ async function synthesizeWithElevenLabs(env, speechText, opts = {}) {
   const speed = clampNumber(opts.speed, 0.85, 1.15, baseProf.speed);
 
   const preferMp3 = opts.preferMp3 === true;
-  const outputFormat = preferMp3 ? 'mp3_44100_128' : String(opts.outputFormat || 'mp3_44100_128');
-  const mimeType = outputFormat.startsWith('opus') ? 'audio/ogg' : 'audio/mpeg';
+  // Para WhatsApp usamos opus_48000_64 (nota de voz con onda); para el reproductor del panel usamos mp3
+  const outputFormat = preferMp3
+    ? 'mp3_44100_128'
+    : String(opts.outputFormat || env.ELEVENLABS_OUTPUT_FORMAT || 'opus_48000_64').trim();
 
   const bodyPayload = {
     text: speechText,
@@ -204,36 +275,15 @@ async function synthesizeWithElevenLabs(env, speechText, opts = {}) {
     bodyPayload.language_code = 'es';
   }
 
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${encodeURIComponent(outputFormat)}`;
-
   try {
-    const res = await fetchTtsWithTimeout(url, {
-      method: 'POST',
-      headers: {
-        'xi-api-key': apiKey,
-        'Content-Type': 'application/json',
-        Accept: mimeType,
-      },
-      body: JSON.stringify(bodyPayload),
-    }, 15000);
+    const firstTry = await requestElevenLabsAudio(apiKey, voiceId, outputFormat, bodyPayload);
+    if (firstTry.ok) return firstTry;
 
-    if (!res.ok) {
-      const errTxt = await res.text().catch(() => '');
-      return { ok: false, error: `ElevenLabs HTTP ${res.status}: ${errTxt.slice(0, 180)}` };
+    // Fallback automático a MP3 si el plan de ElevenLabs rechaza opus_48000_64
+    if (!preferMp3 && outputFormat.startsWith('opus') && (firstTry.status === 400 || firstTry.status === 403)) {
+      return await requestElevenLabsAudio(apiKey, voiceId, 'mp3_44100_128', bodyPayload);
     }
-
-    const buffer = await res.arrayBuffer();
-    if (!buffer || buffer.byteLength < 256) {
-      return { ok: false, error: 'ElevenLabs devolvió un audio vacío.' };
-    }
-
-    return {
-      ok: true,
-      buffer,
-      mimeType,
-      provider: 'elevenlabs',
-      modelUsed: modelId,
-    };
+    return firstTry;
   } catch (err) {
     return {
       ok: false,
@@ -258,7 +308,9 @@ async function synthesizeWithOpenAI(env, speechText, opts = {}) {
   const speed = clampNumber(opts.speed, 0.85, 1.15, baseProf.speed);
   const preferMp3 = opts.preferMp3 === true;
   const responseFormat = preferMp3 ? 'mp3' : 'opus';
-  const mimeType = responseFormat === 'opus' ? 'audio/ogg' : 'audio/mpeg';
+  const isOpus = responseFormat === 'opus';
+  const mimeType = isOpus ? 'audio/ogg' : 'audio/mpeg';
+  const filename = isOpus ? 'voice.ogg' : 'voice.mp3';
   const instructions = String(opts.instructions || baseProf.instructions || '').trim().slice(0, 420);
 
   const payload = {
@@ -278,7 +330,7 @@ async function synthesizeWithOpenAI(env, speechText, opts = {}) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
-    }, 15000);
+    }, 14000);
 
     if (!res.ok) {
       const errTxt = await res.text().catch(() => '');
@@ -294,6 +346,8 @@ async function synthesizeWithOpenAI(env, speechText, opts = {}) {
       ok: true,
       buffer,
       mimeType,
+      filename,
+      isVoiceNote: isOpus,
       provider: 'openai',
       modelUsed: `${model}:${voice}`,
     };
@@ -307,7 +361,7 @@ async function synthesizeWithOpenAI(env, speechText, opts = {}) {
 
 /**
  * Genera audio hablado (ElevenLabs por defecto con fallback opcional a OpenAI).
- * Aplica siempre cleanTextForSpeech para asegurar pronunciación limpia de EskalApp.
+ * Aplica siempre cleanTextForSpeech para asegurar pronunciación limpia de EskalApp ("Escaláp").
  */
 export async function synthesizeSpeech(env, rawText, opts = {}) {
   const speechText = cleanTextForSpeech(rawText);
@@ -332,4 +386,72 @@ export async function synthesizeSpeech(env, rawText, opts = {}) {
     return synthesizeWithOpenAI(env, speechText, opts);
   }
   return primary;
+}
+
+/**
+ * Sube un archivo binario (nota de voz OGG/MP3 o documento PDF) a Meta WhatsApp Cloud API /media.
+ * Firma exacta usada por webhook-wa.js: uploadWaMedia(phoneNumberId, accessToken, { buffer, mimeType, filename })
+ */
+export async function uploadWaMedia(phoneNumberId, accessToken, media = {}) {
+  const phoneId = String(phoneNumberId || '').trim();
+  const token = String(accessToken || '').trim();
+  const rawBuf = media?.buffer;
+
+  if (!phoneId || !token) {
+    return { ok: false, error: 'Faltan phoneNumberId o accessToken para subir media a Meta.' };
+  }
+
+  const byteLen = rawBuf?.byteLength || rawBuf?.length || 0;
+  if (!rawBuf || byteLen < 16) {
+    return { ok: false, error: 'Buffer de media vacío o inválido.' };
+  }
+
+  const mimeType = String(media.mimeType || 'audio/ogg').split(';')[0].trim().toLowerCase() || 'audio/ogg';
+  const defaultExt = mimeType === 'application/pdf'
+    ? 'pdf'
+    : (mimeType === 'audio/mpeg' ? 'mp3' : 'ogg');
+  const filename = String(media.filename || `media.${defaultExt}`).trim() || `media.${defaultExt}`;
+
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mimeType);
+  form.append('file', new Blob([rawBuf], { type: mimeType }), filename);
+
+  try {
+    const res = await fetchTtsWithTimeout(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(phoneId)}/media`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: form,
+      },
+      9000
+    );
+
+    const text = await res.text();
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {}
+
+    if (!res.ok || !data?.id) {
+      return {
+        ok: false,
+        error: `Meta media upload HTTP ${res.status}: ${(data?.error?.message || text || '').slice(0, 180)}`,
+      };
+    }
+
+    return {
+      ok: true,
+      mediaId: String(data.id),
+      mimeType,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.name === 'AbortError' ? 'Timeout subiendo archivo a Meta.' : (err?.message || 'Error subiendo archivo a Meta'),
+    };
+  }
 }
