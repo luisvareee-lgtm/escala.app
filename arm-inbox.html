@@ -1871,73 +1871,96 @@
 
 
     /* =====================================================================
-       STUDIO VISUAL CALENDAR (MES / SEMANA / LISTA · v54.1)
+       VISUAL CALENDAR (MONTH & WEEK) INSIDE AGENDA MODAL (v54.1)
        ===================================================================== */
     #agendaModalBackdrop .modal-sheet-card {
-      transition: width 200ms cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    #agendaModalBackdrop .modal-sheet-card.ag-wide {
-      width: min(940px, 96vw);
+      width: min(920px, 96vw);
     }
     .ag-view-seg {
       display: inline-flex;
       align-items: center;
-      gap: 2px;
-      padding: 3px;
+      padding: 2px;
       border-radius: 9px;
       background: var(--bg);
       border: 1px solid var(--border);
+      gap: 2px;
     }
     .ag-view-btn {
       padding: 5px 10px;
       font-size: 11.5px;
       font-weight: 600;
       border-radius: 7px;
-      background: transparent;
       border: 1px solid transparent;
+      background: transparent;
       color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 180ms cubic-bezier(0.4, 0, 0.2, 1), color 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms ease;
     }
-    .ag-view-btn:hover { color: var(--text); background: transparent; border-color: transparent; }
+    .ag-view-btn:hover { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
     .ag-view-btn.active {
       background: var(--surface-elevated);
-      border-color: var(--border-strong);
       color: var(--strong);
+      border-color: var(--border-strong);
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
     }
+
     .ag-cal-nav {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      padding: 6px 10px;
-      border-radius: 10px;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 11px;
       background: var(--surface-elevated);
       border: 1px solid var(--border);
+      flex-wrap: wrap;
     }
-    .ag-cal-nav-left { display: flex; align-items: center; gap: 5px; }
+    .ag-cal-nav-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
     .ag-cal-period {
       font-size: 13.5px;
       font-weight: 700;
       letter-spacing: -0.015em;
       color: var(--strong);
       text-transform: capitalize;
+      margin-left: 4px;
     }
+    .ag-cal-legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .ag-leg-item { display: inline-flex; align-items: center; gap: 4px; }
+    .ag-leg-dot { width: 7px; height: 7px; border-radius: 999px; }
 
     /* Month Grid */
-    .cal-month-head {
+    .cal-month-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: fadeUp 180ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .cal-weekdays {
       display: grid;
       grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 4px;
-      margin-bottom: 4px;
+      padding: 0 2px;
     }
-    .cal-dow {
+    .cal-wd {
+      text-align: center;
       font-size: 10.5px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--muted);
-      text-align: center;
       padding: 4px 0;
     }
     .cal-month-grid {
@@ -1945,8 +1968,8 @@
       grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 5px;
     }
-    .cal-cell {
-      min-height: 84px;
+    .cal-day {
+      min-height: 82px;
       padding: 6px;
       border-radius: 10px;
       background: var(--surface-elevated);
@@ -1955,19 +1978,24 @@
       flex-direction: column;
       gap: 4px;
       cursor: pointer;
-      transition: background 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms cubic-bezier(0.4, 0, 0.2, 1), transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
+      transition: background 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms ease, transform 150ms ease;
+      min-width: 0;
     }
-    .cal-cell:hover {
+    .cal-day:hover {
       background: var(--surface-hover);
       border-color: var(--border-strong);
       transform: translateY(-1px);
     }
-    .cal-cell.other-month { opacity: 0.42; }
-    .cal-cell.selected {
-      border-color: var(--v-accent);
-      box-shadow: 0 0 0 1px var(--v-accent-border), inset 0 0 22px var(--v-accent-soft);
+    .cal-day.other-month { opacity: 0.42; }
+    .cal-day.is-today {
+      border-color: var(--v-accent-border);
+      box-shadow: inset 0 0 0 1px var(--v-accent-soft);
     }
-    .cal-cell-top {
+    .cal-day.selected {
+      border-color: var(--v-accent);
+      background: var(--v-accent-soft);
+    }
+    .cal-day-top {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -1976,24 +2004,29 @@
     .cal-day-num {
       font-size: 11.5px;
       font-weight: 700;
+      color: var(--text-soft);
       width: 22px;
       height: 22px;
-      border-radius: 999px;
+      border-radius: 6px;
       display: grid;
       place-items: center;
-      color: var(--text-soft);
     }
-    .cal-cell.is-today .cal-day-num {
+    .cal-day.is-today .cal-day-num {
       background: var(--v-accent);
       color: #08090c;
-      font-weight: 800;
     }
     .cal-day-cnt {
       font-size: 10px;
       font-weight: 700;
       color: var(--muted);
     }
-    .cal-ev-pill {
+    .cal-events-mini {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .cal-ev-chip {
       font-size: 10.5px;
       font-weight: 600;
       padding: 2px 5px;
@@ -2001,91 +2034,29 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      border-left: 2px solid var(--emerald);
-      background: rgba(16, 185, 129, 0.13);
+      border-left: 2.5px solid var(--emerald);
+      background: var(--surface);
       color: var(--text);
     }
-    .cal-ev-pill.st-pending { border-left-color: var(--amber); background: rgba(245, 158, 11, 0.14); }
-    .cal-ev-pill.st-completed { border-left-color: var(--blue); background: rgba(59, 130, 246, 0.14); }
-    .cal-ev-pill.st-cancelled,
-    .cal-ev-pill.st-no_show { border-left-color: var(--rose); background: rgba(244, 63, 94, 0.12); opacity: 0.65; text-decoration: line-through; }
-    .cal-more { font-size: 10px; font-weight: 700; color: var(--v-accent); padding-left: 2px; }
+    .cal-ev-chip.st-pending { border-left-color: var(--amber); }
+    .cal-ev-chip.st-completed { border-left-color: var(--blue); }
+    .cal-ev-chip.st-cancelled, .cal-ev-chip.st-no_show { border-left-color: var(--rose); opacity: 0.65; text-decoration: line-through; }
+    .cal-ev-more {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--v-accent);
+      padding-left: 4px;
+    }
 
-    /* Week Grid */
-    .cal-week-grid {
-      display: grid;
-      grid-template-columns: repeat(7, minmax(112px, 1fr));
-      gap: 7px;
-      overflow-x: auto;
-      padding-bottom: 4px;
-    }
-    .cal-week-col {
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      border-radius: 11px;
-      min-height: 220px;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      transition: border-color 180ms cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    .cal-week-col.selected { border-color: var(--v-accent); }
-    .cal-week-col.is-today .cal-week-head { background: var(--v-accent-soft); }
-    .cal-week-head {
-      padding: 8px 9px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-      cursor: pointer;
-    }
-    .cal-week-body {
-      padding: 7px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      flex: 1;
-    }
-    .cal-week-ev {
-      padding: 7px 8px;
-      border-radius: 8px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--emerald);
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      cursor: pointer;
-      transition: background 160ms ease, border-color 160ms ease, transform 150ms ease;
-    }
-    .cal-week-ev:hover { background: var(--surface-hover); transform: translateY(-1px); }
-    .cal-week-ev.st-pending { border-left-color: var(--amber); }
-    .cal-week-ev.st-completed { border-left-color: var(--blue); }
-    .cal-week-ev.st-cancelled, .cal-week-ev.st-no_show { border-left-color: var(--rose); opacity: 0.65; }
-    .cal-week-add {
-      margin-top: auto;
-      font-size: 11px;
-      padding: 4px 6px;
-      border-radius: 7px;
-      border: 1px dashed var(--border-strong);
-      background: transparent;
-      color: var(--muted);
-      width: 100%;
-    }
-    .cal-week-add:hover { color: var(--strong); border-color: var(--v-accent); background: var(--v-accent-soft); }
-
-    /* Selected Day Detail Panel below Month/Week Calendar */
+    /* Selected Day Detail Panel below Month Grid */
     .cal-day-detail {
-      margin-top: 4px;
-      padding: 12px;
-      border-radius: 12px;
-      background: var(--bg);
+      background: var(--surface-elevated);
       border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
-      gap: 9px;
-      animation: studioModalIn 180ms cubic-bezier(0.4, 0, 0.2, 1);
+      gap: 10px;
     }
     .cal-day-detail-head {
       display: flex;
@@ -2094,9 +2065,87 @@
       gap: 8px;
       flex-wrap: wrap;
     }
+
+    /* Week 7-Column Board */
+    .cal-week-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(112px, 1fr));
+      gap: 7px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      animation: fadeUp 180ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .cal-wcol {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      display: flex;
+      flex-direction: column;
+      min-height: 220px;
+      min-width: 0;
+    }
+    .cal-wcol.is-today {
+      border-color: var(--v-accent-border);
+    }
+    .cal-wcol-head {
+      padding: 8px 9px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .cal-wcol-day {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+    .cal-wcol-wd { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+    .cal-wcol-num { font-size: 14px; font-weight: 800; color: var(--strong); }
+    .cal-wcol.is-today .cal-wcol-num { color: var(--v-accent); }
+    .cal-wcol-add {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 6px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .cal-wcol-list {
+      padding: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+    .cal-wcard {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--emerald);
+      border-radius: 8px;
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      cursor: pointer;
+      transition: background 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms ease, transform 150ms ease;
+    }
+    .cal-wcard:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+    .cal-wcard.st-pending { border-left-color: var(--amber); }
+    .cal-wcard.st-completed { border-left-color: var(--blue); }
+    .cal-wcard.st-cancelled, .cal-wcard.st-no_show { border-left-color: var(--rose); opacity: 0.6; }
+    .cal-wcard-time { font-size: 11px; font-weight: 800; color: var(--v-accent); }
+    .cal-wcard-name { font-size: 12px; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cal-wcard-srv { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
     @media (max-width: 720px) {
-      .cal-cell { min-height: 60px; padding: 4px; }
-      .cal-ev-pill { font-size: 9.5px; padding: 1px 4px; }
+      .cal-day { min-height: 58px; padding: 4px; }
+      .cal-ev-chip { font-size: 9.5px; padding: 1px 3px; }
+      .cal-week-grid { grid-template-columns: repeat(7, minmax(150px, 1fr)); }
     }
 
   </style>
@@ -2495,6 +2544,7 @@
             <option value="gastronomia">Gastronomía / Rotisería / Delivery</option>
             <option value="juridico">Estudio Jurídico (Salud / Laboral / Litigios)</option>
             <option value="inmobiliaria">Inmobiliaria / Desarrolladora (CRM + BANT)</option>
+            <option value="eskalapp_promotor">EskalApp Promotor · Ventas &amp; Demos 24/7</option>
           </select>
         </div>
         <div class="field">
@@ -2747,10 +2797,19 @@
       <div class="modal-sheet-scroll">
       <div class="ag-toolbar-primary">
         <div class="ag-filters-group">
-          <div class="ag-view-seg" id="agViewSeg" role="tablist" aria-label="Vista de agenda">
-            <button type="button" class="ag-view-btn active" data-agview="list">Lista</button>
-            <button type="button" class="ag-view-btn" data-agview="week">Semana</button>
-            <button type="button" class="ag-view-btn" data-agview="month">Mes</button>
+          <div class="ag-view-seg" id="agViewSeg" role="tablist" aria-label="Modo de vista">
+            <button type="button" class="ag-view-btn active" data-agview="list" id="btnAgViewList">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              <span>Lista</span>
+            </button>
+            <button type="button" class="ag-view-btn" data-agview="week" id="btnAgViewWeek">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="9" y1="4" x2="9" y2="22"/><line x1="15" y1="4" x2="15" y2="22"/></svg>
+              <span>Semana</span>
+            </button>
+            <button type="button" class="ag-view-btn" data-agview="month" id="btnAgViewMonth">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span>Mes</span>
+            </button>
           </div>
           <select id="agRangeSel" class="btn-sm">
             <option value="today">Hoy</option>
@@ -2770,19 +2829,6 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           <span id="agNewBtnLabel">Nuevo turno</span>
         </button>
-      </div>
-
-      <div id="agCalNav" class="ag-cal-nav hidden">
-        <div class="ag-cal-nav-left">
-          <button type="button" class="btn-ghost btn-icon" id="btnAgCalPrev" aria-label="Período anterior" style="width:30px;height:30px;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-          </button>
-          <button type="button" class="btn-sm" id="btnAgCalToday" style="padding:4px 10px;">Hoy</button>
-          <button type="button" class="btn-ghost btn-icon" id="btnAgCalNext" aria-label="Período siguiente" style="width:30px;height:30px;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-          </button>
-        </div>
-        <span class="ag-cal-period" id="agCalPeriodLabel">-</span>
       </div>
 
       <div class="ag-toolbar-secondary">
@@ -2863,7 +2909,24 @@
         </div>
       </form>
 
-      <div id="agCalBody" class="hidden" style="display:flex;flex-direction:column;gap:10px;"></div>
+      <div id="agCalNavBar" class="ag-cal-nav hidden">
+        <div class="ag-cal-nav-left">
+          <button type="button" class="btn-ghost btn-icon" id="btnAgCalPrev" aria-label="Anterior" style="width:30px;height:30px;border:1px solid var(--border);">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <button type="button" class="btn-sm" id="btnAgCalToday">Hoy</button>
+          <button type="button" class="btn-ghost btn-icon" id="btnAgCalNext" aria-label="Siguiente" style="width:30px;height:30px;border:1px solid var(--border);">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <span id="agCalPeriodLabel" class="ag-cal-period">-</span>
+        </div>
+        <div class="ag-cal-legend">
+          <span class="ag-leg-item"><span class="ag-leg-dot" style="background:var(--emerald);"></span>Confirmado</span>
+          <span class="ag-leg-item"><span class="ag-leg-dot" style="background:var(--amber);"></span>Pendiente</span>
+          <span class="ag-leg-item"><span class="ag-leg-dot" style="background:var(--blue);"></span>Completado</span>
+        </div>
+      </div>
+
       <div id="agListBody" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
     </div>
@@ -3609,7 +3672,7 @@
   </div>
 
   <script
-    src="/arm-inbox.js?v=54.1"
+    src="/arm-inbox.js?v=54.2"
     defer
     onerror="var s=document.getElementById('jsStatus');if(s)s.textContent='Error: no se pudo cargar /arm-inbox.js (404 o bloqueado)';"
   ></script>

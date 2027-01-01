@@ -67,6 +67,10 @@
     selectedHandoff: null,
     selectedHandoffs: [],
     navCollapsed: storageGet('arm_nav_collapsed', '0') === '1',
+    agView: storageGet('arm_ag_view', 'week'),
+    agAnchorDate: new Date().toISOString().slice(0, 10),
+    agSelectedDay: new Date().toISOString().slice(0, 10),
+    agAppointments: [],
     lastMsgSignature: '',
     voiceConfig: { mode: 'off', provider: 'elevenlabs', voice: '', instructions: '' },
     reviewConfig: { google_review_url: '', message_template: '' },
@@ -286,7 +290,7 @@
     toggleHidden('navReviewPill', !hasUrl);
   }
 
-  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal', 'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora']);
+  const AGENDA_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal', 'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora', 'eskalapp_promotor', 'promotor']);
   const NON_AGENDA_RE = /gastron|pizz|rotis|empanad|restaur|corral|ferret|bazar|hogar|mayorist/i;
   const AGENDA_HINT_RE = /veterin|peluq|canin|mascota|pet|odont|dent|clinic|medic|consultor|salud|estet|depil|spa|cancha|futbol|padel|peloter|salon|alquiler|event|catering|music|show|servic|tecnic|taller|plomer|electr|aire|reparac|jur[ií]dic|abogad|derecho|legal|inmobil|propiedad|desarrollador|real\s*estate/i;
 
@@ -295,6 +299,9 @@
     const v = String(state.tenantVertical || '').toLowerCase().trim();
     const label = `${v} ${state.tenantName || ''} ${state.tenant || ''}`.toLowerCase();
 
+    if (v === 'eskalapp_promotor' || /eskalapp[_\s-]*(promot|showroom|ventas)|promotor[_\s-]*eskalapp/.test(label)) {
+      return 'promotor';
+    }
     if (mods.legal_cases === true || /jur[ií]dic|abogad|derecho|amparo|letrad|legal/.test(label)) {
       return 'juridico';
     }
@@ -386,6 +393,11 @@
       { label: 'Pedir documental', text: 'Para avanzar con el análisis necesitaremos foto o PDF de la orden médica vigente, credencial y reclamo/negativa previa (o cartas documento si es laboral).' },
       { label: 'Coordinar Meet', text: 'Si te parece, coordinamos una entrevista por Google Meet para repasar el expediente y definir estrategia.' },
       { label: 'Recibido en carpeta', text: 'Recibida la documentación, ya la sumamos a tu carpeta y te avisamos apenas tengamos novedades del juzgado.' },
+    ],
+    promotor: [
+      { label: 'Piloto 20 días', text: '¡Hola! Si querés activamos el piloto de 20 días gratis con tus precios reales y lo ves andando en tu propio negocio sin compromiso.' },
+      { label: 'Coordinar demo', text: '¿Te queda bien una videollamada de 15 minutos hoy o mañana para mostrarte el panel y dejar armado tu agente?' },
+      { label: 'Enviar propuesta', text: 'Ahí te comparto el resumen con los planes Base ($160.000), Profesional ($295.000) y Enterprise ($595.000) + 20 días gratis. ¿Querés que te lo mande también por mail?' },
     ],
     comercio: [
       { label: 'Ya te atiendo', text: '¡Hola! Ya tomo tu consulta personalmente por acá.' },
@@ -1998,6 +2010,19 @@
   // =========================================================================
 
   const VERTICAL_AGENDA_VOCAB = {
+    promotor: {
+      nav: 'Demos',
+      modalTitle: 'Agenda de demos y entrevistas',
+      subtitle: 'Entrevistas de 15 min agendadas automáticamente por tu Agente Promotor',
+      singular: 'demo',
+      plural: 'demos',
+      newBtn: 'Nueva demo',
+      saveBtn: 'Guardar demo',
+      clientPh: 'Nombre del comerciante / dueño *',
+      servicePh: 'Rubro y objetivo de la demo *',
+      waPhrase: 'tu entrevista de demo con EskalApp',
+      emptyHint: 'Cuando un prospecto agende entrevista desde el QR o redes aparecerá acá al instante.',
+    },
     inmobiliaria: {
       nav: 'Citas',
       modalTitle: 'Agenda de citas',
@@ -2160,18 +2185,33 @@
     return data;
   }
 
-  function toLocalYmd(d) {
+  function localYmd(d) {
     const dt = d instanceof Date ? d : new Date(d);
     const pad = (n) => String(n).padStart(2, '0');
     return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
   }
 
-  function startOfMondayWeek(d) {
-    const c = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-    const dow = c.getDay(); // 0=Dom..6=Sáb
-    const diff = dow === 0 ? -6 : 1 - dow;
-    c.setDate(c.getDate() + diff);
-    return c;
+  function parseYmdLocal(ymd) {
+    const [y, m, d] = String(ymd || '').split('-').map(Number);
+    if (!y || !m || !d) return new Date();
+    return new Date(y, m - 1, d, 12, 0, 0);
+  }
+
+  function getMondayOfWeek(d) {
+    const base = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0);
+    const dow = base.getDay(); // 0=Dom..6=Sab
+    const diff = dow === 0 ? -6 : (1 - dow);
+    base.setDate(base.getDate() + diff);
+    return base;
+  }
+
+  function openNewAgendaFormForDate(ymd) {
+    const f = $('agCreateForm');
+    if (f) f.classList.remove('hidden');
+    if ($('agStart') && ymd) {
+      $('agStart').value = `${ymd}T10:00`;
+    }
+    $('agCustomer')?.focus();
   }
 
   function buildAgendaCardHtml(ap) {
@@ -2218,9 +2258,9 @@
     `;
   }
 
-  function wireAgendaStatusSelects(containerEl) {
-    if (!containerEl) return;
-    containerEl.querySelectorAll('.ag-st-sel').forEach((sel) => {
+  function wireAgendaStatusSelects(container) {
+    if (!container) return;
+    container.querySelectorAll('.ag-st-sel').forEach((sel) => {
       sel.addEventListener('change', async () => {
         try {
           const upRes = await apiAgenda('/api/arm/agenda', {
@@ -2230,7 +2270,7 @@
           });
           showToast(
             upRes?.review_sent
-              ? 'Completado y encuesta de reseña enviada por WhatsApp.'
+              ? 'Atención completada y encuesta de reseña enviada por WhatsApp.'
               : `${getAgendaVocab().singular[0].toUpperCase() + getAgendaVocab().singular.slice(1)} actualizada.`,
             'success'
           );
@@ -2242,182 +2282,203 @@
     });
   }
 
-  function openNewAgendaForDay(ymd) {
-    if ($('agStart') && ymd) $('agStart').value = `${ymd}T10:00`;
-    toggleHidden('agCreateForm', false);
-    $('agCustomer')?.focus();
+  function syncAgendaViewUi() {
+    const view = state.agView || 'week';
+    document.querySelectorAll('#agViewSeg .ag-view-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.agview === view);
+    });
+    toggleHidden('agRangeSel', view !== 'list');
+    toggleHidden('agCalNavBar', view === 'list');
   }
 
-  function renderAgendaCalendar(list) {
-    const calBody = $('agCalBody');
-    if (!calBody) return;
-    const view = state.agView || 'list';
+  function renderAgendaBody(list) {
+    const body = $('agListBody');
+    if (!body) return;
     const v = getAgendaVocab();
-    const cursor = state.agCursor instanceof Date ? state.agCursor : new Date();
-    const todayYmd = toLocalYmd(new Date());
-    if (!state.agSelectedDay) state.agSelectedDay = todayYmd;
+    const view = state.agView || 'week';
+    const todayYmd = localYmd(new Date());
 
+    // Group appointments by YYYY-MM-DD
     const byDay = new Map();
     for (const ap of list || []) {
-      const k = toLocalYmd(ap.starts_at);
+      const k = localYmd(ap.starts_at);
       if (!byDay.has(k)) byDay.set(k, []);
       byDay.get(k).push(ap);
     }
 
-    const DOWS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-    let gridHtml = '';
-
-    if (view === 'month') {
-      const y = cursor.getFullYear();
-      const m = cursor.getMonth();
-      setText('agCalPeriodLabel', cursor.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }));
-      const firstOfMonth = new Date(y, m, 1);
-      const gridStart = startOfMondayWeek(firstOfMonth);
-      const cells = [];
-      for (let i = 0; i < 42; i++) {
-        const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
-        const ymd = toLocalYmd(d);
-        const dayEvs = byDay.get(ymd) || [];
-        const isOther = d.getMonth() !== m;
-        const isToday = ymd === todayYmd;
-        const isSel = ymd === state.agSelectedDay;
-        const pills = dayEvs.slice(0, 3).map((ap) => {
-          const hm = new Date(ap.starts_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
-          const firstN = String(ap.customer_name || 'Cliente').split(/\s+/)[0];
-          return `<div class="cal-ev-pill st-${esc(ap.status)}" title="${esc(`${hm} · ${ap.customer_name} (${ap.service_title})`)}">${esc(hm)} ${esc(firstN)}</div>`;
-        }).join('');
-        const extra = dayEvs.length > 3 ? `<div class="cal-more">+${dayEvs.length - 3} más</div>` : '';
-        cells.push(`
-          <div class="cal-cell ${isOther ? 'other-month' : ''} ${isToday ? 'is-today' : ''} ${isSel ? 'selected' : ''}" data-day="${esc(ymd)}">
-            <div class="cal-cell-top">
-              <span class="cal-day-num">${d.getDate()}</span>
-              ${dayEvs.length ? `<span class="cal-day-cnt">${dayEvs.length}</span>` : ''}
-            </div>
-            ${pills}${extra}
-          </div>
-        `);
+    if (view === 'list') {
+      if (!list.length) {
+        body.innerHTML = `<div class="ag-empty"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><div>Sin ${esc(v.plural)} en este rango.<br/>${esc(v.emptyHint)}</div></div>`;
+        return;
       }
-      gridHtml = `
-        <div>
-          <div class="cal-month-head">${DOWS.map((dn) => `<div class="cal-dow">${dn}</div>`).join('')}</div>
-          <div class="cal-month-grid">${cells.join('')}</div>
-        </div>
-      `;
-    } else if (view === 'week') {
-      const ws = startOfMondayWeek(cursor);
-      const we = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 6);
-      setText(
-        'agCalPeriodLabel',
-        `${ws.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })} — ${we.toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' })}`
-      );
-      const cols = [];
-      for (let i = 0; i < 7; i++) {
-        const d = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + i);
-        const ymd = toLocalYmd(d);
-        const dayEvs = byDay.get(ymd) || [];
-        const isToday = ymd === todayYmd;
-        const isSel = ymd === state.agSelectedDay;
-        const evCards = dayEvs.map((ap) => {
-          const hm = new Date(ap.starts_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
-          return `
-            <div class="cal-week-ev st-${esc(ap.status)}" data-day="${esc(ymd)}">
-              <div style="font-size:11.5px;font-weight:700;color:var(--strong);">${esc(hm)} · ${esc(ap.customer_name)}</div>
-              <div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ap.service_title)}</div>
-            </div>
-          `;
-        }).join('');
-        cols.push(`
-          <div class="cal-week-col ${isToday ? 'is-today' : ''} ${isSel ? 'selected' : ''}">
-            <div class="cal-week-head" data-day="${esc(ymd)}">
-              <span style="font-size:12px;font-weight:700;">${DOWS[i]} ${d.getDate()}</span>
-              ${dayEvs.length ? `<span class="badge">${dayEvs.length}</span>` : ''}
-            </div>
-            <div class="cal-week-body">
-              ${evCards || `<div style="font-size:11px;color:var(--muted);text-align:center;padding:12px 2px;">Libre</div>`}
-              <button type="button" class="cal-week-add" data-add-day="${esc(ymd)}">+ ${esc(v.singular)}</button>
-            </div>
-          </div>
-        `);
-      }
-      gridHtml = `<div class="cal-week-grid">${cols.join('')}</div>`;
+      body.innerHTML = list.map(buildAgendaCardHtml).join('');
+      wireAgendaStatusSelects(body);
+      return;
     }
 
-    // Selected Day Detail Panel
-    const selEvs = byDay.get(state.agSelectedDay) || [];
-    const selDateObj = new Date(`${state.agSelectedDay}T12:00:00`);
-    const selNice = Number.isFinite(selDateObj.getTime())
-      ? selDateObj.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })
-      : state.agSelectedDay;
-    const detailHtml = `
-      <div class="cal-day-detail">
-        <div class="cal-day-detail-head">
-          <div style="font-size:13px;font-weight:700;text-transform:capitalize;">${esc(selNice)} <span class="badge" style="margin-left:4px;">${selEvs.length} ${selEvs.length === 1 ? v.singular : v.plural}</span></div>
-          <button type="button" class="btn-primary btn-sm" id="btnAgQuickAddDay" data-day="${esc(state.agSelectedDay)}">+ ${esc(v.newBtn)} este día</button>
+    const anchor = parseYmdLocal(state.agAnchorDate || todayYmd);
+
+    if (view === 'week') {
+      const monday = getMondayOfWeek(anchor);
+      const sunday = new Date(monday.getTime() + 6 * 86400000);
+      const fmtShort = (d) => d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+      setText('agCalPeriodLabel', `${fmtShort(monday)} – ${fmtShort(sunday)} · ${sunday.getFullYear()}`);
+
+      const wdNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+      const colsHtml = [];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(monday.getTime() + i * 86400000);
+        const ymd = localYmd(d);
+        const dayItems = (byDay.get(ymd) || []).slice().sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+        const isToday = ymd === todayYmd;
+        colsHtml.push(`
+          <div class="cal-wcol ${isToday ? 'is-today' : ''}">
+            <div class="cal-wcol-head">
+              <div class="cal-wcol-day">
+                <span class="cal-wcol-wd">${wdNames[i]}</span>
+                <span class="cal-wcol-num">${d.getDate()}</span>
+              </div>
+              <button type="button" class="btn-ghost cal-wcol-add" data-add-ymd="${ymd}" title="${esc(v.newBtn)}">+</button>
+            </div>
+            <div class="cal-wcol-list">
+              ${dayItems.length
+                ? dayItems.map((ap) => {
+                    const hm = new Date(ap.starts_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+                    return `
+                      <div class="cal-wcard st-${esc(ap.status)}" data-pick-ymd="${ymd}" title="${esc(ap.customer_name)} · ${esc(ap.service_title)}">
+                        <span class="cal-wcard-time">${esc(hm)}</span>
+                        <span class="cal-wcard-name">${esc(ap.customer_name)}</span>
+                        <span class="cal-wcard-srv">${esc(ap.service_title)}</span>
+                      </div>
+                    `;
+                  }).join('')
+                : '<div style="font-size:11px;color:var(--muted);opacity:0.55;margin:auto;text-align:center;">Libre</div>'}
+            </div>
+          </div>
+        `);
+      }
+
+      const selYmd = state.agSelectedDay || todayYmd;
+      const selItems = byDay.get(selYmd) || [];
+      const selDateLabel = parseYmdLocal(selYmd).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+      body.innerHTML = `
+        <div class="cal-week-grid">${colsHtml.join('')}</div>
+        <div class="cal-day-detail">
+          <div class="cal-day-detail-head">
+            <div style="font-size:13px;font-weight:700;text-transform:capitalize;">${esc(selDateLabel)} <span class="badge" style="margin-left:5px;">${selItems.length} ${selItems.length === 1 ? v.singular : v.plural}</span></div>
+            <button type="button" class="btn-primary btn-sm" id="btnAgAddSelectedDay">+ ${esc(v.newBtn)} este día</button>
+          </div>
+          <div id="agDayDetailCards" style="display:flex;flex-direction:column;gap:8px;">
+            ${selItems.length ? selItems.map(buildAgendaCardHtml).join('') : `<div style="font-size:12px;color:var(--muted);">Sin ${esc(v.plural)} para esta fecha.</div>`}
+          </div>
         </div>
-        ${selEvs.length
-          ? `<div style="display:flex;flex-direction:column;gap:8px;">${selEvs.map(buildAgendaCardHtml).join('')}</div>`
-          : `<div style="font-size:12px;color:var(--muted);padding:6px 2px;">Sin ${esc(v.plural)} para esta fecha. Tocá el botón para cargar una manualmente.</div>`}
+      `;
+
+      body.querySelectorAll('.cal-wcol-add').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openNewAgendaFormForDate(b.dataset.addYmd);
+        });
+      });
+      body.querySelectorAll('.cal-wcard').forEach((c) => {
+        c.addEventListener('click', () => {
+          state.agSelectedDay = c.dataset.pickYmd;
+          renderAgendaBody(list);
+        });
+      });
+      $('btnAgAddSelectedDay')?.addEventListener('click', () => openNewAgendaFormForDate(selYmd));
+      wireAgendaStatusSelects($('agDayDetailCards'));
+      return;
+    }
+
+    // MONTH VIEW
+    const year = anchor.getFullYear();
+    const month = anchor.getMonth();
+    const monthStart = new Date(year, month, 1, 12, 0, 0);
+    setText('agCalPeriodLabel', monthStart.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }));
+
+    const gridStart = getMondayOfWeek(monthStart);
+    const cellsHtml = [];
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(gridStart.getTime() + i * 86400000);
+      const ymd = localYmd(d);
+      const otherMonth = d.getMonth() !== month;
+      const isToday = ymd === todayYmd;
+      const isSel = ymd === (state.agSelectedDay || todayYmd);
+      const dayItems = (byDay.get(ymd) || []).slice().sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+      const chips = dayItems.slice(0, 2).map((ap) => {
+        const hm = new Date(ap.starts_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+        const first = String(ap.customer_name || 'Cliente').split(/\s+/)[0];
+        return `<div class="cal-ev-chip st-${esc(ap.status)}">${esc(hm)} ${esc(first)}</div>`;
+      }).join('');
+      const extra = dayItems.length > 2 ? `<div class="cal-ev-more">+${dayItems.length - 2} más</div>` : '';
+      cellsHtml.push(`
+        <div class="cal-day ${otherMonth ? 'other-month' : ''} ${isToday ? 'is-today' : ''} ${isSel ? 'selected' : ''}" data-cal-ymd="${ymd}">
+          <div class="cal-day-top">
+            <span class="cal-day-num">${d.getDate()}</span>
+            ${dayItems.length ? `<span class="cal-day-cnt">${dayItems.length}</span>` : ''}
+          </div>
+          <div class="cal-events-mini">${chips}${extra}</div>
+        </div>
+      `);
+    }
+
+    const selYmd = state.agSelectedDay || todayYmd;
+    const selItems = byDay.get(selYmd) || [];
+    const selDateLabel = parseYmdLocal(selYmd).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+    body.innerHTML = `
+      <div class="cal-month-wrap">
+        <div class="cal-weekdays">
+          <div class="cal-wd">Lun</div><div class="cal-wd">Mar</div><div class="cal-wd">Mié</div>
+          <div class="cal-wd">Jue</div><div class="cal-wd">Vie</div><div class="cal-wd">Sáb</div><div class="cal-wd">Dom</div>
+        </div>
+        <div class="cal-month-grid">${cellsHtml.join('')}</div>
+        <div class="cal-day-detail">
+          <div class="cal-day-detail-head">
+            <div style="font-size:13px;font-weight:700;text-transform:capitalize;">${esc(selDateLabel)} <span class="badge" style="margin-left:5px;">${selItems.length} ${selItems.length === 1 ? v.singular : v.plural}</span></div>
+            <button type="button" class="btn-primary btn-sm" id="btnAgAddSelectedDay">+ ${esc(v.newBtn)} este día</button>
+          </div>
+          <div id="agDayDetailCards" style="display:flex;flex-direction:column;gap:8px;">
+            ${selItems.length ? selItems.map(buildAgendaCardHtml).join('') : `<div style="font-size:12px;color:var(--muted);">Sin ${esc(v.plural)} agendadas en esta fecha.</div>`}
+          </div>
+        </div>
       </div>
     `;
 
-    calBody.innerHTML = gridHtml + detailHtml;
-    wireAgendaStatusSelects(calBody);
-
-    calBody.querySelectorAll('[data-day]').forEach((el) => {
-      if (el.id === 'btnAgQuickAddDay') return;
-      el.addEventListener('click', () => {
-        state.agSelectedDay = el.dataset.day;
-        renderAgendaCalendar(state.agAppointments || []);
+    body.querySelectorAll('.cal-day').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        state.agSelectedDay = cell.dataset.calYmd;
+        renderAgendaBody(list);
       });
     });
-    calBody.querySelectorAll('[data-add-day]').forEach((b) => {
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openNewAgendaForDay(b.dataset.addDay);
-      });
-    });
-    const qAdd = $('btnAgQuickAddDay');
-    if (qAdd) qAdd.addEventListener('click', () => openNewAgendaForDay(qAdd.dataset.day));
-  }
-
-  function syncAgendaViewUi() {
-    const view = state.agView || 'list';
-    const isCal = view === 'week' || view === 'month';
-    document.querySelectorAll('#agViewSeg .ag-view-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.agview === view);
-    });
-    toggleHidden('agRangeSel', isCal);
-    toggleHidden('agCalNav', !isCal);
-    toggleHidden('agCalBody', !isCal);
-    toggleHidden('agListBody', isCal);
-    const sheetCard = document.querySelector('#agendaModalBackdrop .modal-sheet-card');
-    if (sheetCard) sheetCard.classList.toggle('ag-wide', isCal);
+    $('btnAgAddSelectedDay')?.addEventListener('click', () => openNewAgendaFormForDate(selYmd));
+    wireAgendaStatusSelects($('agDayDetailCards'));
   }
 
   async function loadEmbeddedAgenda() {
     const body = $('agListBody');
-    const calBody = $('agCalBody');
     if (!body) return;
-    if (!state.agView) state.agView = 'list';
-    if (!(state.agCursor instanceof Date)) state.agCursor = new Date();
     syncAgendaViewUi();
+    body.innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);font-size:13px;">Cargando agenda...</div>';
 
-    const loadingHtml = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Cargando agenda...</div>';
-    if (state.agView === 'list') body.innerHTML = loadingHtml;
-    else if (calBody) calBody.innerHTML = loadingHtml;
-
+    const view = state.agView || 'week';
     const range = $('agRangeSel')?.value || 'week';
     const st = $('agStatusSel')?.value || 'all';
     const now = new Date();
     const qs = [];
-    if (state.agView === 'week') {
-      const ws = startOfMondayWeek(state.agCursor);
-      const we = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 6, 23, 59, 59);
-      qs.push(`from=${encodeURIComponent(ws.toISOString())}`, `to=${encodeURIComponent(we.toISOString())}`);
-    } else if (state.agView === 'month') {
-      const ms = startOfMondayWeek(new Date(state.agCursor.getFullYear(), state.agCursor.getMonth(), 1));
-      const me = new Date(ms.getFullYear(), ms.getMonth(), ms.getDate() + 41, 23, 59, 59);
-      qs.push(`from=${encodeURIComponent(ms.toISOString())}`, `to=${encodeURIComponent(me.toISOString())}`);
+
+    if (view === 'month') {
+      const anchor = parseYmdLocal(state.agAnchorDate || localYmd(now));
+      const mStart = getMondayOfWeek(new Date(anchor.getFullYear(), anchor.getMonth(), 1, 0, 0, 0));
+      const mEnd = new Date(mStart.getTime() + 43 * 86400000);
+      qs.push(`from=${encodeURIComponent(mStart.toISOString())}`, `to=${encodeURIComponent(mEnd.toISOString())}`);
+    } else if (view === 'week') {
+      const anchor = parseYmdLocal(state.agAnchorDate || localYmd(now));
+      const wStart = getMondayOfWeek(anchor);
+      const wEnd = new Date(wStart.getTime() + 7 * 86400000);
+      qs.push(`from=${encodeURIComponent(wStart.toISOString())}`, `to=${encodeURIComponent(wEnd.toISOString())}`);
     } else if (range === 'today') {
       const s = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
       const e = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
@@ -2442,6 +2503,7 @@
       if ($('agFlowScreen')) $('agFlowScreen').value = wf?.screen || defScreen;
       if ($('agFlowCta')) $('agFlowCta').value = wf?.flow_cta || 'Completar datos';
       setText('agFlowBtnLabel', wf?.flow_id ? `Flow (${wf.mode === 'draft' ? 'Borrador' : 'Activo'})` : 'Flow');
+
       const resources = Array.isArray(data.tenant?.resources) ? data.tenant.resources : [];
       const resSel = $('agResourceSel');
       if (resSel) {
@@ -2460,25 +2522,14 @@
       const list = selectedResFilter !== 'all'
         ? allList.filter((ap) => String(ap.professional_name || '') === selectedResFilter)
         : allList;
+      state.agAppointments = list;
+
       const v = getAgendaVocab();
       applyVerticalUxTheme();
       setText('agStatsBadge', `${list.length} ${list.length === 1 ? v.singular : v.plural} · ${data.stats?.confirmed || 0} conf.`);
       toggleHidden('agVetFields', !/veterin|peluq|canin|mascota|pet/i.test(`${data.tenant?.vertical || ''} ${state.tenantVertical || ''} ${state.tenantName || ''}`));
-      state.agAppointments = list;
       renderAgendaSparkline(allList);
-
-      if (state.agView === 'week' || state.agView === 'month') {
-        renderAgendaCalendar(list);
-        return;
-      }
-
-      if (!list.length) {
-        body.innerHTML = `<div class="ag-empty"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><div>Sin ${esc(v.plural)} en este rango.<br/>${esc(v.emptyHint)}</div></div>`;
-        return;
-      }
-
-      body.innerHTML = list.map(buildAgendaCardHtml).join('');
-      wireAgendaStatusSelects(body);
+      renderAgendaBody(list);
     } catch (err) {
       body.innerHTML = `<div style="padding:16px;color:#fda4af;font-size:12.5px;">${esc(err.message)}</div>`;
     }
@@ -4903,30 +4954,35 @@
         }
       });
       on('agRangeSel', 'change', loadEmbeddedAgenda);
-      document.querySelectorAll('#agViewSeg .ag-view-btn').forEach((b) => {
-        b.addEventListener('click', () => {
-          state.agView = b.dataset.agview || 'list';
-          if (!(state.agCursor instanceof Date)) state.agCursor = new Date();
+      document.querySelectorAll('#agViewSeg .ag-view-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextView = btn.dataset.agview || 'list';
+          if (state.agView === nextView) return;
+          state.agView = nextView;
+          storageSet('arm_ag_view', nextView);
           loadEmbeddedAgenda();
         });
       });
+      on('btnAgCalToday', 'click', () => {
+        const today = localYmd(new Date());
+        state.agAnchorDate = today;
+        state.agSelectedDay = today;
+        loadEmbeddedAgenda();
+      });
       on('btnAgCalPrev', 'click', () => {
-        const cur = state.agCursor instanceof Date ? new Date(state.agCursor) : new Date();
-        if (state.agView === 'month') cur.setMonth(cur.getMonth() - 1);
+        const cur = parseYmdLocal(state.agAnchorDate || localYmd(new Date()));
+        if (state.agView === 'month') cur.setMonth(cur.getMonth() - 1, 1);
         else cur.setDate(cur.getDate() - 7);
-        state.agCursor = cur;
+        state.agAnchorDate = localYmd(cur);
+        state.agSelectedDay = state.agAnchorDate;
         loadEmbeddedAgenda();
       });
       on('btnAgCalNext', 'click', () => {
-        const cur = state.agCursor instanceof Date ? new Date(state.agCursor) : new Date();
-        if (state.agView === 'month') cur.setMonth(cur.getMonth() + 1);
+        const cur = parseYmdLocal(state.agAnchorDate || localYmd(new Date()));
+        if (state.agView === 'month') cur.setMonth(cur.getMonth() + 1, 1);
         else cur.setDate(cur.getDate() + 7);
-        state.agCursor = cur;
-        loadEmbeddedAgenda();
-      });
-      on('btnAgCalToday', 'click', () => {
-        state.agCursor = new Date();
-        state.agSelectedDay = toLocalYmd(new Date());
+        state.agAnchorDate = localYmd(cur);
+        state.agSelectedDay = state.agAnchorDate;
         loadEmbeddedAgenda();
       });
       on('agStatusSel', 'change', loadEmbeddedAgenda);
