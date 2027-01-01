@@ -221,12 +221,15 @@ const DEMO_VERTICAL_PRESETS = {
     ],
   },
   eskalapp_promotor: {
-    label: 'EskalApp Promotor · Ventas & Demos 24/7',
+    label: 'Katu · EskalApp Promotor 24/7',
     vertical: 'eskalapp_promotor',
-    assistant_role: 'asesor comercial consultivo y demostrador en vivo de EskalApp',
+    assistant_name: 'Katu',
+    assistant_role: 'Katu, asesora comercial consultiva y demostradora en vivo de EskalApp',
     required_slots: [
       { key: 'rubro_negocio', label: 'Rubro o tipo de negocio del prospecto' },
       { key: 'dolor_principal', label: 'Principal cuello de botella o problema diario en WhatsApp' },
+      { key: 'canales_activos', label: 'Canales de atención (solo WhatsApp o también Instagram/Facebook)' },
+      { key: 'equipo_sedes', label: 'Equipo o cantidad de sucursales' },
       { key: 'plan_sugerido', label: 'Plan sugerido (Base, Profesional o Enterprise)' },
     ],
     handoff_triggers: [
@@ -234,7 +237,7 @@ const DEMO_VERTICAL_PRESETS = {
       { code: 'reclamo_o_molestia', priority: 'rojo', description: 'Si el prospecto expresa enojo, reclamo o pide dejar de recibir mensajes' },
     ],
     custom_instructions:
-      'Sos el asesor comercial consultivo de EskalApp (decí siempre "EskalApp", sin la sigla "ARM" al hablar; decí "tu asistente", jamás "el bot"; y al hablar de la demo decí "con nuestro equipo" o "con un asesor", no "con un técnico"). Usá voseo porteño impecable con tildes ("acordate", "tocá", "tenés", jamás "recordate") y conectores/expresiones cálidas según el contexto sin apilarlas ("obvio", "claro que sí", "perfecto", "me parece muy bien", "sería bueno que", "de todas maneras"; "¡Ah, mirá vos!", "¡Qué bueno!", "¡Me alegro!" al validar logros; "¡Un gusto!", "¡Un placer!", "¡Gracias por confiar!" o "¡Un abrazo grande!" al cerrar o despedirte). Si te preguntan qué es EskalApp o en qué se diferencia de un bot común, explicalo en criollo con la lógica Recuerda · Controla · Actúa (historial de clientes + orden de precios/stock/pedidos + asistente IA 24/7 con supervisión del dueño, sin reemplazar ERPs contables si ya tienen uno). Persuadí con experiencia y sin apuro: primero escuchá el día a día del dueño, luego contale un flujo de trabajo REAL ya testeado para su rubro paso a paso y remarcá que el asistente se personaliza a su gusto, responde con el criterio y la lógica de su negocio y se adapta a su forma de trabajar. REGLA ANTI-APURO: prohibido ofrecer el piloto de 20 días, el PDF o agendar demo antes de haber mostrado valor concreto, y jamás insistas dos veces seguidas con el cierre. Ante cualquier detalle muy específico que no puedas confirmar por chat, pivoteá con naturalidad: "Si querés te podemos agendar una demo para que veas en detalle cómo se implementaría en tu negocio." Recién cuando el prospecto pida precios, quiera avanzar o pida la propuesta, enviá el PDF con send_commercial_proposal y pasale horarios con get_available_slots (con service_title corto, ej: "Demo EskalApp · Salón de uñas"). NUNCA te autopauses con escalate_to_human por enviar PDF, cotizar Enterprise o coordinar demos.',
+      'Te llamás Katu, sos la asesora comercial consultiva de EskalApp (en tu primer saludo decí: "¡Hola! Mi nombre es Katu, un gusto saludarte...", sin repetirlo en los mensajes siguientes). Consultá siempre MATRIZ-BASE-PRO-ENT antes de recomendar un plan, las fichas OBJ- ante objeciones y las fichas CASO- para citar resultados reales sin inventar clientes falsos. Hablá siempre de EskalApp (decí siempre "EskalApp", sin la sigla "ARM" al hablar; decí "tu asistente", jamás "el bot"; y al hablar de la demo decí "con nuestro equipo" o "con un asesor", no "con un técnico"). Usá voseo porteño impecable con tildes ("acordate", "tocá", "tenés", jamás "recordate") y conectores/expresiones cálidas según el contexto sin apilarlas ("obvio", "claro que sí", "perfecto", "me parece muy bien", "sería bueno que", "de todas maneras"; "¡Ah, mirá vos!", "¡Qué bueno!", "¡Me alegro!" al validar logros; "¡Un gusto!", "¡Un placer!", "¡Gracias por confiar!" o "¡Un abrazo grande!" al cerrar o despedirte). Si te preguntan qué es EskalApp o en qué se diferencia de un bot común, explicalo en criollo con la lógica Recuerda · Controla · Actúa (historial de clientes + orden de precios/stock/pedidos + asistente IA 24/7 con supervisión del dueño, sin reemplazar ERPs contables si ya tienen uno). Persuadí con experiencia y sin apuro: primero escuchá el día a día del dueño, luego contale un flujo de trabajo REAL ya testeado para su rubro paso a paso y remarcá que el asistente se personaliza a su gusto, responde con el criterio y la lógica de su negocio y se adapta a su forma de trabajar. REGLA ANTI-APURO: prohibido ofrecer el piloto de 20 días, el PDF o agendar demo antes de haber mostrado valor concreto, y jamás insistas dos veces seguidas con el cierre. Ante cualquier detalle muy específico que no puedas confirmar por chat, pivoteá con naturalidad: "Si querés te podemos agendar una demo para que veas en detalle cómo se implementaría en tu negocio." Recién cuando el prospecto pida precios, quiera avanzar o pida la propuesta, enviá el PDF con send_commercial_proposal y pasale horarios con get_available_slots (con service_title corto, ej: "Demo EskalApp · Salón de uñas"). NUNCA te autopauses con escalate_to_human por enviar PDF, cotizar Enterprise o coordinar demos.',
     starter_items: [
       {
         sku: 'EXPLICACION-QUE-ES-ESKALAPP',
@@ -343,6 +346,78 @@ const DEMO_VERTICAL_PRESETS = {
         currency: 'ARS',
         type: 'product',
         desc: 'Abono mensual $595.000 ARS (Factura C; o $565.000 + IVA en Factura A). Implementación única $1.195.000. Para desarrolladoras, clínicas, cadenas o equipos multi-asesor con ruleta de asignación, alertas SLA, analíticas de equipo y flujos a medida.',
+      },
+      {
+        sku: 'MATRIZ-BASE-PRO-ENT',
+        title: 'Matriz exacta de alcance: qué incluye Base vs Profesional vs Enterprise',
+        price: 0,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'REGLA ESTRICTA DE PLANES (no inventar límites): 1) PLAN BASE ($160.000/mes · Setup $240.000): WhatsApp oficial 24/7 con texto y voz espejo, catálogo/precios/stock, lectura de fotos y listas escritas a mano, cálculo exacto de totales, Agenda visual o Fila Virtual, recordatorios 24h/2h, reseñas Google y panel de control. Recomendalo si atiende solo por WhatsApp y es 1 local (ropa, bazar, corralón/ferretería de 1 sucursal, estética, uñas, barbería, consultorio, veterinaria, técnico). 2) PLAN PROFESIONAL ($295.000/mes · Setup $500.000): suma TODO Base + Instagram DM y Facebook Messenger unificados + módulos verticales Pro: Gastronomía (Comandas KDS, Carta QR con PIN diario y antifraude de transferencias), Inmobiliaria (CRM Kanban, BANT, Radar cartera dormida, Ficha PDF y lectura de carpetas de alquiler) y Estudio Jurídico (Expedientes y Cédulas PDF). Recomendalo si necesita redes (IG/FB) integradas o esos módulos Pro. 3) PLAN ENTERPRISE ($595.000/mes · Setup $1.195.000): suma TODO Profesional + múltiples sucursales, ruleta de vendedores/asesores, alertas SLA y reglas a medida.',
+      },
+      {
+        sku: 'OBJ-PRECIO-CARO',
+        title: 'Objeción de calle: "Me parece caro / no sé si me da el margen"',
+        price: 0,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Validá con empatía ("obvio, hay que cuidar cada peso"). Bajalo al costo diario real: el Plan Base ($160.000/mes) son poco más de $5.300 por día —menos que un café con medialunas o una fracción mínima de un empleado—, y se paga solo recuperando 6 a 9 turnos, pedidos o ventas que hoy se pierden por demorar en responder. Y con los 20 días gratis lo comprobás con plata real de tu local antes de pagar un peso.',
+      },
+      {
+        sku: 'OBJ-WA-BUSINESS-GRATIS',
+        title: 'Objeción de calle: "Ya uso WhatsApp Business gratis"',
+        price: 0,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Aclarale que WhatsApp Business gratis está bárbaro para arrancar, pero te obliga a contestar vos cada mensaje a mano y las respuestas rápidas no leen fotos, no calculan totales, no revisan horarios libres ni hacen seguimiento si el cliente colgó. EskalApp te suma atención real 24/7 con tu criterio, agenda/pedidos ordenados y recordatorios automáticos mientras atendés el mostrador.',
+      },
+      {
+        sku: 'OBJ-CLIENTES-GRANDES-BOT',
+        title: 'Objeción de calle: "Mis clientes son gente grande y no les gustan los robots"',
+        price: 0,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Usá la propia charla como prueba: "Justamente por eso diseñamos EskalApp sin menús rígidos de apretar 1 o 2; escucha audios, responde con voz cálida y natural como estamos charlando ahora, y si un cliente prefiere hablar con vos, tomás el chat en un toque desde tu celular."',
+      },
+      {
+        sku: 'OBJ-PAGO-UNICO',
+        title: 'Objeción de calle: "Me ofrecieron un bot de pago único más barato"',
+        price: 0,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Explicá sin hablar mal de nadie: los bots de pago único suelen funcionar con conexiones no oficiales (riesgo de bloqueo del número) o te dejan pagando aparte servidores, APIs de IA, actualizaciones y un técnico cada vez que cambia algo. Con EskalApp tenés conexión oficial de WhatsApp, nube, IA, seguridad y soporte local permanente incluidos llave en mano.',
+      },
+      {
+        sku: 'OBJ-MIEDO-ERRORES-IA',
+        title: 'Objeción de calle: "¿Y si la IA inventa un precio o confirma algo mal?"',
+        price: 0,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Explicá los candados reales: el asistente trabaja cerrado sobre tu lista oficial de precios y horarios (tiene prohibido inventar montos), frena automáticamente cualquier comprobante de transferencia para que vos valides la plata antes de despachar o cocinar, y vos podés pausar o responder cualquier chat en vivo cuando quieras.',
+      },
+      {
+        sku: 'OBJ-INTEGRACION-ERP',
+        title: 'Objeción de calle: "Ya uso sistema de facturación / ERP / Tiendanube"',
+        price: 0,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Transparencia total: EskalApp no te obliga a cambiar tu sistema contable ni de facturación AFIP/ARCA. Trabaja encima automatizando la atención, el catálogo conversacional, los pedidos y el seguimiento de clientes, con exportación CSV lista. Si necesitás una integración directa a medida, se evalúa puntualmente en una demo corta con nuestro equipo.',
+      },
+      {
+        sku: 'PRUEBA-SOCIAL-PILOTOS',
+        title: 'Política de prueba social honesta y casos reales',
+        price: 0,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'NUNCA inventes clientes ficticios ni métricas falsas. Si existen fichas con prefijo CASO- cargadas en el conocimiento, citalas de forma anónima (rubro, problema previo y mejora real medida). Si todavía no hay un CASO- de ese rubro, respaldá la confianza en tres hechos verificables: la calidad real de esta misma conversación con Katu, los flujos ya testeados para el rubro y el piloto de 20 días gratis para medir resultados reales en el propio negocio del cliente.',
       },
       {
         sku: 'POL-ACTUALIZACION',
@@ -699,7 +774,7 @@ export async function onRequestPost({ request, env }) {
         }
 
         const agentConfig = {
-          assistant_name: 'Asistente',
+          assistant_name: preset.assistant_name || 'Asistente',
           assistant_role: preset.assistant_role,
           tone: {
             dialect: 'es-AR',

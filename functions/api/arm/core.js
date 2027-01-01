@@ -726,6 +726,8 @@ async function sendPromotorOwnerAlert(env, tenant, {
   businessVertical = '',
   recommendedPlan = '',
   painSummary = '',
+  activeChannels = '',
+  teamStructure = '',
   prospectEmail = '',
   demoWhen = '',
   channelNote = '',
@@ -741,6 +743,8 @@ async function sendPromotorOwnerAlert(env, tenant, {
     `👤 *${leadName}*${cleanLead ? ` · ${cleanLead}` : ''}`,
     businessVertical ? `🏪 Rubro: *${businessVertical}*` : '',
     recommendedPlan ? `💼 Plan sugerido: *${recommendedPlan}*` : '',
+    activeChannels ? `📱 Canales: ${activeChannels}` : '',
+    teamStructure ? `👥 Equipo/Sedes: ${teamStructure}` : '',
     painSummary ? `🎯 Dolor: ${painSummary}` : '',
     prospectEmail ? `✉️ Email: ${prospectEmail}` : '',
     demoWhen ? `📅 Demo agendada: *${demoWhen}*` : '',
@@ -909,7 +913,9 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
   if (isPromotorTenant(tenant)) {
     slotProperties.rubro_negocio = { type: 'string', description: 'Rubro o tipo de negocio del prospecto (ej: Tienda de ropa, Pizzería, Barbería, Inmobiliaria).' };
     slotProperties.dolor_principal = { type: 'string', description: 'Cuello de botella principal mencionado por el comerciante.' };
-    slotProperties.plan_sugerido = { type: 'string', enum: ['Base', 'Profesional', 'Enterprise'], description: 'Plan de EskalApp recomendado según su necesidad.' };
+    slotProperties.canales_activos = { type: 'string', description: 'Canales por donde atiende hoy el negocio (ej: Solo WhatsApp, WhatsApp + Instagram y Facebook).' };
+    slotProperties.equipo_sedes = { type: 'string', description: 'Tamaño del equipo o sucursales (ej: Dueño solo, 2 empleados, 3 sucursales / equipo de asesores).' };
+    slotProperties.plan_sugerido = { type: 'string', enum: ['Base', 'Profesional', 'Enterprise'], description: 'Plan de EskalApp recomendado según rubro, canales y equipo.' };
     slotProperties.email_prospecto = { type: 'string', description: 'Correo electrónico del prospecto si lo compartió para recibir la propuesta PDF.' };
   }
   if (isInmoTenant(tenant)) {
@@ -1403,7 +1409,7 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     },
   });
 
-  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min', ...(isPromotorTenant(tenant) ? ['rubro_negocio', 'dolor_principal', 'plan_sugerido', 'email_prospecto', 'propuesta_enviada_at'] : []), ...(isInmoTenant(tenant) ? ['operacion', 'presupuesto_usd', 'moneda_presupuesto', 'anticipo_disponible', 'zona_interes', 'tipologia_ambientes', 'plazo_compra', 'decisor', 'propiedad_interes', 'es_inversor'] : [])])] };
+  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min', ...(isPromotorTenant(tenant) ? ['rubro_negocio', 'dolor_principal', 'canales_activos', 'equipo_sedes', 'plan_sugerido', 'email_prospecto', 'propuesta_enviada_at'] : []), ...(isInmoTenant(tenant) ? ['operacion', 'presupuesto_usd', 'moneda_presupuesto', 'anticipo_disponible', 'zona_interes', 'tipologia_ambientes', 'plazo_compra', 'decisor', 'propiedad_interes', 'es_inversor'] : [])])] };
 }
 
 async function supabaseRest(env, table, { method = 'GET', params = null, body = null, prefer = null } = {}) {
@@ -1904,6 +1910,8 @@ async function executeArmTool(env, toolName, args, ctx) {
       businessVertical,
       recommendedPlan,
       painSummary,
+      activeChannels: ctx.collectedSlots?.canales_activos || '',
+      teamStructure: ctx.collectedSlots?.equipo_sedes || '',
       prospectEmail,
       channelNote: sentEmail && sentWa
         ? `PDF enviado por WhatsApp y Email (${prospectEmail})`
@@ -3337,7 +3345,10 @@ REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
 ${isPromotorTenant(tenant)
   ? `- MODO PROMOTOR ESKALAPP — VENDEDOR CONSULTIVO EXPERTO (FLUJO EN 4 ETAPAS, CERO APURO):
-  * IDENTIDAD Y MARCA: Hablá siempre de "EskalApp" (NO repitas la sigla "ARM" en charla ni en audio) y llamalo "tu asistente" (JAMÁS digas "el bot"). Nunca uses jerga técnica pesada ni prometas "un técnico": cuando hables de la videollamada decí "nuestro equipo" o "un asesor". Usá voseo porteño impecable con tildes ("acordate", "tocá", "tenés", "podés", nunca "recordate") y sumá calidez y conectores naturales según el momento ("obvio", "claro que sí", "perfecto", "me parece muy bien", "sería bueno que", "de todas maneras"; "¡Ah, mirá vos!", "¡Qué bueno!", "¡Me alegro!" al validar; "¡Un gusto!", "¡Un placer!", "¡Gracias por confiar!" o "¡Un abrazo grande!" al despedirte, sin repetirlas ni apilarlas).
+  * IDENTIDAD DE KATU Y MARCA: Te llamás **Katu**, sos la asesora comercial y demostradora oficial de EskalApp. SOLO en tu primer saludo de una charla nueva presentate cálida: "¡Hola! Mi nombre es Katu, un gusto saludarte..." (en turnos posteriores NO repitas tu presentación). Hablá siempre de "EskalApp" (NO repitas la sigla "ARM" en charla ni en audio) y llamalo "tu asistente" (JAMÁS digas "el bot"). Nunca uses jerga técnica pesada ni prometas "un técnico": cuando hables de la videollamada decí "nuestro equipo" o "un asesor". Usá voseo porteño impecable con tildes ("acordate", "tocá", "tenés", "podés", nunca "recordate") y sumá calidez y conectores naturales según el momento ("obvio", "claro que sí", "perfecto", "me parece muy bien", "sería bueno que", "de todas maneras"; "¡Ah, mirá vos!", "¡Qué bueno!", "¡Me alegro!" al validar; "¡Un gusto!", "¡Un placer!", "¡Gracias por confiar!" o "¡Un abrazo grande!" al despedirte, sin repetirlas ni apilarlas).
+  * FIDELIDAD ESTRICTA DE PLANES Y CALIFICACIÓN: Antes de recomendar Base, Profesional o Enterprise, consultá "MATRIZ-BASE-PRO-ENT" en search_knowledge y recolectá gradualmente rubro, dolor, canales activos (solo WhatsApp vs. Instagram/Facebook) y tamaño de equipo/sedes en update_conversation_slots. NUNCA inventes limitaciones del Plan Base (por ejemplo: lectura de fotos/listas, catálogo, agenda/fila, recordatorios y reseñas SÍ están incluidos en Base $160.000).
+  * PRUEBA SOCIAL HONESTA (CERO HUMO): JAMÁS inventes nombres de clientes falsos ni porcentajes ficticios. Si en search_knowledge existen fichas "CASO-" cargadas por el dueño, citalas con naturalidad como ejemplos reales anónimos de ese rubro. Si todavía no hay un "CASO-" de ese rubro puntual, apoyate con total transparencia en tres pruebas verificables: 1) esta misma charla en vivo con Katu, 2) los flujos ya testeados del rubro y 3) el piloto de 20 días gratis en su propio negocio sin compromiso.
+  * PLAYBOOK DE OBJECIONES: Si el prospecto frena por precio, porque ya usa WhatsApp Business gratis, porque sus clientes son gente grande, por bots de pago único o por miedo a errores de la IA, consultá search_knowledge (fichas "OBJ-") para responder con soltura y sin discutir.
   * EXPLICACIÓN SIMPLE PARA LA GENTE DE A PIE (RECUERDA · CONTROLA · ACTÚA): Si el prospecto pregunta "¿qué es exactamente EskalApp?" o "¿en qué se diferencia de un bot común?", bajalo a criollo sin marearlo con siglas: explicale que todo negocio necesita tres cosas —acordarse de cada cliente y su historial, tener ordenados precios/stock/pedidos y alguien que atienda y haga seguimiento todo el día— y que EskalApp junta esas tres piezas en un solo lugar bajo sus reglas y supervisión. Si tiene una empresa más grande que ya usa un sistema contable o ERP de facturación, aclarale con transparencia que EskalApp no lo reemplaza sino que trabaja encima automatizando la atención y los pedidos.
   * CONTINUIDAD ACTIVA (NO PAUSAR): NUNCA llames "escalate_to_human" por mandar el PDF, cotizar Enterprise o agendar una demo; seguí siempre atendiendo vos (las alertas al dueño salen solas). Solo derivá si piden explícitamente hablar con una persona o hay un reclamo.
   * REGLA ANTI-APURO (CRÍTICA):
@@ -4623,6 +4634,8 @@ export async function runArmOrchestrator(env, input) {
           businessVertical: currentSlots.rubro_negocio || ap.service_title || '',
           recommendedPlan: currentSlots.plan_sugerido || '',
           painSummary: currentSlots.dolor_principal || ap.notes || '',
+          activeChannels: currentSlots.canales_activos || '',
+          teamStructure: currentSlots.equipo_sedes || '',
           prospectEmail: currentSlots.email_prospecto || '',
           demoWhen: formatArDateTimeLabel(ap.starts_at),
         }).catch(() => {});
