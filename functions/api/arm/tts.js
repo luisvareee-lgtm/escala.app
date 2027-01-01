@@ -53,6 +53,7 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/\beskalapp\.app\b/gi, 'escaláp punto ap');
 
   // 2. Siglas técnicas que suenan robóticas en nota de voz
+  t = t.replace(/\b(?:el\s+)?sistema\s+ARM\b/gi, 'el sistema');
   t = t.replace(/\bARM\b/g, 'el sistema');
   t = t.replace(/\bCRM\b/g, 'panel de clientes');
   t = t.replace(/\bKDS\b/g, 'pantalla de cocina');
@@ -74,6 +75,7 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/\bARS\b/g, 'pesos');
   t = t.replace(/\bUSD\b/g, 'dólares');
   t = t.replace(/\bU\$S\b/gi, 'dólares');
+  t = t.replace(/\bUS\$/gi, 'dólares ');
   t = t.replace(/(\d+)\s*hs\b/gi, '$1 horas');
   t = t.replace(/(\d+)\s*min\b/gi, '$1 minutos');
   t = t.replace(/(\d+)\s*m²/gi, '$1 metros cuadrados');
@@ -107,7 +109,7 @@ export function cleanTextForSpeech(input, { maxChars = 1150 } = {}) {
   // Quitar emojis y pictografias Unicode
   s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{FE0F}\u{200D}]/gu, ' ');
   // Convertir saltos de línea / viñetas en pausas suaves
-  s = s.replace(/^\s*[-•▪▫✔✅⚡👉🔸🔹]+\s*/gm, '');
+  s = s.replace(/^\s*[-•▪▫✔✅⚡👉🔸🔹]+\s*/gmu, '');
   s = s.replace(/\s*\n+\s*/g, '. ');
   s = s.replace(/\s*[—–|]+\s*/g, ', ');
   s = s.replace(/\(([^)]{1,60})\)/g, ', $1,');
@@ -167,7 +169,9 @@ async function synthesizeWithElevenLabs(env, speechText, opts = {}) {
     return { ok: false, error: 'Falta ELEVENLABS_API_KEY en Cloudflare.' };
   }
 
-  const voiceId = String(opts.voice || env.ELEVENLABS_VOICE_ID || 'EXAVITQu4vr4xnSDxMaL').trim();
+  const rawVoiceId = String(opts.voice || '').trim();
+  const isPlaceholderVoice = !rawVoiceId || /tu_voice|reemplaz|placeholder|ejemplo/i.test(rawVoiceId);
+  const voiceId = (!isPlaceholderVoice ? rawVoiceId : String(env.ELEVENLABS_VOICE_ID || 'EXAVITQu4vr4xnSDxMaL')).trim();
   const requestedModel = String(opts.model || env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5').trim();
   const allowedModels = ['eleven_flash_v2_5', 'eleven_multilingual_v2', 'eleven_turbo_v2_5'];
   const modelId = allowedModels.includes(requestedModel) ? requestedModel : 'eleven_flash_v2_5';
@@ -329,4 +333,3 @@ export async function synthesizeSpeech(env, rawText, opts = {}) {
   }
   return primary;
 }
-Confirming successful code generation

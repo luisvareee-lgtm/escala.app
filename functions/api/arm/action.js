@@ -897,7 +897,7 @@ export async function onRequestPost({ request, env }) {
     if (action === 'preview_voice') {
       const sampleRaw = String(body.sampleText || '').trim().slice(0, 320)
         || `¡Hola! ¿Cómo andás? Te cuento que en ${tenant.name || 'nuestro local'} estamos para ayudarte con lo que necesites. Contame qué tenés en mente y lo vamos viendo juntos.`;
-      const speechText = cleanTextForSpeech([sampleRaw]).replace(/\bEskalApp\s+ARM\b/gi, 'Escálap').replace(/\bEskalApp\b/gi, 'Escálap');
+      const speechText = cleanTextForSpeech([sampleRaw]);
       const ttsRes = await synthesizeSpeech(env, speechText, {
         provider: ['elevenlabs', 'openai'].includes(body.ttsProvider) ? body.ttsProvider : (tenant.agent_config?.tone?.tts_provider || env.TTS_PROVIDER || 'elevenlabs'),
         voice: String(body.ttsVoice || '').trim() || tenant.agent_config?.tone?.tts_voice || '',
