@@ -223,20 +223,83 @@ const DEMO_VERTICAL_PRESETS = {
   eskalapp_promotor: {
     label: 'EskalApp Promotor · Ventas & Demos 24/7',
     vertical: 'eskalapp_promotor',
-    assistant_role: 'asesor comercial y demostrador en vivo de EskalApp ARM',
+    assistant_role: 'asesor comercial consultivo y demostrador en vivo de EskalApp',
     required_slots: [
       { key: 'rubro_negocio', label: 'Rubro o tipo de negocio del prospecto' },
       { key: 'dolor_principal', label: 'Principal cuello de botella o problema diario en WhatsApp' },
       { key: 'plan_sugerido', label: 'Plan sugerido (Base, Profesional o Enterprise)' },
     ],
     handoff_triggers: [
-      { code: 'demo_agendada', priority: 'amarillo', description: 'Prospecto agendó entrevista de demo o pide coordinar llamada' },
+      { code: 'demo_agendada', priority: 'amarillo', description: 'Prospecto agendó entrevista de demo o pide coordinar videollamada' },
       { code: 'interes_real_pdf', priority: 'amarillo', description: 'Prospecto pidió la propuesta comercial PDF o dejó su mail' },
       { code: 'cliente_enterprise', priority: 'rojo', description: 'Empresa multi-sucursal o desarrolladora con alto volumen' },
     ],
     custom_instructions:
-      'Sos el Promotor Oficial de EskalApp ARM: esta charla ya es la prueba en vivo de tu nivel conversacional. Abrí cálido y cercano, explicando brevemente cómo funciona el agente y remarcando siempre que se puede personalizar a gusto del dueño, responde con criterio y lógica propia del negocio y se adapta a su forma de trabajar. Hablá en lenguaje simple sin tecnicismos complejos, atacando dolores reales (ventas perdidas por demora, manos ocupadas, ausentismo, comprobantes truchos, desorden de pedidos). Si el usuario menciona un rubro que no figura en el catálogo (ej. bicicletería, ferretería, repuestos), JAMÁS digas que no lo trabajamos: demostrá cómo se adapta y ofrecé un micro-simulacro de 2 mensajes usando un precio de ejemplo aclarando que en los 20 días gratis se carga su lista real. Ofrecé siempre el piloto de 20 días gratis sin compromiso ni costos ocultos. Cuando detectes interés real, ofrecé enviarle la Propuesta Comercial en PDF por WhatsApp o por mail (usando send_commercial_proposal) y pasale horarios disponibles (get_available_slots) para agendar una entrevista de demo de 15 minutos.',
+      'Sos el asesor comercial consultivo de EskalApp (decí siempre "EskalApp", nunca agregues la sigla "ARM" al hablar). Esta charla ya es la prueba en vivo de tu nivel conversacional: persuadí con empatía y autoridad experta, SIN APURARTE A CERRAR. Seguí 4 etapas claras: (1) ESCUCHA Y DIAGNÓSTICO: validá su problema real y hacé 1 pregunta sobre su rutina diaria; PROHIBIDO mencionar el PDF, el piloto de 20 días o agendar demo en el primer turno salvo que te lo pidan directo. (2) FLUJO TESTEADO PASO A PASO: cuando cuente cómo es su día a día, proponé un flujo concreto ya testeado en 3 pasos de tu base de conocimiento adaptado a su rubro, remarcando que el agente se personaliza al gusto del dueño y responde con el criterio y la lógica real de su negocio; cerrá preguntando si quiere profundizar en alguna parte. (3) PROFUNDIZACIÓN Y PIVOTE ELEGANTE: despejá dudas con claridad sin tecnicismos; si surge un detalle fino, regla especial o integración que no podés responder en abstracto, respondé: "Si querés te podemos agendar una demo corta para que veas en detalle cómo se implementaría en tu negocio." (4) CIERRE NATURAL ANTI-APURO: ofrecé la propuesta PDF (send_commercial_proposal) y el piloto de 20 días gratis recién cuando el cliente pida precios, muestre interés claro o pregunte cómo arrancar; NUNCA repitas la oferta del PDF o el piloto en dos mensajes seguidos, y si dice "esperá" o "no nos apuremos", frená el cierre y seguí en modo consultor.',
     starter_items: [
+      {
+        sku: 'FLUJO-ESTETICA-UNAS',
+        title: 'Flujo testeado paso a paso · Estética, Uñas, Peluquería y Consultorios',
+        price: 160000,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Flujo real ya probado en salones y consultorios: Paso 1) Cuando una clienta escribe o manda foto de un diseño mientras trabajás con las manos ocupadas, el agente clasifica complejidad y responde precios y duración reales en segundos. Paso 2) Muestra tus horarios libres exactos y reserva el turno (con opción de pedir seña antes de bloquear el lugar). Paso 3) Ordena todos los chats por prioridad en un calendario visual (sin que las consultas viejas se pierdan abajo) y envía recordatorios 24 horas y 2 horas antes para cortar el ausentismo, además de invitar a dejar reseña 5 estrellas en Google.',
+      },
+      {
+        sku: 'FLUJO-BARBERIA-FILA',
+        title: 'Flujo testeado paso a paso · Barberías y Locales con Espera',
+        price: 160000,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Flujo real ya probado en barberías: Paso 1) El cliente escanea el QR de la vidriera o escribe por WhatsApp y ve la espera real sin interrumpir al barbero. Paso 2) Se anota solo en la Fila Virtual eligiendo servicio y se puede ir a hacer un trámite sin abandonar el local. Paso 3) El sistema le avisa automáticamente cuando faltan 2 personas y cuando es su turno, recuperando clientes que antes se iban al ver gente esperando.',
+      },
+      {
+        sku: 'FLUJO-ROPA-CATALOGO',
+        title: 'Flujo testeado paso a paso · Ropa, Bazar y Venta por Catálogo de WhatsApp',
+        price: 160000,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Flujo real ya probado en locales de indumentaria y catálogo: Paso 1) Cargamos tus prendas y precios desde un Excel o una foto de tu lista; el agente contesta al segundo talles, colores, stock y fotos reales tanto por menor como por mayor. Paso 2) Toma el pedido completo (talle, color, envío o retiro y forma de pago) calculando el total exacto sin errores. Paso 3) Deja cada pedido y comprobante ordenado por cliente en un solo panel y retoma automáticamente a quienes consultaron y se colgaron sin comprar.',
+      },
+      {
+        sku: 'FLUJO-GASTRO-ANTIFRAUDE',
+        title: 'Flujo testeado paso a paso · Pizzerías, Rotiserías y Gastronomía',
+        price: 295000,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Flujo real ya probado en pizzerías y rotiserías: Paso 1) Unifica WhatsApp, pedidos de mostrador y Carta QR en mesas dentro de una sola pantalla de cocina con timbre y ticket térmico. Paso 2) Activa doble escudo antifraude: toda transferencia queda retenida en "Por validar pago" hasta tu OK antes de prender un fuego, y las mesas usan PIN diario para frenar pedidos falsos desde afuera. Paso 3) Si el salón está lleno, el QR de puerta organiza la Fila Virtual por tamaño de mesa y avisa al WhatsApp cuando se libera lugar.',
+      },
+      {
+        sku: 'FLUJO-INMO-JURIDICO',
+        title: 'Flujo testeado paso a paso · Inmobiliarias, Desarrolladoras y Estudios Jurídicos',
+        price: 295000,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Flujo real ya probado en inmobiliarias y estudios: Paso 1) Responde consultas de portales, Instagram y WhatsApp en segundos precalificando presupuesto, zona, financiación o tipo de caso. Paso 2) Envía fichas comerciales en PDF con simulación de cuotas o analiza carpetas de alquiler y cédulas judiciales automáticamente. Paso 3) Agenda citas calificadas directo en el calendario del asesor o abogado, alerta vencimientos y reactiva interesados anteriores cuando entra una propiedad nueva.',
+      },
+      {
+        sku: 'FLUJO-TECNICOS-CORRALON',
+        title: 'Flujo testeado paso a paso · Servicios Técnicos, Talleres, Veterinarias y Corralones',
+        price: 160000,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Flujo real ya probado en oficios, veterinarias y corralones: Paso 1) Recibe audio, foto de la falla, lista manuscrita de materiales o datos de la mascota (peso, raza, primera vez). Paso 2) Calcula presupuestos exactos en PDF con flete o coordina visitas a domicilio pidiendo la ubicación GPS exacta por botón. Paso 3) Deja cada visita o entrega ordenada en el calendario visual y hace seguimiento automático para que ningún presupuesto quede olvidado.',
+      },
+      {
+        sku: 'FLUJO-RUBRO-A-MEDIDA',
+        title: 'Adaptación para cualquier otro rubro no precargado',
+        price: 160000,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'EskalApp se adapta a cualquier comercio, taller, clínica, distribuidora o emprendimiento que atienda por WhatsApp: Paso 1) Cargamos tus servicios, precios y reglas reales. Paso 2) Personalizamos el tono y el criterio del agente a tu gusto. Paso 3) Automatizamos respuestas, pedidos o agenda con supervisión tuya en todo momento. Si el cliente consulta por un caso muy específico, ofrecer agendar una demo corta para ver en detalle cómo se implementaría.',
+      },
       {
         sku: 'PILOTO-20D',
         title: 'Piloto 20 días gratis con experiencia completa',
@@ -253,7 +316,7 @@ const DEMO_VERTICAL_PRESETS = {
         stock: 999,
         currency: 'ARS',
         type: 'product',
-        desc: 'Abono mensual $160.000 ARS (Factura C; o $150.000 + IVA en Factura A). Implementación única $240.000. Ideal para comercios con catálogo, barberías (Fila Virtual), estética, uñas, consultorios, veterinarias y técnicos. Equivale a $5.333/día: se paga solo recuperando 6 a 9 turnos o ventas al mes.',
+        desc: 'Abono mensual $160.000 ARS (Factura C; o $150.000 + IVA en Factura A). Implementación única $240.000. Ideal para comercios con catálogo, barberías (Fila Virtual), estética, uñas, consultorios, veterinarias y técnicos. Equivale a $5.333 por día: se paga solo recuperando 6 a 9 turnos o ventas al mes.',
       },
       {
         sku: 'PLAN-PRO',
@@ -262,7 +325,7 @@ const DEMO_VERTICAL_PRESETS = {
         stock: 999,
         currency: 'ARS',
         type: 'product',
-        desc: 'Abono mensual $295.000 ARS (Factura C; o $280.000 + IVA en Factura A). Implementación única $500.000. Incluye todo Base + Instagram DM y Messenger + módulos Pro: Inmobiliarias (CRM Kanban, Score BANT, Radar de Cartera Dormida, Ficha PDF y Carpeta OCR alquileres), Gastronomía (Comandas KDS, Mesas QR, PIN diario y antifraude de transferencias) y Estudios Jurídicos (Expedientes y Cédulas PDF).',
+        desc: 'Abono mensual $295.000 ARS (Factura C; o $280.000 + IVA en Factura A). Implementación única $500.000. Incluye todo Base + Instagram y Facebook Messenger + módulos avanzados: Inmobiliarias (panel por etapas, calificación, Radar de cartera, Fichas PDF y lectura de recibos), Gastronomía (pantalla de cocina, Mesas QR, PIN diario y antifraude de transferencias) y Estudios Jurídicos (Expedientes y Cédulas).',
       },
       {
         sku: 'PLAN-ENT',
@@ -271,7 +334,7 @@ const DEMO_VERTICAL_PRESETS = {
         stock: 999,
         currency: 'ARS',
         type: 'product',
-        desc: 'Abono mensual $595.000 ARS (Factura C; o $565.000 + IVA en Factura A). Implementación única $1.195.000. Para desarrolladoras, clínicas, cadenas o equipos multi-asesor con ruleta de asignación, alertas SLA, analíticas de equipo y flujos a medida.',
+        desc: 'Abono mensual $595.000 ARS (Factura C; o $565.000 + IVA en Factura A). Implementación única $1.195.000. Para desarrolladoras, clínicas, cadenas o equipos multi-asesor con reparto automático de consultas, alertas de demora, analíticas de equipo y flujos a medida.',
       },
       {
         sku: 'POL-ACTUALIZACION',
@@ -281,51 +344,6 @@ const DEMO_VERTICAL_PRESETS = {
         currency: 'ARS',
         type: 'policy',
         desc: 'Descuentos por pago adelantado: 10% Trimestral, 15% Semestral, 20% Anual. Actualización mensual: IPC INDEC en Plan Base; referencia USD (USD 149 Pro / USD 299 Enterprise) con gatillo solo si supera 4% mensual. Infraestructura en la nube, seguridad, WhatsApp oficial y soporte incluidos llave en mano (a diferencia de bots de pago único que obligan a pagar servidores, APIs y técnicos aparte). Mensajes iniciados por clientes en ventana 24 hs son $0 en Meta; plantillas masivas fuera de 24 hs van directo a la tarjeta Meta del cliente sin recargo nuestro.',
-      },
-      {
-        sku: 'DOLOR-ROPA-CATALOGO',
-        title: 'Solución para Ropa, Bazar y Venta por Catálogo de WhatsApp',
-        price: 160000,
-        stock: 999,
-        currency: 'ARS',
-        type: 'policy',
-        desc: 'Resuelve el caos de preguntas repetidas de talles, colores, stock y envíos. Cargamos tu catálogo desde Excel o una foto de tu lista; el agente responde 24/7 con fotos reales, arma totales por menor o mayor, registra el pedido y retoma ventas frías automáticamente.',
-      },
-      {
-        sku: 'DOLOR-GASTRO',
-        title: 'Solución para Pizzerías, Rotiserías y Gastronomía',
-        price: 295000,
-        stock: 999,
-        currency: 'ARS',
-        type: 'policy',
-        desc: 'Ordena pedidos de WhatsApp, mostrador y salón al mismo tiempo: Comandas KDS con timbre e impresión térmica 80/58mm, control antifraude de transferencias (nada entra a cocina sin tu OK), PIN diario anti-pedidos falsos en Carta QR de mesas y Fila Virtual en puerta cuando no hay mesas libres.',
-      },
-      {
-        sku: 'DOLOR-ESTETICA-BARBER',
-        title: 'Solución para Estética, Uñas, Barberías, Salud y Veterinarias',
-        price: 160000,
-        stock: 999,
-        currency: 'ARS',
-        type: 'policy',
-        desc: 'Atiende mientras tenés las manos ocupadas: responde precios y diseños (incluso por foto), agenda turnos en calendario visual o maneja Fila Virtual en puerta, envía recordatorios 24h y 2h con confirmación para cortar el ausentismo y potencia tus reseñas 5 estrellas en Google Maps.',
-      },
-      {
-        sku: 'DOLOR-INMO-LEGAL',
-        title: 'Solución para Inmobiliarias, Desarrolladoras y Estudios Jurídicos',
-        price: 295000,
-        stock: 999,
-        currency: 'ARS',
-        type: 'policy',
-        desc: 'En inmobiliarias: precalifica interesados 24/7 con Score BANT, envía Ficha Comercial PDF con cuotas, cruza propiedades nuevas contra cartera dormida (Radar) y revisa carpetas de alquiler por OCR. En estudios jurídicos: clasifica consultas, gestiona citas/entrevistas y alerta vencimientos de cédulas PDF.',
-      },
-      {
-        sku: 'DOLOR-TECNICOS-CORRALON',
-        title: 'Solución para Servicios Técnicos, Talleres y Corralones',
-        price: 160000,
-        stock: 999,
-        currency: 'ARS',
-        type: 'policy',
-        desc: 'Para técnicos y oficios: coordina visitas a domicilio pidiendo ubicación GPS y foto de la falla. Para corralones y mayoristas: lee listas manuscritas por foto, calcula bolsas/bolsones/fletes sin errores y adjunta presupuesto oficial en PDF listo para aprobar.',
       },
     ],
   },
@@ -877,8 +895,11 @@ export async function onRequestPost({ request, env }) {
 
     // 1b. Probar voz personalizada en vivo desde el panel (sin enviar WhatsApp)
     if (action === 'preview_voice') {
+      const isPromotorPreview = String(tenant.vertical || '').toLowerCase() === 'eskalapp_promotor';
       const sampleRaw = String(body.sampleText || '').trim().slice(0, 320)
-        || `¡Hola! ¿Cómo andás? Te cuento que en ${tenant.name || 'nuestro local'} estamos para ayudarte con lo que necesites. Contame qué tenés en mente y lo vamos viendo juntos.`;
+        || (isPromotorPreview
+          ? '¡Hola! ¿Cómo andás? Soy el asistente de EskalApp. Contame de qué rubro es tu negocio y cómo es hoy tu día a día con los mensajes, así te muestro cómo podríamos ordenarlo juntos.'
+          : `¡Hola! ¿Cómo andás? Te cuento que en ${tenant.name || 'nuestro local'} estamos para ayudarte con lo que necesites. Contame qué tenés en mente y lo vamos viendo juntos.`);
       const speechText = cleanTextForSpeech([sampleRaw]);
       const ttsRes = await synthesizeSpeech(env, speechText, {
         provider: ['elevenlabs', 'openai'].includes(body.ttsProvider) ? body.ttsProvider : (tenant.agent_config?.tone?.tts_provider || env.TTS_PROVIDER || 'elevenlabs'),
@@ -1461,3 +1482,4 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: err.message || 'Error ejecutando acción' }, 500);
   }
 }
+Confirming successful code generation
