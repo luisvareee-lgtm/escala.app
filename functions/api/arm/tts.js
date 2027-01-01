@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.0
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.1
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -381,6 +381,13 @@ export function normalizeBrandPronunciation(rawText) {
   // Evitar cortes secos de 2 palabras antes de "las veinticuatro horas" o después de "Mirá."
   t = t.replace(/\b([Mm]irá)\.\s+/g, '$1, ');
   t = t.replace(/\b(al\s+toque)\.\s+(las\s+veinticuatro\s+horas)\b/gi, '$1, $2');
+
+  // 11. Pronunciación de fuentes si el cliente las pide y limpieza anti-duplicación de muletillas
+  t = t.replace(/\bKantar\b/gi, 'Kántar');
+  t = t.replace(/\bGartner\b/gi, 'Gártner');
+  t = t.replace(/\b([Cc]laro),\s+(te\s+(?:re\s+)?entiendo),\s+claro\b/g, '$1, $2,');
+  t = t.replace(/\b([Oo]bvio),\s+(te\s+(?:re\s+)?entiendo),\s+obvio\b/g, '$1, $2,');
+  t = t.replace(/\b([Cc]laro)\s*,\s*claro\b/g, '$1');
 
   return t;
 }
