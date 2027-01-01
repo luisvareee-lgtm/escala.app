@@ -24,6 +24,7 @@ import {
 import { sendMetaCapiEvent } from './meta-capi.js';
 import { buildPropertySheetPdf, getInmoConfig, pickNextAdvisorForOperation } from './inmo.js';
 import { buildQuotePdfBuffer } from './quote-pdf.js';
+import { buildEskalappProposalPdf, sendProposalByEmail } from './proposal-pdf.js';
 import { computeTableToken } from './mesa.js';
 import { isValidUuid, phonesMatch, sanitizePostgrestToken } from './security.js';
 import { pushCalendarWebhook } from './calendar-feed.js';
@@ -39,7 +40,14 @@ import {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROCESSING_PREFIX = '[Procesando ';
-const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal', 'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora', 'propiedades']);
+const APPOINTMENT_VERTICALS = new Set(['veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos', 'estudio_juridico', 'juridico', 'abogados', 'legal', 'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora', 'propiedades', 'eskalapp_promotor', 'promotor']);
+
+function isPromotorTenant(tenant) {
+  if (!tenant) return false;
+  const v = String(tenant.vertical || '').toLowerCase().trim();
+  const full = `${v} ${tenant.name || ''} ${tenant.slug || ''}`.toLowerCase();
+  return v === 'eskalapp_promotor' || /eskalapp[_\s-]*(promot|showroom|ventas)|promotor[_\s-]*eskalapp/.test(full);
+}
 
 function hasRealCustomerName(name) {
   const s = String(name || '').trim();
@@ -55,7 +63,7 @@ function isAppointmentsEnabled(tenant) {
   // Candado estricto: nunca activar agenda programada en gastronomía, corralón, bazar NI en locales con Fila Virtual activa
   if (NON_AGENDA_RE.test(vertical) || (getEnabledModules(tenant)?.kitchen_kds === true)) return false;
   if (isVirtualQueueEnabled(tenant)) return false;
-  if (APPOINTMENT_VERTICALS.has(vertical)) return true;
+  if (isPromotorTenant(tenant) || APPOINTMENT_VERTICALS.has(vertical)) return true;
   if (AGENDA_HINT_RE.test(vertical) || AGENDA_HINT_RE.test(nameAndSlug)) return true;
   const rawMods = tenant.modules && typeof tenant.modules === 'object' ? tenant.modules : {};
   if (rawMods.appointments === true) return true;
@@ -307,6 +315,9 @@ function formatArDateTimeLabel(isoStr) {
 function getBookingTerm(tenant, serviceMode = 'in_shop') {
   if (serviceMode === 'on_site') {
     return { noun: 'visita', article: 'la visita', poss: 'tu visita', btn: 'Confirmar visita', confirmed: '¡Visita confirmada!' };
+  }
+  if (isPromotorTenant(tenant)) {
+    return { noun: 'demo', article: 'la entrevista de demo', poss: 'tu entrevista de demo', btn: 'Confirmar demo', confirmed: '¡Demo confirmada!' };
   }
   if (isInmoTenant(tenant) || isLegalTenant(tenant)) {
     return { noun: 'cita', article: 'la cita', poss: 'tu cita', btn: 'Confirmar cita', confirmed: '¡Cita confirmada!' };
@@ -679,6 +690,57 @@ async function findAndLinkOrderForProof(env, {
 }
 
 
+
+async function sendPromotorOwnerAlert(env, tenant, {
+  title = 'PROSPECTO ESKALAPP',
+  leadName = 'Interesado',
+  leadPhone = '',
+  businessVertical = '',
+  recommendedPlan = '',
+  painSummary = '',
+  prospectEmail = '',
+  demoWhen = '',
+  channelNote = '',
+} = {}) {
+  const targetWa = String(tenant?.owner_whatsapp || env.OWNER_ALERT_WA || '').replace(/\D/g, '');
+  const phoneNumberId = String(tenant?.wa_phone_number_id || env.WA_PHONE_NUMBER_ID || '').trim();
+  const accessToken = String(tenant?.wa_access_token || env.WA_ACCESS_TOKEN || '').trim();
+  if (!targetWa || !phoneNumberId || !accessToken) return false;
+
+  const cleanLead = String(leadPhone || '').replace(/\D/g, '');
+  const bodyText = [
+    `🚀 *${title}* — ${tenant.name || 'EskalApp'}`,
+    `👤 *${leadName}*${cleanLead ? ` · ${cleanLead}` : ''}`,
+    businessVertical ? `🏪 Rubro: *${businessVertical}*` : '',
+    recommendedPlan ? `💼 Plan sugerido: *${recommendedPlan}*` : '',
+    painSummary ? `🎯 Dolor: ${painSummary}` : '',
+    prospectEmail ? `✉️ Email: ${prospectEmail}` : '',
+    demoWhen ? `📅 Demo agendada: *${demoWhen}*` : '',
+    channelNote ? `📄 ${channelNote}` : '',
+    cleanLead && !String(leadPhone).startsWith('manual_') ? `👉 Abrir chat: https://wa.me/${cleanLead}` : '',
+  ].filter(Boolean).join('\n');
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: targetWa,
+          type: 'text',
+          text: { body: bodyText.slice(0, 1200) },
+        }),
+      },
+      5500
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function sendInmoAdvisorWaAlert(env, tenant, {
   title = 'LEAD CALIFICADO',
   leadName = 'Interesado',
@@ -816,6 +878,12 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     type: 'number',
     description: 'Duración estimada en minutos del servicio/diseño (ej: 45, 60, 75 o 90).',
   };
+  if (isPromotorTenant(tenant)) {
+    slotProperties.rubro_negocio = { type: 'string', description: 'Rubro o tipo de negocio del prospecto (ej: Tienda de ropa, Pizzería, Barbería, Inmobiliaria).' };
+    slotProperties.dolor_principal = { type: 'string', description: 'Cuello de botella principal mencionado por el comerciante.' };
+    slotProperties.plan_sugerido = { type: 'string', enum: ['Base', 'Profesional', 'Enterprise'], description: 'Plan de EskalApp recomendado según su necesidad.' };
+    slotProperties.email_prospecto = { type: 'string', description: 'Correo electrónico del prospecto si lo compartió para recibir la propuesta PDF.' };
+  }
   if (isInmoTenant(tenant)) {
     slotProperties.operacion = { type: 'string', enum: ['venta', 'pozo', 'alquiler', 'tasacion'], description: 'Tipo de operación buscada.' };
     slotProperties.presupuesto_usd = { type: 'number', description: 'Presupuesto numérico aproximado del cliente (en USD para compra/pozo o ARS para alquiler).' };
@@ -947,6 +1015,33 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
         },
       });
     }
+  }
+
+  if (isPromotorTenant(tenant)) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'send_commercial_proposal',
+        description:
+          'Genera la Propuesta Comercial ejecutiva de 1 página en PDF (con el piloto de 20 días gratis, los planes Base $160.000 / Pro $295.000 / Enterprise $595.000 ARS y política de actualización) adaptada al rubro del prospecto, y la envía automáticamente por WhatsApp y/o por correo electrónico. INVOCALA al final de la charla cuando detectes interés real, te pidan presupuesto/propuesta o te dejen su mail.',
+        parameters: {
+          type: 'object',
+          properties: {
+            delivery_channel: {
+              type: 'string',
+              enum: ['whatsapp', 'email', 'both'],
+              description: 'Dónde entregar la propuesta PDF: whatsapp (por defecto si está en WA), email (si pidió por correo y pasó su mail), o both (ambos).',
+            },
+            prospect_name: { type: 'string', description: 'Nombre del comerciante o dueño si lo indicó.' },
+            business_vertical: { type: 'string', description: 'Rubro del negocio (ej: Negocio de ropa, Pizzería, Estética, Inmobiliaria).' },
+            recommended_plan: { type: 'string', enum: ['Base', 'Profesional', 'Enterprise'], description: 'Plan recomendado según lo relevado.' },
+            pain_summary: { type: 'string', description: 'Resumen de 1 línea del problema principal que quiere resolver.' },
+            prospect_email: { type: 'string', description: 'Correo electrónico del prospecto (obligatorio si delivery_channel es email o both).' },
+          },
+          required: ['business_vertical', 'recommended_plan'],
+        },
+      },
+    });
   }
 
   tools.push({
@@ -1280,7 +1375,7 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     },
   });
 
-  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min', ...(isInmoTenant(tenant) ? ['operacion', 'presupuesto_usd', 'moneda_presupuesto', 'anticipo_disponible', 'zona_interes', 'tipologia_ambientes', 'plazo_compra', 'decisor', 'propiedad_interes', 'es_inversor'] : [])])] };
+  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min', ...(isPromotorTenant(tenant) ? ['rubro_negocio', 'dolor_principal', 'plan_sugerido', 'email_prospecto', 'propuesta_enviada_at'] : []), ...(isInmoTenant(tenant) ? ['operacion', 'presupuesto_usd', 'moneda_presupuesto', 'anticipo_disponible', 'zona_interes', 'tipologia_ambientes', 'plazo_compra', 'decisor', 'propiedad_interes', 'es_inversor'] : [])])] };
 }
 
 async function supabaseRest(env, table, { method = 'GET', params = null, body = null, prefer = null } = {}) {
@@ -1694,6 +1789,110 @@ async function executeArmTool(env, toolName, args, ctx) {
       filename: pdf.filename,
       instruction:
         `Presupuesto PDF (${pdf.quoteNumber}) generado y encolado para enviarse automáticamente por WhatsApp debajo de tu mensaje. Mencioná brevemente el total (${formatMoney(calc.grandTotal, calc.currency)}) y avisá que le adjuntás el PDF oficial listo para reenviar o confirmar.`,
+    });
+  }
+
+  if (toolName === 'send_commercial_proposal') {
+    if (!isPromotorTenant(ctx.tenant)) {
+      return JSON.stringify({ ok: false, error: 'Herramienta exclusiva para el agente EskalApp Promotor.' });
+    }
+    const delivery = ['whatsapp', 'email', 'both'].includes(args.delivery_channel) ? args.delivery_channel : 'whatsapp';
+    const prospectName = String(args.prospect_name || ctx.contact?.full_name || 'Emprendedor').trim();
+    const businessVertical = String(args.business_vertical || ctx.collectedSlots?.rubro_negocio || 'Tu negocio').trim();
+    const recommendedPlan = ['Base', 'Profesional', 'Enterprise'].includes(args.recommended_plan)
+      ? args.recommended_plan
+      : (ctx.collectedSlots?.plan_sugerido || 'Profesional');
+    const painSummary = String(args.pain_summary || ctx.collectedSlots?.dolor_principal || '').trim().slice(0, 220);
+    const prospectEmail = String(args.prospect_email || ctx.collectedSlots?.email_prospecto || '').trim().toLowerCase();
+
+    const pdf = buildEskalappProposalPdf({
+      prospectName,
+      businessVertical,
+      recommendedPlan,
+      painSummary,
+      contactWhatsapp: ctx.tenant?.owner_whatsapp || '',
+      website: 'eskalapp.com',
+    });
+
+    const isWaChannel = (ctx.channel || 'whatsapp') === 'whatsapp';
+    let sentWa = false;
+    let sentEmail = false;
+    let emailNote = '';
+
+    if (isWaChannel && (delivery === 'whatsapp' || delivery === 'both')) {
+      ctx.documentPayload = pdf;
+      sentWa = true;
+    }
+
+    if (delivery === 'email' || delivery === 'both') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(prospectEmail)) {
+        return JSON.stringify({
+          ok: false,
+          needs_email: true,
+          instruction: 'Pedile amablemente su dirección de correo electrónico para enviársela por mail (o decile que se la podés adjuntar ahora mismo por WhatsApp).',
+        });
+      }
+      const mailRes = await sendProposalByEmail(env, {
+        toEmail: prospectEmail,
+        prospectName,
+        businessVertical,
+        recommendedPlan,
+        pdfBytes: pdf.buffer,
+        filename: pdf.filename,
+      });
+      if (mailRes.ok) {
+        sentEmail = true;
+        emailNote = `Enviada por email a ${prospectEmail}`;
+      } else {
+        // Fallback seguro: si aún no está cargada RESEND_API_KEY, adjuntar por WhatsApp y alertar al dueño para reenvío por mail
+        if (isWaChannel && !ctx.documentPayload) {
+          ctx.documentPayload = pdf;
+          sentWa = true;
+        }
+        emailNote = `Email registrado (${prospectEmail}) · pendiente envío por correo (adjuntado por WA)`;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    ctx.collectedSlots = {
+      ...(ctx.collectedSlots || {}),
+      rubro_negocio: businessVertical,
+      plan_sugerido: recommendedPlan,
+      ...(painSummary ? { dolor_principal: painSummary } : {}),
+      ...(prospectEmail ? { email_prospecto: prospectEmail } : {}),
+      propuesta_enviada_at: nowIso,
+    };
+    await supabaseRest(env, 'arm_conversations', {
+      method: 'PATCH',
+      params: { id: `eq.${ctx.conversationId}` },
+      body: { collected_slots: ctx.collectedSlots, updated_at: nowIso },
+    }).catch(() => {});
+
+    // Registrar aviso informativo en bandeja + alerta al dueño por WhatsApp sin pausar al agente
+    await sendPromotorOwnerAlert(env, ctx.tenant, {
+      title: 'PROPUESTA PDF ENVIADA (INTERÉS REAL)',
+      leadName: prospectName,
+      leadPhone: ctx.externalUserId,
+      businessVertical,
+      recommendedPlan,
+      painSummary,
+      prospectEmail,
+      channelNote: sentEmail && sentWa
+        ? `PDF enviado por WhatsApp y Email (${prospectEmail})`
+        : (sentEmail ? emailNote : (sentWa ? 'PDF adjuntado por WhatsApp' : emailNote)),
+    }).catch(() => {});
+
+    return JSON.stringify({
+      ok: true,
+      filename: pdf.filename,
+      sent_whatsapp: sentWa,
+      sent_email: sentEmail,
+      prospect_email: prospectEmail || null,
+      instruction: sentEmail && sentWa
+        ? `Listo: la propuesta comercial PDF ya salió por correo a ${prospectEmail} y también va adjunta acá por WhatsApp. Invitalo ahora a elegir un horario para la demo de 15 minutos usando get_available_slots.`
+        : (sentEmail
+            ? `Listo: la propuesta comercial PDF ya fue enviada por correo a ${prospectEmail}. Invitalo a agendar una demo de 15 minutos con get_available_slots.`
+            : `Listo: la propuesta comercial PDF quedó adjunta automáticamente acá por WhatsApp${prospectEmail ? ` (y anotamos su mail ${prospectEmail} para el equipo)` : ''}. Comentale brevemente que ahí tiene el piloto de 20 días gratis y los planes, y preguntale si quiere elegir horario para una demo de 15 minutos (get_available_slots).`),
     });
   }
 
@@ -3069,7 +3268,14 @@ ${JSON.stringify(config?.qualification || {})}
 
 REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
-- Si un producto o categoría entera NO figura en search_knowledge, decí claramente que no lo trabajan/no figura disponible.
+${isPromotorTenant(tenant)
+  ? `- MODO PROMOTOR ESKALAPP (VENTAS, SIMULACRO Y CIERRE):
+  1) NUNCA digas que "no trabajamos ese rubro" si un comerciante nombra una actividad que no figura en el catálogo (ej: bicicletería, ferretería, farmacia, repuestos, ropa). EskalApp ARM se adapta a cualquier rubro que atienda por WhatsApp.
+  2) Cuando expliques cómo funciona, remarcá de forma natural que el agente se personaliza al gusto del dueño, responde con el criterio y la lógica real de su negocio y se adapta a su forma de trabajar (sin tecnicismos complejos).
+  3) MODO SIMULACRO EN VIVO: si te piden probar cómo atendería a un cliente suyo, respondé en personaje durante 1-2 turnos usando un valor de ejemplo claramente aclarado ("usando un valor de ejemplo hasta cargar tu lista real"), y cerrá invitando a probar el piloto de 20 días gratis.
+  4) PLANES EN ARS Y PILOTO: recordá usar los valores exactos de search_knowledge (Base $160.000/mes, Profesional $295.000/mes, Enterprise $595.000/mes, Piloto 20 días gratis sin compromiso ni costos ocultos).
+  5) CIERRE CON PDF + DEMO: apenas notes interés real (pide precios, pregunta cómo arrancar, muestra entusiasmo o quiere compartirlo con un socio), ofrecé y ejecutá "send_commercial_proposal" para mandarle el PDF personalizado por WhatsApp o por mail (si elige mail, pedile su correo), y luego ejecutá "get_available_slots" para mostrarle los horarios libres de una entrevista de demo de 15 minutos.`
+  : '- Si un producto o categoría entera NO figura en search_knowledge, decí claramente que no lo trabajan/no figura disponible.'}
 ${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.custom_instructions}` : ''}
 
 DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
@@ -4328,6 +4534,28 @@ export async function runArmOrchestrator(env, input) {
         body: { status: 'confirmed', updated_at: nowIso },
       });
       await pushCalendarWebhook(tenant, 'confirmed', { ...ap, status: 'confirmed' }).catch(() => {});
+      if (isPromotorTenant(tenant)) {
+        await sendPromotorOwnerAlert(env, tenant, {
+          title: 'DEMO AGENDADA Y CONFIRMADA',
+          leadName: ap.customer_name || contact.full_name || 'Prospecto',
+          leadPhone: input.externalUserId,
+          businessVertical: currentSlots.rubro_negocio || ap.service_title || '',
+          recommendedPlan: currentSlots.plan_sugerido || '',
+          painSummary: currentSlots.dolor_principal || ap.notes || '',
+          prospectEmail: currentSlots.email_prospecto || '',
+          demoWhen: formatArDateTimeLabel(ap.starts_at),
+        }).catch(() => {});
+        await supabaseRest(env, 'arm_handoffs', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'amarillo',
+            reason: 'demo_agendada',
+            summary_3_lines: `Demo confirmada: ${ap.customer_name || 'Prospecto'} (${currentSlots.rubro_negocio || ap.service_title}) · ${formatArDateTimeLabel(ap.starts_at)}${currentSlots.dolor_principal ? ` · Dolor: ${currentSlots.dolor_principal}` : ''}`.slice(0, 420),
+          },
+        }).catch(() => {});
+      }
       let inmoCrmLocked = currentSlots.inmo_crm;
       if (isInmoTenant(tenant)) {
         const crm = currentSlots.inmo_crm && typeof currentSlots.inmo_crm === 'object' ? { ...currentSlots.inmo_crm } : {};
@@ -4829,7 +5057,9 @@ export async function runArmOrchestrator(env, input) {
         ? `¡Listo! Registré tu pedido *#${toolCtx.lastOrderNumber}* pendiente de pago. Apenas envíes el comprobante y lo confirmemos, pasa directo a cocina.`
         : `¡Listo! Tu pedido *#${toolCtx.lastOrderNumber}* ya quedó confirmado y en marcha. Cualquier novedad avisame por acá.`;
     } else if (toolCtx.documentPayload) {
-      finalReply = '¡Listo! Ahí te adjunté el presupuesto oficial en PDF con todo el detalle.';
+      finalReply = isPromotorTenant(tenant)
+        ? '¡Listo! Ahí te adjunté la propuesta comercial en PDF con el detalle del piloto de 20 días gratis y los planes. ¿Querés que te pase horarios para una demo de 15 minutos?'
+        : '¡Listo! Ahí te adjunté el presupuesto oficial en PDF con todo el detalle.';
     } else if (toolCtx.lastAppointmentId) {
       finalReply = '¡Listo! Tu turno ya quedó registrado en nuestra agenda. Cualquier cambio avisame por acá.';
     } else if (toolCtx.interactivePayload) {

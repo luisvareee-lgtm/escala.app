@@ -22,7 +22,15 @@ const APPOINTMENT_VERTICALS = new Set([
   'veterinaria', 'estetica', 'servicios', 'salud', 'odontologia', 'alquileres', 'eventos',
   'inmobiliaria', 'inmobiliarias', 'real_estate', 'desarrolladora', 'propiedades',
   'estudio_juridico', 'juridico', 'abogados', 'legal',
+  'eskalapp_promotor', 'promotor',
 ]);
+
+function isPromotorTenant(tenant) {
+  if (!tenant) return false;
+  const v = String(tenant.vertical || '').toLowerCase().trim();
+  const full = `${v} ${tenant.name || ''} ${tenant.slug || ''}`.toLowerCase();
+  return v === 'eskalapp_promotor' || /eskalapp[_\s-]*(promot|showroom|ventas)|promotor[_\s-]*eskalapp/.test(full);
+}
 const REACTIVATION_DAYS_BY_SUB = {
   salud: 180,
   estetica: 30,
@@ -51,6 +59,14 @@ function getCronBookingVocab(tenant, mode = 'in_shop') {
       noun: 'visita',
       poss: 'tu visita',
       fallbackService: 'Visita técnica',
+    };
+  }
+  if (isPromotorTenant(tenant)) {
+    return {
+      sub: 'promotor',
+      noun: 'demo',
+      poss: 'tu entrevista de demo',
+      fallbackService: 'Entrevista de Demo EskalApp',
     };
   }
   if (isInmoTenant(tenant)) {
@@ -279,6 +295,10 @@ async function runForTenant(env, tenant, { dryRun = false } = {}) {
           bodyText = is2hSlot
             ? `Hola ${ap.customer_name}, en un ratito pasamos por tu domicilio (*${whenLabel}*) por ${ap.service_title}. ¿Nos confirmás si estás disponible?`
             : `Hola ${ap.customer_name}, te recordamos la visita a tu domicilio de ${tenant.name} el *${whenLabel}* por ${ap.service_title}. ¿Confirmás disponibilidad?`;
+        } else if (vocab.noun === 'demo') {
+          bodyText = is2hSlot
+            ? `Hola ${ap.customer_name}, te recordamos nuestra demo de EskalApp hoy a las *${whenLabel}* (${ap.service_title}). ¿Confirmás que nos conectamos?`
+            : `Hola ${ap.customer_name}, te recordamos tu entrevista de demo con EskalApp para el *${whenLabel}* (${ap.service_title}). ¿Nos confirmás asistencia?`;
         } else if (vocab.noun === 'cita') {
           bodyText = is2hSlot
             ? `Hola ${ap.customer_name}, te recordamos tu cita hoy con ${tenant.name} (*${whenLabel}* · ${ap.service_title}). ¿Confirmás asistencia?`
@@ -396,6 +416,9 @@ async function runForTenant(env, tenant, { dryRun = false } = {}) {
       let followText = '';
       if (mode === 'on_site') {
         followText = `Hola${greetingName}, ¿cómo va? Te escribo por tu consulta en ${tenant.name}. Si todavía necesitás coordinar la visita técnica, avisame por acá y te paso los horarios libres.`;
+      } else if (vocab.sub === 'promotor') {
+        const rubroHint = slots.rubro_negocio ? ` para ${slots.rubro_negocio}` : '';
+        followText = `Hola${greetingName}, ¿cómo andás? Te escribo de EskalApp por la consulta que hiciste${rubroHint}. Si querés que te pase la propuesta comercial en PDF (con el piloto de 20 días gratis) o coordinar una demo de 15 minutos, avisame tranquilo por acá.`;
       } else if (vocab.sub === 'inmobiliaria') {
         followText = `Hola${greetingName}, ¿cómo andás? Te escribo por tu consulta con ${tenant.name}. Si te quedó alguna duda sobre las propiedades, querés que te pase la ficha en PDF o coordinar una cita, avisame tranquilo por acá.`;
       } else if (vocab.sub === 'juridico') {
