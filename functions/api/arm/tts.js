@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.3
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.4
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -43,18 +43,147 @@ function clampNumber(val, min, max, fallback) {
   return Math.round(Math.min(max, Math.max(min, n)) * 100) / 100;
 }
 
+const ES_UNITS = ['', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+const ES_UNITS_APOC = ['', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+const ES_TEENS = [
+  'diez', 'once', 'doce', 'trece', 'catorce', 'quince',
+  'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve',
+];
+const ES_TWENTIES = [
+  'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro',
+  'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
+];
+const ES_TWENTIES_APOC = [
+  'veinte', 'veintiún', 'veintidós', 'veintitrés', 'veinticuatro',
+  'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
+];
+const ES_TENS = ['', '', 'veinte', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+const ES_HUNDREDS = [
+  '', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos',
+  'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos',
+];
+
+function threeDigitsToSpanish(n, apocopate = false) {
+  const num = Math.floor(Number(n) || 0);
+  if (num <= 0) return '';
+  if (num === 100) return 'cien';
+
+  const h = Math.floor(num / 100);
+  const rem = num % 100;
+  const parts = [];
+  if (h > 0) parts.push(ES_HUNDREDS[h]);
+
+  if (rem > 0) {
+    if (rem < 10) {
+      parts.push((apocopate ? ES_UNITS_APOC : ES_UNITS)[rem]);
+    } else if (rem < 20) {
+      parts.push(ES_TEENS[rem - 10]);
+    } else if (rem < 30) {
+      parts.push((apocopate ? ES_TWENTIES_APOC : ES_TWENTIES)[rem - 20]);
+    } else {
+      const d = Math.floor(rem / 10);
+      const u = rem % 10;
+      if (u === 0) parts.push(ES_TENS[d]);
+      else parts.push(`${ES_TENS[d]} y ${(apocopate ? ES_UNITS_APOC : ES_UNITS)[u]}`);
+    }
+  }
+  return parts.join(' ');
+}
+
+function intToSpanishWords(n, apocopate = false) {
+  const num = Math.floor(Number(n));
+  if (!Number.isFinite(num) || num < 0) return String(n);
+  if (num === 0) return 'cero';
+  if (num >= 1000000000) return String(num);
+
+  const millions = Math.floor(num / 1000000);
+  const thousands = Math.floor((num % 1000000) / 1000);
+  const rest = num % 1000;
+  const parts = [];
+
+  if (millions > 0) {
+    parts.push(millions === 1 ? 'un millón' : `${threeDigitsToSpanish(millions, true)} millones`);
+  }
+  if (thousands > 0) {
+    parts.push(thousands === 1 ? 'mil' : `${threeDigitsToSpanish(thousands, true)} mil`);
+  }
+  if (rest > 0) {
+    parts.push(threeDigitsToSpanish(rest, apocopate));
+  }
+  return parts.join(' ');
+}
+
+function parseArMoneyNumber(rawNum, hasK = false) {
+  const s = String(rawNum || '').trim();
+  if (!s) return null;
+
+  if (hasK) {
+    const normalized = s.replace(',', '.');
+    const val = Number(normalized);
+    if (!Number.isFinite(val)) return null;
+    return { intPart: Math.round(val * 1000), decPart: null };
+  }
+
+  let intStr = s;
+  let decPart = null;
+
+  if (/^\d{1,3}(?:\.\d{3})*,\d{1,2}$/.test(s) || /^\d+,\d{1,2}$/.test(s)) {
+    const [i, d] = s.split(',');
+    intStr = i.replace(/\./g, '');
+    decPart = d;
+  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(s)) {
+    intStr = s.replace(/\./g, '');
+  } else if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(s)) {
+    const [i, d] = s.split('.');
+    intStr = i.replace(/,/g, '');
+    decPart = d || null;
+  } else if (/^\d+\.\d{1,2}$/.test(s)) {
+    const [i, d] = s.split('.');
+    intStr = i;
+    decPart = d;
+  } else if (/^\d+$/.test(s)) {
+    intStr = s;
+  } else {
+    return null;
+  }
+
+  const intPart = Number(intStr);
+  if (!Number.isFinite(intPart)) return null;
+  return { intPart, decPart };
+}
+
+function formatMoneyToSpanishSpeech(rawNum, currency, hasK = false) {
+  const parsed = parseArMoneyNumber(rawNum, hasK);
+  if (!parsed) return `${rawNum} ${currency === 'USD' ? 'dólares' : 'pesos'}`;
+
+  const { intPart, decPart } = parsed;
+  const words = intToSpanishWords(intPart, true);
+  const isMillionExact = intPart >= 1000000 && intPart % 1000000 === 0;
+  const singular = intPart === 1;
+  const unit = currency === 'USD'
+    ? (singular ? 'dólar' : 'dólares')
+    : (singular ? 'peso' : 'pesos');
+  const prep = isMillionExact ? 'de ' : '';
+
+  if (decPart && Number(decPart) > 0) {
+    const decWords = intToSpanishWords(Number(decPart), false);
+    return `${words} ${prep}${unit} con ${decWords}`;
+  }
+  return `${words} ${prep}${unit}`;
+}
+
 /**
- * Normaliza marcas, siglas y abreviaturas para que ElevenLabs y OpenAI TTS
- * las pronuncien de forma natural en español rioplatense.
+ * Normaliza marcas, precios, siglas y abreviaturas para que ElevenLabs y OpenAI TTS
+ * los pronuncien en español rioplatense natural (sin leer "$" como "dólares").
  */
 export function normalizeBrandPronunciation(rawText) {
   let t = String(rawText || '');
 
-  // 1. Marca EskalApp: evitar lectura inglesa ("Scal-app arm") -> español claro ("Escaláp")
-  t = t.replace(/\bEskalApp\s+ARM\b/gi, 'Escaláp');
-  t = t.replace(/\bEskalApp\b/gi, 'Escaláp');
+  // 1. Dominios y marca EskalApp (dominios primero para no quedar "Escaláp.com")
   t = t.replace(/\beskalapp\.com\b/gi, 'escaláp punto com');
   t = t.replace(/\beskalapp\.app\b/gi, 'escaláp punto ap');
+  t = t.replace(/\bEskalApp\s+ARM\b/gi, 'Escaláp');
+  t = t.replace(/\bEskalApp\b/gi, 'Escaláp');
 
   // 2. Siglas técnicas que suenan robóticas en nota de voz
   t = t.replace(/\b(?:el\s+)?sistema\s+ARM\b/gi, 'el sistema');
@@ -75,7 +204,36 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/\b24\/7\b/g, 'las veinticuatro horas');
   t = t.replace(/\bIA\b/g, 'inteligencia artificial');
 
-  // 3. Monedas y unidades frecuentes
+  // 3. Frecuencias con barra ("$160.000/mes" -> "... por mes")
+  t = t.replace(/(\S)\s*\/\s*mes\b/gi, '$1 por mes');
+  t = t.replace(/(\S)\s*\/\s*d[ií]a\b/gi, '$1 por día');
+  t = t.replace(/(\S)\s*\/\s*hora\b/gi, '$1 por hora');
+  t = t.replace(/(\S)\s*\/\s*a[ñn]o\b/gi, '$1 por año');
+  t = t.replace(/(\S)\s*\/\s*semana\b/gi, '$1 por semana');
+
+  // 4. Montos en dólares explícitos: USD 149, U$S 120.000, US$ 299, 149 USD -> en palabras
+  t = t.replace(
+    /\b(?:USD|U\$S|US\$)\s*(\d(?:[\d.,]*\d)?)(k)?(?:\s*(?:dólares|dolares|dólar|dolar)\b)?/gi,
+    (_, num, k) => formatMoneyToSpanishSpeech(num, 'USD', Boolean(k))
+  );
+  t = t.replace(
+    /\b(\d(?:[\d.,]*\d)?)(k)?\s*(?:USD|U\$S|US\$)\b/gi,
+    (_, num, k) => formatMoneyToSpanishSpeech(num, 'USD', Boolean(k))
+  );
+
+  // 5. Montos en pesos con signo "$": evita que ElevenLabs pronuncie "$" como "dólares" o "dolalero"
+  t = t.replace(
+    /\$\s*(\d(?:[\d.,]*\d)?)(k)?(?:\s*(?:ARS|pesos|peso)\b)?/gi,
+    (_, num, k) => formatMoneyToSpanishSpeech(num, 'ARS', Boolean(k))
+  );
+
+  // 6. Montos en pesos sin signo "$": "160.000 ARS", "295.000 pesos" -> en palabras
+  t = t.replace(
+    /\b(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+)(k)?\s*(?:ARS|pesos)\b/gi,
+    (_, num, k) => formatMoneyToSpanishSpeech(num, 'ARS', Boolean(k))
+  );
+
+  // 7. Remanentes de monedas y unidades frecuentes
   t = t.replace(/\bARS\b/g, 'pesos');
   t = t.replace(/\bUSD\b/g, 'dólares');
   t = t.replace(/\bU\$S\b/gi, 'dólares');
@@ -86,9 +244,9 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/(\d+)\s*m2\b/gi, '$1 metros cuadrados');
   t = t.replace(/(\d+)\s*km\b/gi, '$1 kilómetros');
   t = t.replace(/(\d+)\s*kg\b/gi, '$1 kilos');
-  t = t.replace(/(\d+)\s*h\b/g, '$1 horas');
+  t = t.replace(/(\d+)\s*h\b/gi, '$1 horas');
 
-  // 4. Palabras que suelen sonar forzadas en TTS
+  // 8. Palabras que suelen sonar forzadas en TTS
   t = t.replace(/\bchusmees\b/gi, 'mires tranquilo');
   t = t.replace(/\bchequees\b/gi, 'revises');
 
