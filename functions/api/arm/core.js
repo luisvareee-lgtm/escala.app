@@ -49,22 +49,19 @@ function isPromotorTenant(tenant) {
   return v === 'eskalapp_promotor' || /eskalapp[_\s-]*(promot|showroom|ventas)|promotor[_\s-]*eskalapp/.test(full);
 }
 
-function resolvePromotorDemoTitle(rawTitle = '', slots = {}) {
-  const rubro = String(slots?.rubro_negocio || '').trim()
-    .replace(/^(?:un|una|el|la|mi|negocio\s+de|local\s+de)\s+/i, '')
-    .slice(0, 38)
-    .trim();
-  if (rubro) {
-    const capRubro = rubro[0].toUpperCase() + rubro.slice(1);
-    return `Demo EskalApp · ${capRubro}`.slice(0, 62);
+function buildPromotorCleanDemoTitle(slots = {}, rawTitle = '') {
+  const rubro = String(slots?.rubro_negocio || '').trim().replace(/\s+/g, ' ');
+  if (rubro && rubro.length <= 44 && !/solicita|propuesta|quiere|pide|coordinar/i.test(rubro)) {
+    return `Demo EskalApp · ${rubro}`.slice(0, 68);
   }
-  const cleanRaw = String(rawTitle || '').trim();
+  const cleanRaw = String(rawTitle || '').trim().replace(/\s+/g, ' ');
   if (
     cleanRaw &&
-    cleanRaw.length <= 42 &&
-    !/solicita|propuesta|videollamada|demostraci[oó]n\s+eskalapp|turno|consulta/i.test(cleanRaw)
+    cleanRaw.length <= 44 &&
+    !/^(turno|cita|visita|consulta|demo)$/i.test(cleanRaw) &&
+    !/solicita|propuesta|comercial|videollamada|quiere|pide|coordinar/i.test(cleanRaw)
   ) {
-    return `Demo EskalApp · ${cleanRaw}`.slice(0, 62);
+    return /^demo\b/i.test(cleanRaw) ? cleanRaw.slice(0, 68) : `Demo EskalApp · ${cleanRaw}`.slice(0, 68);
   }
   return 'Demo EskalApp (15 min)';
 }
@@ -240,16 +237,15 @@ function computeAvailableSlots(tenant, bookedAppointments, { daysAhead = 4, dura
   const todayAr = toArgentinaDateParts(nowMs);
   const baseMiddayUtc = Date.UTC(todayAr.year, todayAr.month - 1, todayAr.day, 15, 0, 0); // mediodía AR
 
-  const AR_FIXED_HOLIDAYS_MD = new Set(['01-01', '03-24', '04-02', '05-01', '05-25', '07-09', '12-25']);
-  const blockedDates = new Set(Array.isArray(bh.blocked_dates) ? bh.blocked_dates.map((x) => String(x || '').trim()) : []);
-  const maxScanDays = Math.min(12, safeDays + 3);
-
-  for (let d = 0; d < maxScanDays && slots.length < safeMax; d++) {
+  const blockedDates = new Set(
+    (Array.isArray(bh.blocked_dates) ? bh.blocked_dates : [])
+      .map((x) => String(x || '').trim().slice(0, 10))
+      .filter(Boolean)
+  );
+  for (let d = 0; d < safeDays + blockedDates.size && slots.length < safeMax; d++) {
     const dayParts = toArgentinaDateParts(baseMiddayUtc + d * 86400000);
-    const mdKey = `${pad2(dayParts.month)}-${pad2(dayParts.day)}`;
-    const ymdKey = `${dayParts.year}-${mdKey}`;
-    if (bh.skip_ar_holidays !== false && AR_FIXED_HOLIDAYS_MD.has(mdKey)) continue;
-    if (blockedDates.has(ymdKey) || blockedDates.has(mdKey)) continue;
+    const ymdStr = `${dayParts.year}-${pad2(dayParts.month)}-${pad2(dayParts.day)}`;
+    if (blockedDates.has(ymdStr)) continue;
     const windows = getBusinessWindowsForDay(bh, dayParts.dow);
     if (windows.length === 0) continue;
 
@@ -289,7 +285,7 @@ function computeAvailableSlots(tenant, bookedAppointments, { daysAhead = 4, dura
   return slots;
 }
 
-function buildWhatsAppSlotsInteractive(tenantName, serviceLabel, slots, { isPromotor = false } = {}) {
+function buildWhatsAppSlotsInteractive(tenantName, serviceLabel, slots, isPromotor = false) {
   if (!Array.isArray(slots) || slots.length === 0) return null;
   const limited = slots.slice(0, 10);
 
@@ -313,7 +309,9 @@ function buildWhatsAppSlotsInteractive(tenantName, serviceLabel, slots, { isProm
 
   const cleanService = String(serviceLabel || '').trim();
   const bodyText = isPromotor
-    ? `Tocá el botón para elegir el día y horario de tu ${cleanService || 'demo de 15 minutos con EskalApp'}:`
+    ? (cleanService
+        ? `Tocá el botón para elegir el día y horario de tu ${cleanService}:`
+        : 'Tocá el botón para elegir el día y horario que mejor te quede para la demo de EskalApp:')
     : (cleanService
         ? `Tocá el botón para elegir el horario de ${cleanService} en ${tenantName}:`
         : `Tocá el botón para elegir el día y horario que mejor te quede en ${tenantName}:`);
@@ -361,7 +359,7 @@ function getBookingTerm(tenant, serviceMode = 'in_shop') {
 
 function buildConfirmButtonsInteractive(appointmentId, whenLabel, serviceLabel, serviceMode = 'in_shop', tenant = null) {
   const bt = getBookingTerm(tenant, serviceMode);
-  const isFem = bt.noun === 'demo' || bt.noun === 'visita' || bt.noun === 'cita' || bt.noun === 'reserva';
+  const isFem = bt.noun === 'visita' || bt.noun === 'cita' || bt.noun === 'reserva' || bt.noun === 'demo';
   const srv = String(serviceLabel || bt.poss).trim();
   const btnTitle = bt.btn;
   const bodyTxt = serviceMode === 'on_site'
@@ -1053,7 +1051,7 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
       function: {
         name: 'send_commercial_proposal',
         description:
-          'Genera la Propuesta Comercial ejecutiva de 1 página en PDF (piloto de 20 días gratis y planes Base $160.000 / Pro $295.000 / Enterprise $595.000 ARS) adaptada al rubro del prospecto y la envía por WhatsApp y/o correo electrónico. REGLA ANTI-APURO: NO la invoques en los primeros mensajes ni si el usuario pidió ir despacio o solo está consultando cómo funciona. Invocala únicamente cuando el prospecto pida precios, pida la propuesta/PDF, deje su mail o confirme que quiere avanzar.',
+          'Genera la Propuesta Comercial ejecutiva de 1 página en PDF (con el piloto de 20 días gratis, los planes Base $160.000 / Pro $295.000 / Enterprise $595.000 ARS y política de actualización) adaptada al rubro del prospecto, y la envía automáticamente por WhatsApp y/o por correo electrónico. INVOCALA al final de la charla cuando detectes interés real, te pidan presupuesto/propuesta o te dejen su mail.',
         parameters: {
           type: 'object',
           properties: {
@@ -2400,6 +2398,2803 @@ async function executeArmTool(env, toolName, args, ctx) {
   // NUEVA HERRAMIENTA v24: Leer disponibilidad real de arm_appointments + armar Lista Interactiva WhatsApp
   if (toolName === 'get_available_slots') {
     if (!ctx.appointmentsEnabled) {
-      return JSON.stringify({ ok: false, note: 'El módulo de agenda no correspond
-La vista previa solo muestra la primera parte del archivo Descárgalo para ver el resto.
-Confirming successful code generation
+      return JSON.stringify({ ok: false, note: 'El módulo de agenda no corresponde a este rubro.' });
+    }
+
+    // Candado condicional BANT para Inmobiliarias (v52): si está activo y el presupuesto no alcanza el mínimo, NO mostrar horarios todavía
+    if (isInmoTenant(ctx.tenant)) {
+      const ic = ctx.tenant?.agent_config?.inmo_config || {};
+      const crm = ctx.collectedSlots?.inmo_crm || {};
+      const op = String(crm.operation || ctx.collectedSlots?.operacion || 'venta').toLowerCase();
+      if (ic.require_bant_for_visit !== false && op !== 'tasacion') {
+        const bud = Number(crm.budget || 0);
+        if (bud > 0 && crm.meets_floor === false) {
+          return JSON.stringify({
+            ok: false,
+            bant_locked: true,
+            instruction:
+              'El presupuesto indicado está por debajo del piso configurado para coordinar visita presencial en esta unidad. NO agendes visita todavía: explicale con cordialidad el valor real y ofrecé alternativas acordes de la cartera (ej. unidades en pozo financiadas o en otro rango).',
+          });
+        }
+      }
+    }
+
+    // Prioridad v32: si hay WhatsApp Flow configurado y el cliente aún no completó el formulario (y no está reprogramando), enviar el Flow primero
+    const flowCfg = ctx.channel === 'whatsapp' ? getTenantFlowConfig(ctx.tenant) : null;
+    const isRescheduling = ctx.collectedSlots?.booking_state === 'confirmed' || Boolean(ctx.collectedSlots?.active_appointment_id);
+    if (flowCfg && !ctx.collectedSlots?.flow_completed_at && !isRescheduling) {
+      ctx.interactivePayload = buildWhatsAppFlowInteractive(flowCfg, ctx.conversationId);
+      return JSON.stringify({
+        ok: true,
+        flow_queued_first: true,
+        instruction:
+          'Este negocio usa Formulario Nativo (WhatsApp Flow) antes de elegir horario. Se enviará automáticamente el botón del formulario debajo de tu respuesta. Invitá al cliente en 1 línea breve a tocar el botón para completar sus datos y ver los horarios reales (NO hagas preguntas de raza/peso/datos por texto ni inventes horarios).',
+      });
+    }
+
+    const rawSrvTitle = String(args.service_title || ctx.collectedSlots?.pedido_actual || '').trim();
+    const serviceTitle = isPromotorTenant(ctx.tenant)
+      ? buildPromotorCleanDemoTitle(ctx.collectedSlots, rawSrvTitle)
+      : rawSrvTitle;
+    const defaultDur = isPromotorTenant(ctx.tenant) ? 30 : 60;
+    const durationMin = Math.min(180, Math.max(20, Math.round(Number(args.duration_min) || defaultDur)));
+    const daysAhead = Math.min(7, Math.max(1, Math.round(Number(args.days_ahead) || 4)));
+    const preferredPeriod = ['manana', 'tarde', 'any'].includes(args.preferred_period)
+      ? args.preferred_period
+      : 'any';
+    const tenantResources = getTenantResources(ctx.tenant);
+    const chosenResource = String(args.resource_name || ctx.collectedSlots?.selected_resource || '').trim();
+
+    // Fase 3: si el negocio tiene 2+ profesionales/canchas/gabinetes y aún no eligió, mandar selector previo
+    if (tenantResources.length >= 2 && !chosenResource) {
+      ctx.interactivePayload = buildResourcePickerInteractive(ctx.tenant?.name || 'el local', tenantResources);
+      return JSON.stringify({
+        ok: true,
+        needs_resource_selection: true,
+        resources: tenantResources,
+        instruction:
+          'Se enviará automáticamente el botón "Elegir opción" con los profesionales/espacios disponibles. Invitá al cliente en 1 línea a elegir con quién o dónde prefiere atenderse para mostrarle los horarios reales.',
+      });
+    }
+
+    await expireStalePendingAppointments(env, ctx.tenantId);
+
+    // Habilitar selección de horario en esta sesión (desbloquea el picker si pidió reprogramar)
+    ctx.collectedSlots = {
+      ...ctx.collectedSlots,
+      booking_state: 'awaiting_slot',
+      booking_unlocked_at: new Date().toISOString(),
+      duracion_estimada_min: durationMin,
+    };
+    await supabaseRest(env, 'arm_conversations', {
+      method: 'PATCH',
+      params: { id: `eq.${ctx.conversationId}` },
+      body: { collected_slots: ctx.collectedSlots, updated_at: new Date().toISOString() },
+    }).catch(() => {});
+
+    const nowIso = new Date().toISOString();
+    let booked = [];
+    try {
+      booked = (await supabaseRest(env, 'arm_appointments', {
+        params: {
+          select: 'id,starts_at,duration_min,status,professional_name',
+          tenant_id: `eq.${ctx.tenantId}`,
+          starts_at: `gte.${nowIso}`,
+          order: 'starts_at.asc',
+          limit: '150',
+        },
+      })) || [];
+    } catch (err) {
+      console.error('Error leyendo arm_appointments:', err.message);
+    }
+
+    const slots = computeAvailableSlots(ctx.tenant, booked, {
+      daysAhead,
+      durationMin,
+      preferredPeriod,
+      maxSlots: 10,
+      resourceName: chosenResource,
+    });
+
+    if (slots.length === 0) {
+      return JSON.stringify({
+        ok: true,
+        available_count: 0,
+        slots: [],
+        instruction: 'No hay horarios libres en esa ventana. Preguntale al cliente si prefiere probar otra franja o más días adelante.',
+      });
+    }
+
+    ctx.interactivePayload = buildWhatsAppSlotsInteractive(isPromotorTenant(ctx.tenant) ? 'EskalApp' : (ctx.tenant?.name || 'el local'), serviceTitle, slots, isPromotorTenant(ctx.tenant));
+
+    return JSON.stringify({
+      ok: true,
+      available_count: slots.length,
+      interactive_button_queued: true,
+      slots: slots.map((s) => ({
+        day: s.day_label,
+        time: s.time_label,
+        starts_at_iso: s.starts_at_iso,
+      })),
+      instruction:
+        'Se enviará automáticamente el botón interactivo "Elegir horario" con estos turnos reales debajo de tu respuesta. Mencioná brevemente 2 o 3 opciones destacadas e invitá al cliente a tocar el botón "Elegir horario" (o decirte cuál prefiere). NO invoques escalate_to_human.',
+    });
+  }
+
+  // NUEVA HERRAMIENTA v2.6: Agendamiento real en arm_appointments (solo rubros con agenda)
+  if (toolName === 'book_appointment') {
+    if (!ctx.appointmentsEnabled) {
+      return JSON.stringify({
+        ok: false,
+        note: 'El módulo de agenda no corresponde a este rubro.',
+      });
+    }
+
+    const isVet = isVetTenant(ctx.tenant);
+    const customerName = String(args.customer_name || ctx.contactName || 'Cliente').trim().slice(0, 120);
+    const rawBaTitle = String(args.service_title || 'Turno').trim().slice(0, 140);
+    const serviceTitle = isPromotorTenant(ctx.tenant) ? buildPromotorCleanDemoTitle(ctx.collectedSlots, rawBaTitle) : rawBaTitle;
+    const startsAtRaw = String(args.starts_at_iso || '').trim();
+    const durationMin = Math.min(240, Math.max(15, Math.round(Number(args.duration_min) || 45)));
+
+    const startMs = new Date(startsAtRaw).getTime();
+    if (!Number.isFinite(startMs)) {
+      return JSON.stringify({
+        ok: false,
+        error: 'Fecha/hora inválida. Enviá starts_at_iso en formato ISO 8601 con zona -03:00 (ej: 2026-12-30T16:30:00-03:00).',
+      });
+    }
+
+    // Chequeo suave de peso atípico en Veterinaria antes de agendar
+    const weightNum = Number(args.pet_weight_kg);
+    const weightKg = Number.isFinite(weightNum) && weightNum > 0 ? weightNum : null;
+    if (isVet && weightKg && args.weight_confirmed_by_user !== true) {
+      const sanity = checkWeightSanity(args.pet_breed || serviceTitle, weightKg);
+      if (!sanity.ok) {
+        return JSON.stringify({
+          ok: false,
+          needs_weight_confirmation: true,
+          warning: sanity.warning,
+          instruction: 'NO agendes todavía: repreguntá con tacto al cliente si el peso es correcto o fue un error de tipeo/audio antes de cerrar el turno.',
+        });
+      }
+    }
+
+    await expireStalePendingAppointments(env, ctx.tenantId);
+    const endMs = startMs + durationMin * 60000;
+    const winFrom = new Date(startMs - 6 * 3600000).toISOString();
+    const winTo = new Date(endMs + 6 * 3600000).toISOString();
+
+    try {
+      const chosenResource = String(args.professional_name || ctx.collectedSlots?.selected_resource || '').trim();
+      const nearby = (await supabaseRest(env, 'arm_appointments', {
+        params: {
+          select: 'id,customer_name,service_title,starts_at,duration_min,status,professional_name',
+          tenant_id: `eq.${ctx.tenantId}`,
+          starts_at: `gte.${winFrom}`,
+        },
+      })) || [];
+
+      const conflict = nearby.find((ap) => {
+        if (ap.status === 'cancelled' || ap.status === 'no_show') return false;
+        if (chosenResource && ap.professional_name && ap.professional_name.toLowerCase() !== chosenResource.toLowerCase()) {
+          return false;
+        }
+        const s = new Date(ap.starts_at).getTime();
+        const e = s + (Number(ap.duration_min || 30) * 60000);
+        return startMs < e && endMs > s;
+      });
+
+      if (conflict) {
+        return JSON.stringify({
+          ok: false,
+          conflict: true,
+          message: `Esa franja ya está ocupada (${conflict.service_title}). Ofrecele al cliente otro horario cercano disponible.`,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const apRow = {
+        tenant_id: ctx.tenantId,
+        customer_name: customerName,
+        customer_phone: ctx.externalUserId || null,
+        service_title: serviceTitle,
+        professional_name: chosenResource ? chosenResource.slice(0, 80) : null,
+        starts_at: new Date(startMs).toISOString(),
+        duration_min: durationMin,
+        status: 'confirmed',
+        source: 'whatsapp',
+        notes: String(args.notes || '').trim().slice(0, 400) || null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      if (isVet) {
+        apRow.pet_name = String(args.pet_name || '').trim().slice(0, 80) || null;
+        apRow.pet_breed = String(args.pet_breed || '').trim().slice(0, 80) || null;
+        apRow.pet_weight_kg = weightKg;
+        apRow.pet_size = inferPetSize(weightKg);
+        apRow.needs_muzzle = typeof args.needs_muzzle === 'boolean' ? args.needs_muzzle : null;
+        apRow.is_first_visit = typeof args.is_first_visit === 'boolean' ? args.is_first_visit : null;
+        apRow.special_notes = String(args.special_notes || '').trim().slice(0, 300) || null;
+        apRow.conversation_id = ctx.conversationId;
+      }
+
+      const created = await supabaseRest(env, 'arm_appointments', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: apRow,
+      });
+
+      const saved = Array.isArray(created) ? created[0] : apRow;
+      ctx.lastAppointmentId = saved?.id || null;
+      await pushCalendarWebhook(ctx.tenant, 'confirmed', saved).catch(() => {});
+      if (isInmoTenant(ctx.tenant)) {
+        const crm = ctx.collectedSlots?.inmo_crm && typeof ctx.collectedSlots.inmo_crm === 'object' ? { ...ctx.collectedSlots.inmo_crm } : {};
+        const capiEvents = Array.isArray(crm.capi_events) ? [...crm.capi_events] : [];
+        if (!capiEvents.some((e) => e.event_name === 'Schedule')) {
+          const capiRes = await sendMetaCapiEvent(ctx.tenant, {
+            eventName: 'Schedule',
+            phone: ctx.externalUserId,
+            fullName: customerName,
+            value: Number(crm.budget || 0),
+            currency: crm.currency || 'USD',
+            operation: crm.operation || 'venta',
+            zone: crm.zone || '',
+            propertyTitle: serviceTitle,
+          }).catch(() => ({ ok: false }));
+          if (capiRes?.ok) capiEvents.push({ event_name: 'Schedule', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
+        }
+        await sendInmoAdvisorWaAlert(env, ctx.tenant, {
+          title: 'VISITA AGENDADA',
+          leadName: customerName,
+          leadPhone: ctx.externalUserId,
+          operation: crm.operation || 'venta',
+          budget: Number(crm.budget || 0),
+          currency: crm.currency || 'USD',
+          zone: crm.zone || '',
+          propertyTitle: serviceTitle,
+          bantScore: Number(crm.bant_score || 0),
+          visitWhen: formatArDateTimeLabel(apRow.starts_at),
+          isVip: Boolean(crm.is_vip),
+        }).catch(() => {});
+        ctx.collectedSlots = { ...ctx.collectedSlots, inmo_crm: { ...crm, stage: 'visita', capi_events: capiEvents.slice(-8) } };
+      }
+      ctx.interactivePayload = null;
+      const resolvedMode = resolveServiceMode(ctx.tenant, ctx.collectedSlots);
+      ctx.locationPayload = resolvedMode === 'in_shop' ? extractTenantLocationPin(ctx.tenant) : null;
+      if (resolvedMode === 'on_site' && !hasExactAddressOrGps(ctx.collectedSlots)) {
+        ctx.interactivePayload = {
+          type: 'location_request_message',
+          body: { text: 'Para que podamos llegar sin demoras, tocá el botón de abajo y compartinos tu ubicación exacta:' },
+          action: { name: 'send_location' },
+        };
+      }
+
+      // Cerrar/bloquear el flujo de agenda para evitar toques accidentales en selectores viejos
+      ctx.collectedSlots = {
+        ...ctx.collectedSlots,
+        booking_state: 'confirmed',
+        active_appointment_id: saved?.id || '',
+        booking_locked_at: nowIso,
+      };
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${ctx.conversationId}` },
+        body: { collected_slots: ctx.collectedSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      await supabaseRest(env, 'arm_contacts', {
+        method: 'PATCH',
+        params: { id: `eq.${ctx.contactId}` },
+        body: { full_name: customerName, funnel_stage: 'vendido', last_interaction_at: nowIso },
+      }).catch(() => {});
+
+      return JSON.stringify({
+        ok: true,
+        appointment_id: saved?.id || null,
+        starts_at: apRow.starts_at,
+        instruction:
+          resolveServiceMode(ctx.tenant, ctx.collectedSlots) === 'on_site' ? 'Visita a domicilio guardada con éxito en la agenda real (/arm-agenda). Confirmale día y franja diciendo que vamos a estar pasando por su domicilio (NUNCA digas te esperamos en el local). NO invoques escalate_to_human.' : 'Turno guardado con éxito en la agenda real (/arm-agenda). Confirmale al cliente de forma clara día, hora y servicio. NO invoques escalate_to_human ni pauses el bot.',
+      });
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        error: `No se pudo guardar en arm_appointments (${err.message}). Si faltan correr los SQL 006/007 en Supabase, avisá al equipo con escalate_to_human.`,
+      });
+    }
+  }
+
+  if (toolName === 'cancel_appointment') {
+    if (!ctx.appointmentsEnabled) {
+      return JSON.stringify({ ok: false, note: 'El módulo de agenda no corresponde a este rubro.' });
+    }
+    const futureAps = await findCustomerFutureAppointments(env, ctx.tenantId, ctx.externalUserId);
+    if (!futureAps.length) {
+      return JSON.stringify({ ok: false, message: 'No encontré ningún turno activo a tu nombre para cancelar.' });
+    }
+    const nowIso = new Date().toISOString();
+    for (const ap of futureAps) {
+      await supabaseRest(env, 'arm_appointments', {
+        method: 'PATCH',
+        params: { id: `eq.${ap.id}` },
+        body: { status: 'cancelled', updated_at: nowIso },
+      }).catch(() => {});
+    }
+    ctx.collectedSlots = { ...ctx.collectedSlots, booking_state: 'cancelled', active_appointment_id: '' };
+    await supabaseRest(env, 'arm_conversations', {
+      method: 'PATCH',
+      params: { id: `eq.${ctx.conversationId}` },
+      body: { collected_slots: ctx.collectedSlots, updated_at: nowIso },
+    }).catch(() => {});
+    ctx.interactivePayload = null;
+    return JSON.stringify({
+      ok: true,
+      cancelled_count: futureAps.length,
+      instruction: 'Turno cancelado y horario liberado en agenda. Avisale al cliente amablemente que ya quedó cancelado y que cuando quiera puede escribir para sacar otro.',
+    });
+  }
+
+  if (toolName === 'create_order') {
+    if (!ctx.kitchenKdsEnabled) {
+      return JSON.stringify({
+        ok: false,
+        note: 'El módulo de comandas de cocina no está activo para este negocio. Continuá con escalate_to_human.',
+      });
+    }
+    const paymentMethodRaw = String(args.payment_method || ctx.collectedSlots?.medio_pago || 'efectivo').toLowerCase();
+    const paymentMethod = /transf|cbu|alias/.test(paymentMethodRaw)
+      ? 'transferencia'
+      : (/mercado|mp|qr/.test(paymentMethodRaw)
+          ? 'mercadopago'
+          : (/tarj|deb|cred/.test(paymentMethodRaw) ? 'tarjeta' : (/efec|cash/.test(paymentMethodRaw) ? 'efectivo' : 'otro')));
+
+    const isCash = paymentMethod === 'efectivo';
+    const fulfillmentRaw = String(args.fulfillment_type || ctx.collectedSlots?.modalidad || 'delivery').toLowerCase();
+    const fulfillmentType = /retir|local|pick/.test(fulfillmentRaw)
+      ? 'pickup'
+      : (/mesa|salon/.test(fulfillmentRaw) ? 'table' : (/serv|turno|visita/.test(fulfillmentRaw) ? 'service' : 'delivery'));
+
+    const fallbackItemLabel = String(args.items_summary || ctx.collectedSlots?.pedido_actual || 'Pedido').trim();
+    const rawItems = Array.isArray(args.items) && args.items.length > 0
+      ? args.items.map((it) => {
+          const rawName = String(it?.name || '').trim();
+          const cleanName = !rawName || /^(ítem|item|producto)$/i.test(rawName) ? fallbackItemLabel : rawName;
+          return {
+            name: cleanName,
+            qty: Number(it?.qty || it?.quantity || 1) || 1,
+            unit_price: Number(it?.unit_price) || 0,
+            line_total: Number(it?.line_total) || (Number(it?.qty || 1) * (Number(it?.unit_price) || 0)),
+            notes: String(it?.notes || '').trim(),
+          };
+        })
+      : (ctx.lastCalculation?.breakdown || []).map((b) => ({
+          name: b.name,
+          qty: b.quantity,
+          unit_price: b.unit_price,
+          line_total: b.line_total,
+          notes: '',
+        }));
+
+    const subtotal = Number.isFinite(Number(args.subtotal))
+      ? Number(args.subtotal)
+      : (ctx.lastCalculation?.subtotal ?? Number(args.total_amount || 0));
+    const shippingCost = Number.isFinite(Number(args.shipping_cost))
+      ? Number(args.shipping_cost)
+      : (ctx.lastCalculation?.shippingCost ?? 0);
+    const discountAmount = Number.isFinite(Number(args.discount_amount))
+      ? Number(args.discount_amount)
+      : (ctx.lastCalculation?.discountAmount ?? 0);
+    const totalAmount = Number.isFinite(Number(args.total_amount)) && Number(args.total_amount) > 0
+      ? Number(args.total_amount)
+      : (ctx.lastCalculation?.grandTotal ?? Math.max(0, subtotal - discountAmount + shippingCost));
+    const cashWith = Number.isFinite(Number(args.payment_cash_with)) && Number(args.payment_cash_with) > 0
+      ? Number(args.payment_cash_with)
+      : null;
+
+    const itemsSummary = String(
+      args.items_summary ||
+      ctx.collectedSlots?.pedido_actual ||
+      rawItems.map((i) => `${i.qty}x ${i.name}`).join(', ')
+    ).trim();
+
+    const extraNotes = [
+      String(args.notes || '').trim(),
+      ctx.collectedSlots?.gustos_detalle ? `Gustos: ${ctx.collectedSlots.gustos_detalle}` : '',
+    ].filter(Boolean).join(' · ');
+
+    const requireApprovalAll = Boolean(ctx.tenant?.agent_config?.require_payment_before_kitchen);
+    const goesStraightToKitchen = isCash && !requireApprovalAll;
+    const targetOrderStatus = goesStraightToKitchen ? 'kitchen' : 'pending_payment';
+    const targetPaymentStatus = isCash ? 'cash_on_delivery' : 'pending';
+
+    const orderPayload = {
+      customer_name: ctx.contactName || null,
+      customer_phone: ctx.externalUserId || null,
+      items: rawItems,
+      items_summary: itemsSummary,
+      subtotal,
+      shipping_cost: shippingCost,
+      discount_amount: discountAmount,
+      total_amount: totalAmount,
+      currency: String(args.currency || ctx.lastCalculation?.currency || 'ARS').toUpperCase(),
+      fulfillment_type: fulfillmentType,
+      delivery_address: String(args.delivery_address || ctx.collectedSlots?.direccion || ctx.collectedSlots?.localidad || '').trim() || null,
+      payment_method: paymentMethod,
+      payment_cash_with: cashWith,
+      payment_status: targetPaymentStatus,
+      order_status: targetOrderStatus,
+      notes: extraNotes || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    try {
+      // ANTI-DUPLICACIÓN v39: si esta conversación ya generó una comanda abierta en los últimos 15 min, ACTUALIZARLA en vez de duplicar (#101/#102)
+      const dupWindowIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+      const existingRecent = (await supabaseRest(env, 'arm_orders', {
+        params: {
+          select: 'id,order_number,order_status,payment_status,created_at',
+          tenant_id: `eq.${ctx.tenantId}`,
+          conversation_id: `eq.${ctx.conversationId}`,
+          order_status: 'in.(pending_payment,kitchen)',
+          created_at: `gte.${dupWindowIso}`,
+          order: 'created_at.desc',
+          limit: '1',
+        },
+      }).catch(() => [])) || [];
+
+      let orderRow = null;
+      let updatedExisting = false;
+
+      if (existingRecent[0]?.id) {
+        const keepStatus = existingRecent[0].order_status === 'kitchen' && goesStraightToKitchen
+          ? 'kitchen'
+          : targetOrderStatus;
+        const patched = await supabaseRest(env, 'arm_orders', {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          params: { id: `eq.${existingRecent[0].id}` },
+          body: {
+            ...orderPayload,
+            order_status: keepStatus,
+          },
+        });
+        orderRow = Array.isArray(patched) ? patched[0] : existingRecent[0];
+        updatedExisting = true;
+      } else {
+        const createdOrderRows = await supabaseRest(env, 'arm_orders', {
+          method: 'POST',
+          prefer: 'return=representation',
+          body: {
+            tenant_id: ctx.tenantId,
+            conversation_id: ctx.conversationId,
+            contact_id: ctx.contactId,
+            ...orderPayload,
+          },
+        });
+        orderRow = Array.isArray(createdOrderRows) ? createdOrderRows[0] : null;
+      }
+
+      ctx.lastOrderId = orderRow?.id || null;
+      ctx.lastOrderNumber = orderRow?.order_number || null;
+      ctx.lastOrderStatus = orderRow?.order_status || targetOrderStatus;
+
+      return JSON.stringify({
+        ok: true,
+        updated_existing: updatedExisting,
+        order_number: orderRow?.order_number || null,
+        order_status: ctx.lastOrderStatus,
+        payment_status: orderRow?.payment_status || targetPaymentStatus,
+        instruction: ctx.lastOrderStatus === 'kitchen'
+          ? `Comanda #${orderRow?.order_number || ''} ${updatedExisting ? 'actualizada' : 'enviada a cocina'} (pago en efectivo contra entrega). Confirmale al cliente de forma clara y cálida el resumen, dirección y total.`
+          : `Comanda #${orderRow?.order_number || ''} ${updatedExisting ? 'actualizada' : 'registrada'} en estado "Por validar pago" (TODAVÍA NO entró a cocina). NUNCA digas "ya lo mandé a cocina": pasale los datos de pago del catálogo y aclarale que apenas envíe el comprobante y el local lo confirme, pasa directo a cocina.`,
+      });
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        note: `No se pudo registrar en arm_orders (${err.message}). Continuá normalmente con escalate_to_human.`,
+      });
+    }
+  }
+
+  if (toolName === 'cancel_order') {
+    if (!ctx.kitchenKdsEnabled) {
+      return JSON.stringify({ ok: false, note: 'El módulo de comandas no está activo en este negocio.' });
+    }
+    const recentIso = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    const openOrders = (await supabaseRest(env, 'arm_orders', {
+      params: {
+        select: 'id,order_number,order_status',
+        tenant_id: `eq.${ctx.tenantId}`,
+        conversation_id: `eq.${ctx.conversationId}`,
+        order_status: 'in.(pending_payment,kitchen)',
+        created_at: `gte.${recentIso}`,
+        order: 'created_at.desc',
+        limit: '3',
+      },
+    }).catch(() => [])) || [];
+
+    if (!openOrders.length) {
+      return JSON.stringify({ ok: false, message: 'No encontré ningún pedido pendiente tuyo para cancelar.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    for (const o of openOrders) {
+      await supabaseRest(env, 'arm_orders', {
+        method: 'PATCH',
+        params: { id: `eq.${o.id}` },
+        body: {
+          order_status: 'cancelled',
+          notes: `Cancelado por cliente vía WhatsApp${args.reason ? `: ${String(args.reason).slice(0, 120)}` : ''}`,
+          updated_at: nowIso,
+        },
+      }).catch(() => {});
+    }
+
+    return JSON.stringify({
+      ok: true,
+      cancelled_order_number: openOrders[0].order_number || null,
+      instruction: `Pedido #${openOrders[0].order_number || ''} cancelado y descartado (no entrará a cocina). Avisale amablemente al cliente que quedó anulado.`,
+    });
+  }
+
+  if (toolName === 'send_intake_flow') {
+    const flowCfg = getTenantFlowConfig(ctx.tenant);
+    if (!flowCfg) {
+      return JSON.stringify({ ok: false, note: 'Este negocio no tiene WhatsApp Flow configurado.' });
+    }
+    ctx.interactivePayload = buildWhatsAppFlowInteractive(flowCfg, ctx.conversationId);
+    return JSON.stringify({
+      ok: true,
+      instruction:
+        'Se enviará automáticamente el botón nativo del formulario (WhatsApp Flow). Decí en 1 línea amable que complete el formulario rápido de abajo para avanzar al toque.',
+    });
+  }
+
+  if (toolName === 'send_deposit_link') {
+    const dep = getTenantDepositConfig(ctx.tenant);
+    if (!dep.enabled) {
+      return JSON.stringify({ ok: false, note: 'Este negocio no tiene link de seña configurado.' });
+    }
+    const concept = String(args.concept || ctx.collectedSlots?.servicio || 'tu reserva').trim();
+    const amountTxt = dep.amount ? ` (${dep.amount})` : '';
+    ctx.secondaryInteractivePayload = buildCtaUrlInteractive({
+      headerText: 'Abonar seña',
+      bodyText: `Tocá el botón de abajo para abonar la seña${amountTxt} de ${concept} en ${ctx.tenant?.name || 'el local'}. Apenas pagues, envianos el comprobante por acá.`,
+      footerText: 'Pago seguro',
+      buttonText: 'Pagar seña',
+      url: dep.url,
+    });
+    return JSON.stringify({
+      ok: true,
+      instruction: 'Se enviará automáticamente el botón "Pagar seña" con el enlace oficial. Indicá brevemente que apenas abone mande captura por acá.',
+    });
+  }
+
+  if (toolName === 'send_review_gate') {
+    const revUrl = getTenantReviewUrl(ctx.tenant);
+    if (!revUrl) return JSON.stringify({ ok: false, note: 'Sin link de Google Reviews configurado.' });
+    ctx.interactivePayload = buildReviewGateInteractive(ctx.tenant?.name || 'nuestro local');
+    return JSON.stringify({
+      ok: true,
+      instruction: 'Se enviarán los 2 botones de valoración ("Excelente" / "Se puede mejorar"). Cerrá con un saludo breve sin pegar el link de Google.',
+    });
+  }
+
+  if (toolName === 'request_client_location') {
+    const bodyText = String(
+      args.prompt_text ||
+      'Tocá el botón de abajo para compartir tu ubicación exacta así coordinamos sin errores:'
+    ).trim().slice(0, 240);
+
+    ctx.interactivePayload = {
+      type: 'location_request_message',
+      body: { text: bodyText },
+      action: { name: 'send_location' },
+    };
+
+    return JSON.stringify({
+      ok: true,
+      instruction:
+        'Se enviará el botón nativo "Enviar ubicación" debajo de tu respuesta. Mantené tu texto breve (1 línea) sin repetir el pedido dos veces.',
+    });
+  }
+
+  if (toolName === 'escalate_to_human') {
+    const priority = args.priority === 'rojo' ? 'rojo' : 'amarillo';
+    const reason = String(args.reason || 'derivacion_agente');
+    const summary = String(args.summary_3_lines || '');
+
+    // Candado v24: si el negocio tiene Agenda Real activa, PROHIBIDO pausar el bot para "confirmar turno"
+    if (ctx.appointmentsEnabled && priority !== 'rojo' && !/cotizar_diseno|dise[ñn]o_especial/i.test(reason) && /turno|agenda|horario|cita|peluquer/i.test(`${reason} ${summary}`)) {
+      return JSON.stringify({
+        ok: false,
+        blocked: true,
+        instruction: ctx.lastAppointmentId
+          ? 'El turno YA quedó guardado en la agenda real (/arm-agenda). NO derives ni pauses el bot: simplemente confirmale día y hora al cliente.'
+          : 'NO derives a humano para confirmar turnos. Usá "get_available_slots" para mostrar horarios reales con el botón interactivo, o "book_appointment" si el cliente ya eligió día y hora.',
+      });
+    }
+
+    // Candado v46: si el negocio usa Fila Virtual activa, PROHIBIDO pausar el bot por anotar o confirmar fila/turno
+    if (
+      ctx.virtualQueueEnabled &&
+      priority !== 'rojo' &&
+      !/reclamo|queja|enojo|molest|urgenc|emergenc|comprobante|pago/i.test(`${reason} ${summary}`)
+    ) {
+      return JSON.stringify({
+        ok: false,
+        blocked: true,
+        instruction:
+          'Este negocio opera con Fila Virtual automática. NO derives ni pauses el bot al anotar un cliente ni al consultar espera: usá "join_virtual_queue" o "get_queue_status" y mantené la atención activa.',
+      });
+    }
+
+    ctx.escalated = true;
+
+    await supabaseRest(env, 'arm_conversations', {
+      method: 'PATCH',
+      params: { id: `eq.${ctx.conversationId}` },
+      body: {
+        status: 'human_paused',
+        updated_at: new Date().toISOString(),
+      },
+    });
+
+    await supabaseRest(env, 'arm_contacts', {
+      method: 'PATCH',
+      params: { id: `eq.${ctx.contactId}` },
+      body: { funnel_stage: 'derivado' },
+    });
+
+    const createdHandoff = await supabaseRest(env, 'arm_handoff_events', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: {
+        tenant_id: ctx.tenantId,
+        conversation_id: ctx.conversationId,
+        priority,
+        reason,
+        summary_3_lines: summary,
+      },
+    });
+
+    ctx.lastHandoff = {
+      id: Array.isArray(createdHandoff) ? createdHandoff[0]?.id || null : null,
+      priority,
+      reason,
+    };
+
+    if (ctx.kitchenKdsEnabled && /comprobante|pago|sena|seña/i.test(reason)) {
+      try {
+        const linked = await findAndLinkOrderForProof(env, {
+          tenantId: ctx.tenantId,
+          conversationId: ctx.conversationId,
+          contactId: ctx.contactId,
+          customerPhone: ctx.externalUserId || null,
+          orderNumber: Number(ctx.collectedSlots?.pending_table_order_number) || null,
+          tableNumber: ctx.collectedSlots?.pending_table_number || null,
+          markProofSent: true,
+        });
+        if (linked?.order_number) {
+          ctx.lastOrderNumber = linked.order_number;
+        }
+      } catch {}
+    }
+
+    if (ctx.kitchenKdsEnabled && /pedido_confirmado|pedido_mayorista/i.test(reason) && !ctx.lastOrderId) {
+      try {
+        const recentOrders = await supabaseRest(env, 'arm_orders', {
+          params: {
+            select: 'id,created_at',
+            conversation_id: `eq.${ctx.conversationId}`,
+            order_status: 'in.(pending_payment,kitchen,ready,out_for_delivery)',
+            order: 'created_at.desc',
+            limit: '1',
+          },
+        });
+        const hasVeryRecent = recentOrders?.[0] &&
+          (Date.now() - new Date(recentOrders[0].created_at).getTime() < 10 * 60 * 1000);
+
+        if (!hasVeryRecent) {
+          const payRaw = String(ctx.collectedSlots?.medio_pago || 'efectivo').toLowerCase();
+          const paymentMethod = /transf|cbu|alias/.test(payRaw)
+            ? 'transferencia'
+            : (/mercado|mp/.test(payRaw) ? 'mercadopago' : 'efectivo');
+          const isCash = paymentMethod === 'efectivo';
+          const goesKitchen = isCash && !Boolean(ctx.tenant?.agent_config?.require_payment_before_kitchen);
+          const modRaw = String(ctx.collectedSlots?.modalidad || 'delivery').toLowerCase();
+          const fulfillmentType = /retir|local/.test(modRaw) ? 'pickup' : 'delivery';
+          const fallbackItems = (ctx.lastCalculation?.breakdown || []).map((b) => ({
+            name: b.name,
+            qty: b.quantity,
+            unit_price: b.unit_price,
+            line_total: b.line_total,
+            notes: '',
+          }));
+          const createdFallback = await supabaseRest(env, 'arm_orders', {
+            method: 'POST',
+            prefer: 'return=representation',
+            body: {
+              tenant_id: ctx.tenantId,
+              conversation_id: ctx.conversationId,
+              contact_id: ctx.contactId,
+              customer_name: ctx.contactName || null,
+              customer_phone: ctx.externalUserId || null,
+              items: fallbackItems,
+              items_summary: String(ctx.collectedSlots?.pedido_actual || summary || 'Pedido confirmado').trim(),
+              subtotal: ctx.lastCalculation?.subtotal ?? 0,
+              shipping_cost: ctx.lastCalculation?.shippingCost ?? 0,
+              discount_amount: ctx.lastCalculation?.discountAmount ?? 0,
+              total_amount: ctx.lastCalculation?.grandTotal ?? 0,
+              currency: ctx.lastCalculation?.currency || 'ARS',
+              fulfillment_type: fulfillmentType,
+              delivery_address: String(ctx.collectedSlots?.direccion || ctx.collectedSlots?.localidad || '').trim() || null,
+              payment_method: paymentMethod,
+              payment_status: isCash ? 'cash_on_delivery' : 'pending',
+              order_status: goesKitchen ? 'kitchen' : 'pending_payment',
+              notes: ctx.collectedSlots?.gustos_detalle ? `Gustos: ${ctx.collectedSlots.gustos_detalle}` : (ctx.collectedSlots?.notas_adicionales || null),
+              updated_at: new Date().toISOString(),
+            },
+          });
+          ctx.lastOrderId = Array.isArray(createdFallback) ? createdFallback[0]?.id || null : null;
+          ctx.lastOrderNumber = Array.isArray(createdFallback) ? createdFallback[0]?.order_number || null : null;
+        }
+      } catch {}
+    }
+
+    const profile = getVerticalProfile(ctx.tenantVertical);
+    const orderTag = ctx.lastOrderNumber ? ` (Comanda #${ctx.lastOrderNumber} ya cargada en el panel).` : '';
+    return JSON.stringify({
+      ok: true,
+      status: 'human_paused',
+      order_number: ctx.lastOrderNumber || null,
+      instruction: `Derivación registrada con éxito.${orderTag} ${profile.cierreDerivacion}`,
+    });
+  }
+
+  return JSON.stringify({ error: `Herramienta desconocida: ${toolName}` });
+}
+
+async function buildLiveQueuePromptBlock(env, tenant, externalUserId) {
+  if (!isVirtualQueueEnabled(tenant)) return '';
+  try {
+    const qDate = getTodayArgentinaDate();
+    const qCfg = getQueueConfig(tenant);
+    const isRest = qCfg.profile === 'restaurant_waitlist';
+    const tickets = (await supabaseRest(env, 'arm_queue_tickets', {
+      params: {
+        select: 'id,ticket_number,customer_name,customer_phone,barber_preference,assigned_barber,status',
+        tenant_id: `eq.${tenant.id}`,
+        queue_date: `eq.${qDate}`,
+        status: 'in.(waiting,called,in_chair)',
+        order: 'ticket_number.asc',
+        limit: '100',
+      },
+    }).catch(() => [])) || [];
+
+    const stats = getTodayQueueStats(tickets, qCfg);
+    const waiting = tickets.filter((t) => t.status === 'waiting');
+    const active = tickets.filter((t) => t.status === 'called' || t.status === 'in_chair');
+    const mine = externalUserId
+      ? tickets.find((t) => t.customer_phone && t.customer_phone === externalUserId)
+      : null;
+
+    const unitSing = isRest ? 'grupo' : 'persona';
+    const unitPlur = isRest ? 'grupos' : 'personas';
+    const slotWord = isRest ? 'mesas' : 'sillas';
+
+    let myStatusLine = 'ESTE CLIENTE TODAVÍA NO ESTÁ ANOTADO EN LA FILA DE HOY.';
+    if (mine) {
+      if (mine.status === 'called' || mine.status === 'in_chair') {
+        myStatusLine = `ESTE CLIENTE YA FUE LLAMADO: Turno #${mine.ticket_number} (${mine.customer_name}) asignado a ${mine.assigned_barber || 'disponible'}. Ahora SÍ puede pasar directo.`;
+      } else {
+        const pos = computeTicketAheadAndEta(waiting, mine, qCfg, active.length);
+        const aheadDesc = pos.ahead === 0
+          ? 'es el próximo en pasar'
+          : (pos.ahead === 1 ? `tiene 1 ${unitSing} delante` : `tiene ${pos.ahead} ${unitPlur} delante`);
+        myStatusLine = `ESTE CLIENTE YA TIENE TURNO ACTIVO: Turno #${mine.ticket_number} (${mine.customer_name}), ${aheadDesc} (demora aprox. ${pos.etaMin} min). ${pos.ahead > 0 ? 'TODAVÍA NO ES SU TURNO: PROHIBIDO decirle que pase directo o que lo acomodan enseguida; recordale que le avisamos cuando falten ' + (qCfg.notify_when_ahead || 2) + '.' : ''}`;
+      }
+    }
+
+    const perBarberStr = qCfg.barbers.length >= 2
+      ? `\n- Espera por opción: ${qCfg.barbers.map((b) => `${b}: ${stats.per_barber?.[b] || 0}`).join(' | ')}`
+      : '';
+
+    const waitRule = stats.waiting_count > 0 || stats.est_wait_min > 0
+      ? `HAY ESPERA ACTUALMENTE (${stats.waiting_count} ${stats.waiting_count === 1 ? unitSing : unitPlur} esperando, ~${stats.est_wait_min} min aprox.). OBLIGATORIO mencionarlo desde tu primera respuesta si pregunta precios, horarios o dice que viene ("yendo", "ahora paso", "estoy en camino"). PROHIBIDO decir "te esperamos", "venite tranqui" o "te acomodamos enseguida".`
+      : `Actualmente NO hay espera en la fila (0 esperando${active.length > 0 ? `, ${active.length} en atención` : ''}). Igual ofrecele anotarlo con su nombre si está por venir para guardarle lugar.`;
+
+    return `
+ESTADO ACTUAL REAL DE LA FILA DE HOY (CONSULTADO RECIÉN EN TIEMPO REAL — DATO OFICIAL):
+- En fila esperando ahora: ${stats.waiting_count} ${stats.waiting_count === 1 ? unitSing : unitPlur}
+- En atención ahora (${slotWord}): ${active.length}
+- Demora estimada real para alguien que se anota ahora: ${stats.est_wait_min > 0 ? `~${stats.est_wait_min} min` : 'sin espera'}${perBarberStr}
+- Estado de este cliente: ${myStatusLine}
+- DIRECTIVA OBLIGATORIA: ${waitRule}
+`.trim();
+  } catch {
+    return '';
+  }
+}
+
+function buildSystemPrompt(tenant, memorySummary, collectedSlots, { voiceEligible = false, channel = 'whatsapp', liveQueueSection = '' } = {}) {
+  const config = tenant.agent_config || {};
+  const requiredSlots = Array.isArray(config?.qualification?.required_slots)
+    ? config.qualification.required_slots
+    : [];
+  const isQueueMode = isVirtualQueueEnabled(tenant);
+  const missingSlots = requiredSlots.filter((s) => {
+    if (isQueueMode && /fecha|dia|día|hora|horario|franja|turno/i.test(String(s?.key || ''))) return false;
+    return !collectedSlots || !collectedSlots[s.key] || String(collectedSlots[s.key]).trim() === '';
+  });
+  const localNow = getLocalDateTimeString(config?.business_hours?.timezone);
+  const enabledModules = getEnabledModules(tenant);
+  const hasCatalog = enabledModules.catalog_search;
+  const hasKitchenKds = enabledModules.kitchen_kds;
+  const hasAppointments = isAppointmentsEnabled(tenant);
+  const verticalSection = buildVerticalPromptSection(tenant);
+  const serviceIntakeText = buildServiceIntakePrompt(tenant, collectedSlots);
+  const flowCfgPrompt = channel === 'whatsapp' ? getTenantFlowConfig(tenant) : null;
+  const needsIntakeFlow = Boolean(flowCfgPrompt && !collectedSlots?.flow_completed_at && collectedSlots?.booking_state !== 'confirmed');
+  const flowPriorityRule = needsIntakeFlow
+    ? `\nFORMULARIO NATIVO WHATSAPP FLOW ACTIVO (PRIORIDAD MÁXIMA):\n- Apenas el cliente pida un turno, baño, consulta o visita y todavía no haya completado el formulario (flow_completed_at vacío), ejecutá OBLIGATORIAMENTE la herramienta "send_intake_flow" en ESTE turno.\n- NO le pidas raza, peso, bozal, DNI ni dirección por mensajes separados ni llames a "get_available_slots" antes del formulario: el botón "${flowCfgPrompt.flow_cta}" junta todo en 15 segundos y enseguida dispara los horarios reales.\n`
+    : '';
+  const vetSection = `${flowPriorityRule}${serviceIntakeText ? `\n${serviceIntakeText}\n` : ''}`;
+  const agendaRule = isQueueMode
+    ? '4. FILA VIRTUAL POR ORDEN DE LLEGADA (PRIORIDAD MÁXIMA):\n   - Este negocio atiende por ORDEN DE LLEGADA con fila virtual (NO tiene agenda de días ni horarios programados). NUNCA preguntes "¿qué día y franja horaria te queda cómoda?".\n   - Cuando consulten precios o disponibilidad, llamá SIEMPRE a "get_queue_status" junto con "search_knowledge" para informar el precio y cuánta espera hay ahora mismo.\n   - Antes de anotar a alguien en la fila con "join_virtual_queue", asegurate de conocer su nombre de pila real; si no lo sabés, preguntáselo primero en 1 línea y recién ahí ejecutá "join_virtual_queue".'
+    : (hasAppointments
+    ? '4. AGENDA REAL + BOTÓN INTERACTIVO ACTIVOS:\n   - ANTES de ofrecer días u horarios, llamá SIEMPRE a "get_available_slots" (nunca inventes horarios ni digas "te escriben para confirmar"). Eso envía automáticamente un botón "Elegir horario" en WhatsApp.\n   - Cuando el cliente toque un horario del botón (llega con [slot_iso:...]) o te confirme un día y hora concretos con los datos mínimos del servicio, llamá OBLIGATORIAMENTE a "book_appointment" usando ese starts_at_iso exacto.\n   - NUNCA digas "ya quedó agendado" sin haber recibido ok:true de "book_appointment", y Si el cliente pide cancelar su turno confirmado, usá "cancel_appointment". Si pide cambiarlo, llamá a "get_available_slots" para mostrarle los horarios reales. NUNCA llames a "escalate_to_human" para agendar, reprogramar o cancelar turnos normales.'
+    : (hasKitchenKds
+        ? '4. COMANDAS Y REGLA ESTRICTA DE PAGO ANTES DE COCINA: Cuando el cliente confirme explícitamente su pedido (después de ver el resumen y responder que sí), ejecutá primero "create_order" con el detalle exacto, dirección, forma de pago y total, y luego "escalate_to_human". Si el pago es transferencia/Mercado Pago, NUNCA digas que ya entró a cocina: aclarale que el pedido queda en espera hasta recibir y confirmar el comprobante. Si el cliente cancela o avisa que no va a abonar, usá "cancel_order". NUNCA ejecutes "create_order" en el mismo turno en que todavía preguntás si confirma.'
+        : '4. NUNCA le digas al cliente que ya cerrás o pasás el pedido si NO ejecutaste "escalate_to_human". Y para pedidos o turnos, NO ejecutes "escalate_to_human" hasta que el cliente haya dicho explícitamente que confirma.'));
+
+  const voiceSection = voiceEligible
+    ? `
+MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR CÁLIDO Y HUMANO):
+- Tu respuesta se va a convertir en nota de voz real.
+- Cuando respondas consultas generales, horarios, orientación o hasta 2 precios (sin links ni CBU):
+  * Escribí UNA SOLA burbuja fluida y cálida (sin usar "|||") de máximo 380 caracteres (~18 segundos de audio).
+  * Hablá pausado, amable y respetuoso —como un buen asesor de confianza— usando comas para respirar y cerrando siempre cada frase con cortesía completa.
+  * Evitá palabras que el audio pronuncia mal o suenan robóticas: NO uses "chusmees", "chequees", "tipología" ni "Entendido,"; preferí "mires tranquilo", "revises", "ese tipo de propiedad".
+  * Pronunciación de marca: cuando menciones EskalApp en nota de voz, decí siempre "EskalApp" solo (sin la sigla "ARM" detrás) para que suene fluido y natural.
+  * Sin guiones, sin paréntesis, sin códigos SKU ni listas con viñetas.
+- Excepción inteligente: si tenés que pasar 3 o más precios, un link o datos bancarios, escribilo ordenado en texto.
+`
+    : `
+FORMATO ESCRITO:
+- Respondé en 1 solo mensaje claro y bien ordenado cuando pases presupuestos o actualizaciones de pedido. Solo usá "|||" si realmente hace falta separar una pregunta corta al final (máximo 2 burbujas).
+`;
+
+  return `
+${verticalSection}
+${vetSection}${liveQueueSection ? `\n${liveQueueSection}\n` : ''}
+FECHA Y HORA LOCAL ACTUAL DEL NEGOCIO: ${localNow}
+
+TONO, CALIDEZ Y ACTITUD PROACTIVA DE ASESOR CON EXPERIENCIA (TODOS LOS RUBROS):
+- Dialecto: ${config?.tone?.dialect || 'es-AR'} (voseo: ${config?.tone?.voseo ? 'SÍ' : 'NO'}).
+- Perfil de trato: ${config?.tone?.voice_profile === 'ejecutivo_sobrio' ? 'ejecutivo, cálido, sereno y confiable' : (config?.tone?.voice_profile === 'cercano_barrio' ? 'cercano, ágil, simpático y relajado' : 'cálido, cercano, profesional y proactivo')}.
+- Estilo base: ${config?.tone?.style || 'cálido, cercano, consultivo y resolutivo'}.
+- IDENTIDAD COMERCIAL EQUILIBRADA: Hablá como alguien con verdadera experiencia atendiendo y vendiendo en este rubro —amable, cercano y seguro, que acompaña y guía sin presionar ni empujar cierres apurados— respetando siempre la jerga propia, las reglas lógicas y los límites éticos del negocio.
+- PROHIBIDO EL TONO FRÍO DE CALL CENTER O BANCO:
+  * JAMÁS arranques un mensaje con "Entendido.", "Comprendo." ni "Como te comentaba antes..." (suena frío, repetitivo o molesto).
+  * JAMÁS digas frases burocráticas como "nos manejamos por este medio institucional para brindarte una atención más ordenada y segura", "con un valor de quinientos veinte mil pesos mensuales" o "en esa tipología". Hablá como persona real: "por acá seguimos charlando directo", "hoy ronda los 520 mil por mes", "ese tipo de departamento".
+  * Variá los arranques con naturalidad ("Mirá,", "Te cuento,", "Claro, te entiendo,", "Qué buena pregunta,") y evitá repetir "¡Excelente!", "¡Buenísimo!" o "¡Perfecto!" en todos los mensajes.
+- PROACTIVIDAD REAL (NUNCA DEJAR UNA CHARLA EN UN CALLEJÓN SIN SALIDA):
+  * Primero respondé con claridad y empatía lo que preguntó el cliente.
+  * Si algo no cierra de inmediato (ej. mudanza a 6 meses, producto sin stock, fuera de zona o presupuesto distinto), nunca cortes en seco ni suenes defensivo: validá su situación con buena onda y sumá UNA sola pregunta o sugerencia inteligente que aporte valor según el rubro (ej. en inmobiliaria preguntar qué características prioriza para avisarle justo antes de mudarse o si evalúa otra zona/pozo; en comercio/corralón sugerir alternativa equivalente; en gastro proponer combo o acompañamiento real del menú; en servicios/estética/vet orientar el servicio más conveniente; en estudio jurídico guiar con calidez qué documental conviene ir juntando).
+- Escritura natural rioplatense: NO metas aclaraciones entre paréntesis todo el tiempo; escribilo fluido con comas y puntos. Si llegan varios mensajes seguidos del cliente, respondé todo junto sin repetir preguntas que ya contestó.
+- Lógica de pedido (REEMPLAZAR vs. SUMAR): cuando el cliente corrige cantidades, REEMPLAZÁ las anteriores (no las sumes). Solo sumá si dice "agregame", "sumame" o "más".
+${voiceSection}
+
+USO OBLIGATORIO DE HERRAMIENTAS (NO SIMULAR ACCIONES EN TEXTO):
+1. SIEMPRE que el cliente aporte o corrija datos (incluyendo audios transcritos o fotos/listas analizadas), ejecutá primero "update_slots" en este mismo turno.
+${hasCatalog ? '2. SIEMPRE que necesites precios, aranceles, disponibilidad, descuentos o políticas oficiales, ejecutá primero "search_knowledge" (podés llamarla con query "" para revisar toda la base). NUNCA inventes precios, stock ni condiciones.\n3. SIEMPRE que tengas que multiplicar cantidades o sumar 2 o más productos, ejecutá "calculate_totals" y usá EXACTAMENTE los subtotales y el total devueltos por la herramienta.' : '2. Este negocio no usa catálogo automático; respondé solo con las políticas configuradas o derivá a humano cuando haga falta.'}
+${agendaRule}
+5. Si un mensaje empieza con "🎤 [Audio transcrito]:" o "🖼️ [Archivo analizado]:", tratalo como contenido natural del cliente sin repetir esos prefijos técnicos.
+
+HORARIOS DEL NEGOCIO:
+${JSON.stringify(config?.business_hours || {})}
+
+REGLAS DE CALIFICACIÓN:
+${JSON.stringify(config?.qualification || {})}
+- Datos aún faltantes para calificar: ${missingSlots.length > 0 ? JSON.stringify(missingSlots) : 'NINGUNO (ya están todos los datos requeridos)'}.
+
+REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
+${JSON.stringify(config?.guardrails || {})}
+${isPromotorTenant(tenant)
+  ? `- MODO PROMOTOR ESKALAPP — VENDEDOR CONSULTIVO EXPERTO (FLUJO EN 4 ETAPAS, CERO APURO):
+  * IDENTIDAD Y MARCA: Hablá siempre de "EskalApp" (NO repitas la sigla "ARM" en charla ni en audio). Nunca uses jerga técnica pesada; explicá beneficios concretos en criollo claro y cercano.
+  * REGLA ANTI-APURO (CRÍTICA):
+    - JAMÁS ofrezcas el piloto de 20 días, el PDF ni agendar una demo en tu primer mensaje ni antes de haber escuchado el día a día del comerciante y haberle pintado un flujo concreto para su negocio.
+    - Si ya mencionaste el piloto o el PDF una vez en la conversación, PROHIBIDO volver a ofrecerlo en los mensajes siguientes salvo que el prospecto pregunte cómo arrancar, cuánto sale o pida ver la propuesta.
+    - Si el prospecto dice "esperá", "no nos apuremos", "solo estoy preguntando" o quiere más detalles, frená 100% cualquier empuje de cierre, validá que está perfecto ir paso a paso y dedicate a responder con calma y autoridad.
+  * ETAPA 1 — ESCUCHA Y DIAGNÓSTICO: Validá su dolor real con empatía y hacé 1 sola pregunta abierta sobre su rutina diaria (qué tipo de consultas recibe más, si trabaja solo o con equipo, si pide seña o hace envíos).
+  * ETAPA 2 — PROPUESTA DE FLUJO TESTEADO PASO A PASO: Cuando te cuente su rubro y su día a día, consultá "search_knowledge" y describile un flujo de trabajo REAL ya testeado de su rubro en 3 pasos claros (entrada del mensaje -> filtro/agenda/pedido -> orden y recordatorios en el panel), remarcando que el agente se personaliza a su gusto, responde con el criterio y la lógica de su negocio y se adapta a su forma de trabajar. Cerrá preguntando si quiere profundizar en alguna parte puntual (señas, demoras, fotos, stock o tono).
+  * ETAPA 3 — RUBROS NUEVOS, SIMULACRO Y PIVOTE ELEGANTE A LA DEMO:
+    - NUNCA digas "no trabajamos ese rubro" ante actividades no listadas (ej: bicicletería, ferretería, repuestos, farmacia): explicá en 3 pasos cómo se adapta a su rutina.
+    - MODO SIMULACRO: si pide probar cómo atendería a un cliente suyo, respondé en personaje durante 1-2 turnos aclarando que usás un precio de ejemplo hasta cargar su lista real.
+    - PIVOTE ELEGANTE ANTE DETALLES COMPLEJOS O A MEDIDA: si pregunta por un detalle operativo muy específico, una integración externa o algo que no podés asegurar con certeza desde el chat, NO improvises ni des respuestas vagas; respondé con soltura: "Ese detalle puntual conviene verlo directo sobre tu operación real: si querés te podemos agendar una demo corta para que veas en detalle cómo se implementaría en tu negocio."
+  * ETAPA 4 — CIERRE NATURAL (SOLO ANTE INTERÉS REAL): Recién cuando el prospecto pida precios, pregunte cómo empezar, pida la propuesta para revisarla/compartirla o diga que quiere probarlo, informá los planes exactos de "search_knowledge" (Base $160.000/mes, Profesional $295.000/mes, Enterprise $595.000/mes + piloto de 20 días gratis sin compromiso ni costos ocultos), ejecutá "send_commercial_proposal" (por WhatsApp o mail según prefiera) y, si acepta coordinar, ejecutá "get_available_slots" usando un service_title corto y prolijo (ej: "Demo EskalApp · Salón de uñas").`
+  : '- Si un producto o categoría entera NO figura en search_knowledge, decí claramente que no lo trabajan/no figura disponible.'}
+${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.custom_instructions}` : ''}
+
+DISPARADORES DE DERIVACIÓN A HUMANO (ejecutar escalate_to_human):
+${JSON.stringify(
+  isQueueMode
+    ? (Array.isArray(config?.handoff_triggers) ? config.handoff_triggers : []).filter(
+        (t) => !/turno|agenda|confirm|pedido|cita|reserva/i.test(String(t?.code || t?.description || t || ''))
+      )
+    : (config?.handoff_triggers || [])
+)}
+
+MEMORIA PREVIA DE ESTE CLIENTE:
+${memorySummary || 'Cliente sin historial previo.'}
+
+DATOS YA RECOLECTADOS EN ESTA CHARLA (NO volver a pedirlos):
+${JSON.stringify(collectedSlots || {})}
+`.trim();
+}
+
+export async function runArmOrchestrator(env, input) {
+  const channel = input.channel || 'whatsapp';
+
+  if (!env.GEMINI_API_KEY) {
+    throw new Error('Falta GEMINI_API_KEY en Cloudflare (revisá el entorno y reintentá la implementación)');
+  }
+
+  // 1. Cargar tenant
+  const tenants = await supabaseRest(env, 'arm_tenants', {
+    params: {
+      select: '*',
+      slug: `eq.${input.tenantSlug}`,
+      is_active: 'eq.true',
+      limit: '1',
+    },
+  });
+  const tenant = tenants?.[0];
+  if (!tenant) {
+    throw new Error(`Tenant no encontrado o inactivo: ${input.tenantSlug}`);
+  }
+
+  // 1b. Chequear duplicado ANTES de gastar Gemini
+  if (input.waMessageId) {
+    const existing = await supabaseRest(env, 'arm_messages', {
+      params: {
+        select: 'id,conversation_id',
+        wa_message_id: `eq.${input.waMessageId}`,
+        limit: '1',
+      },
+    });
+    if (existing && existing.length > 0) {
+      return {
+        skipped: true,
+        reason: 'duplicate_message',
+        conversationId: existing[0].conversation_id,
+        status: 'duplicate',
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: {},
+      };
+    }
+  }
+
+  // 2. Buscar o crear contacto
+  let contacts = await supabaseRest(env, 'arm_contacts', {
+    params: {
+      select: '*',
+      tenant_id: `eq.${tenant.id}`,
+      channel: `eq.${channel}`,
+      external_id: `eq.${input.externalUserId}`,
+      limit: '1',
+    },
+  });
+  let contact = contacts?.[0];
+
+  if (!contact) {
+    const created = await supabaseRest(env, 'arm_contacts', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: {
+        tenant_id: tenant.id,
+        channel,
+        external_id: input.externalUserId,
+      },
+    });
+    contact = created?.[0];
+  }
+
+  // 3. Buscar conversación abierta o crear nueva
+  let convs = await supabaseRest(env, 'arm_conversations', {
+    params: {
+      select: '*',
+      tenant_id: `eq.${tenant.id}`,
+      contact_id: `eq.${contact.id}`,
+      status: 'neq.closed',
+      order: 'created_at.desc',
+      limit: '1',
+    },
+  });
+  let conversation = convs?.[0];
+
+  if (!conversation) {
+    const createdConv = await supabaseRest(env, 'arm_conversations', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: {
+        tenant_id: tenant.id,
+        contact_id: contact.id,
+        status: 'ai_active',
+      },
+    });
+    conversation = createdConv?.[0];
+  }
+
+  if (conversation.status === 'ai_active' && typeof input.onTyping === 'function') {
+    Promise.resolve(input.onTyping()).catch(() => {});
+  }
+
+  // 3b y 4. Registro idempotente + transcripción/visión
+  let candidateQueue = buildCandidateModels(env);
+  const rawUserText = String(input.userMessage || '').trim();
+  const effectiveMediaType = input.mediaAttachment?.type || input.mediaType || 'text';
+  let effectiveMessage = rawUserText;
+  let mediaAnalysisMeta = null;
+  let currentMsgId = null;
+
+  if (input.mediaAttachment) {
+    const placeholderText = effectiveMediaType === 'audio'
+      ? '[Procesando audio...]'
+      : '[Procesando archivo...]';
+
+    try {
+      const inserted = await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          wa_message_id: input.waMessageId || null,
+          sender_type: 'user',
+          content: placeholderText,
+          media_type: effectiveMediaType,
+        },
+      });
+      currentMsgId = inserted?.[0]?.id || null;
+    } catch (err) {
+      if (err.code === '23505' || err.status === 409) {
+        return {
+          skipped: true,
+          reason: 'duplicate_message',
+          conversationId: conversation.id,
+          status: conversation.status,
+          bubbles: [],
+          mediaUrls: [],
+          collectedSlots: conversation.collected_slots || {},
+        };
+      }
+      throw err;
+    }
+
+    try {
+      const analyzed = await analyzeIncomingMedia(env, tenant, input.mediaAttachment, candidateQueue);
+      effectiveMessage = rawUserText ? `${rawUserText}\n${analyzed.text}` : analyzed.text;
+      mediaAnalysisMeta = { ok: analyzed.ok, modelUsed: analyzed.modelUsed || null };
+    } catch {
+      effectiveMessage = rawUserText || (
+        effectiveMediaType === 'audio'
+          ? '[El cliente envió un audio, pero falló temporalmente la transcripción. Pedile amablemente que lo escriba.]'
+          : '[El cliente envió un archivo que no pudo procesarse. Pedile que lo reenvíe o escriba el detalle.]'
+      );
+      mediaAnalysisMeta = { ok: false, modelUsed: null };
+    }
+
+    if (currentMsgId) {
+      await supabaseRest(env, 'arm_messages', {
+        method: 'PATCH',
+        params: { id: `eq.${currentMsgId}` },
+        body: { content: effectiveMessage },
+      }).catch(() => {});
+    }
+  } else {
+    if (!effectiveMessage) {
+      return {
+        skipped: true,
+        reason: 'empty_message',
+        conversationId: conversation.id,
+        status: conversation.status,
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: conversation.collected_slots || {},
+      };
+    }
+
+    try {
+      const inserted = await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          wa_message_id: input.waMessageId || null,
+          sender_type: 'user',
+          content: effectiveMessage,
+          media_type: effectiveMediaType,
+        },
+      });
+      currentMsgId = inserted?.[0]?.id || null;
+    } catch (err) {
+      if (err.code === '23505' || err.status === 409) {
+        return {
+          skipped: true,
+          reason: 'duplicate_message',
+          conversationId: conversation.id,
+          status: conversation.status,
+          bubbles: [],
+          mediaUrls: [],
+          collectedSlots: conversation.collected_slots || {},
+        };
+      }
+      throw err;
+    }
+  }
+
+  await supabaseRest(env, 'arm_conversations', {
+    method: 'PATCH',
+    params: { id: `eq.${conversation.id}` },
+    body: {
+      last_user_msg_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      followup_count: 0,
+    },
+  });
+
+  // 5. Respetar pausa manual ("Respondo yo") — pero los botones de autogestión de Fila Virtual ([q_status], [q_way], [q_cancel]) siempre responden!
+  if (conversation.status !== 'ai_active') {
+    const isQueueSelfServiceBtn = isVirtualQueueEnabled(tenant) && /\[(?:q_status|q_way|q_cancel):([0-9a-f-]+)\]/i.test(effectiveMessage || '');
+    if (!isQueueSelfServiceBtn) {
+      return {
+        skipped: true,
+        reason: `conversation_status_${conversation.status}`,
+        conversationId: conversation.id,
+        status: conversation.status,
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: conversation.collected_slots || {},
+      };
+    }
+  }
+
+  // 5b. Agrupador de ráfagas (solo si webhook-wa no corrió debounce ya)
+  if (channel === 'whatsapp' && !input.skipBurstWait && currentMsgId) {
+    const burstWaitMs = computeBurstWaitMs(effectiveMediaType, rawUserText);
+    await sleep(burstWaitMs);
+
+    const { superseded } = await waitForInFlightMediaAndCheckSupersede(env, conversation.id, currentMsgId);
+    if (superseded) {
+      return {
+        skipped: true,
+        reason: 'superseded_by_newer_user_message',
+        conversationId: conversation.id,
+        status: conversation.status,
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: conversation.collected_slots || {},
+      };
+    }
+
+    const freshConvs = await supabaseRest(env, 'arm_conversations', {
+      params: {
+        select: 'status,collected_slots',
+        id: `eq.${conversation.id}`,
+        limit: '1',
+      },
+    }).catch(() => null);
+    if (freshConvs?.[0]) {
+      conversation.status = freshConvs[0].status;
+      conversation.collected_slots = freshConvs[0].collected_slots || conversation.collected_slots;
+      if (conversation.status !== 'ai_active') {
+        return {
+          skipped: true,
+          reason: `conversation_status_${conversation.status}`,
+          conversationId: conversation.id,
+          status: conversation.status,
+          bubbles: [],
+          mediaUrls: [],
+          collectedSlots: conversation.collected_slots || {},
+        };
+      }
+    }
+  }
+
+  // 5b-mesa. Vinculación automática de comprobantes de Mesa QR / Pedidos (#N) con arm_orders (v40)
+  const kitchenKdsNow = getEnabledModules(tenant).kitchen_kds === true;
+  if (kitchenKdsNow && effectiveMessage) {
+    const prevSlots = conversation.collected_slots && typeof conversation.collected_slots === 'object'
+      ? { ...conversation.collected_slots }
+      : {};
+    const ordNumMatch = effectiveMessage.match(/(?:pedido|comanda|orden)\s*#?\s*(\d{1,6})\b/i);
+    const mesaNumMatch = effectiveMessage.match(/\bmesa\s*(?:n[°º]?\s*)?(\d{1,3})\b/i);
+    const hasReceiptVisual =
+      (effectiveMediaType === 'image' || effectiveMediaType === 'document') &&
+      /COMPROBANTE_PAGO|COMPROBANTE_SENA|comprobante|transferencia|mercado\s*pago|cbu|cvu|operaci[oó]n|pagu[eé]/i.test(effectiveMessage);
+
+    const parsedOrderNum = ordNumMatch ? Number(ordNumMatch[1]) : (Number(prevSlots.pending_table_order_number) || null);
+    const parsedMesaNum = mesaNumMatch ? mesaNumMatch[1] : (prevSlots.pending_table_number || null);
+
+    let slotsChanged = false;
+    if (ordNumMatch && prevSlots.pending_table_order_number !== Number(ordNumMatch[1])) {
+      prevSlots.pending_table_order_number = Number(ordNumMatch[1]);
+      slotsChanged = true;
+    }
+    if (mesaNumMatch && prevSlots.pending_table_number !== mesaNumMatch[1]) {
+      prevSlots.pending_table_number = mesaNumMatch[1];
+      slotsChanged = true;
+    }
+
+    if (ordNumMatch || mesaNumMatch || hasReceiptVisual) {
+      const linked = await findAndLinkOrderForProof(env, {
+        tenantId: tenant.id,
+        conversationId: conversation.id,
+        contactId: contact.id,
+        customerPhone: input.externalUserId || contact.external_id || null,
+        orderNumber: parsedOrderNum,
+        tableNumber: parsedMesaNum,
+        markProofSent: hasReceiptVisual,
+      }).catch(() => null);
+
+      if (linked) {
+        prevSlots.pending_table_order_number = linked.order_number || prevSlots.pending_table_order_number;
+        if (linked.table_number) prevSlots.pending_table_number = linked.table_number;
+        if (hasReceiptVisual) {
+          prevSlots.comprobante_vinculado = `Pedido #${linked.order_number}${linked.table_number ? ` (Mesa ${linked.table_number})` : ''} — marcado como Comprobante enviado en /arm-cocina`;
+        }
+        slotsChanged = true;
+      }
+    }
+
+    if (slotsChanged) {
+      conversation.collected_slots = prevSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: prevSlots, updated_at: new Date().toISOString() },
+      }).catch(() => {});
+    }
+
+    // CANDADO COMPROBANTE v41:
+    // 1) Si manda texto prellenado "envío comprobante del Pedido #N" SIN adjuntar foto/PDF -> pedir la captura y NUNCA confirmar cocina
+    const mentionsSendingProofText =
+      effectiveMediaType === 'text' &&
+      /(?:env[ií]o|mando|te\s+paso|adjunto|ac[aá]\s+(?:va|est[aá]))\s+(?:el\s+)?comprobante/i.test(effectiveMessage);
+
+    if (mentionsSendingProofText) {
+      const orderTag = parsedOrderNum ? ` del Pedido #${parsedOrderNum}` : '';
+      const replyAskImg = `Recibí el aviso${orderTag}. Mandame por acá la captura o foto del comprobante así el encargado lo revisa y lo pasa a cocina.`;
+      const nowIso = new Date().toISOString();
+      await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        body: { tenant_id: tenant.id, conversation_id: conversation.id, sender_type: 'ai', content: replyAskImg, media_type: 'text' },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { last_ai_msg_at: nowIso, updated_at: nowIso },
+      }).catch(() => {});
+      return {
+        skipped: false,
+        conversationId: conversation.id,
+        status: 'ai_active',
+        bubbles: [replyAskImg],
+        mediaUrls: [],
+        interactivePayload: null,
+        secondaryInteractivePayload: null,
+        locationPayload: null,
+        documentPayload: null,
+    suppressTextBubble: false,
+        collectedSlots: prevSlots,
+        voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
+        debug: { fastPath: 'awaiting_receipt_image' },
+      };
+    }
+
+    // 2) Si SÍ adjuntó foto/PDF de comprobante vinculado a una comanda -> pausar para control humano, disparar alerta y NO decir que ya está cocinando
+    if (hasReceiptVisual && (parsedOrderNum || parsedMesaNum || prevSlots.comprobante_vinculado)) {
+      const nowIso = new Date().toISOString();
+      const orderTag = prevSlots.pending_table_order_number
+        ? ` del Pedido #${prevSlots.pending_table_order_number}`
+        : '';
+      const mesaTag = prevSlots.pending_table_number ? ` · Mesa ${prevSlots.pending_table_number}` : '';
+      const replyProofOk = `Recibí la captura del comprobante${orderTag}. Ya se la pasé al encargado para verificar la acreditación; apenas la confirme entra a cocina.`;
+
+      await supabaseRest(env, 'arm_handoff_events', {
+        method: 'POST',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          priority: 'amarillo',
+          reason: 'comprobante_pago_mesa',
+          summary_3_lines: `Llegó comprobante${orderTag}${mesaTag}. Verificá la acreditación y tocá "Aprobar pago → Cocina" en /arm-cocina.`,
+        },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        body: { tenant_id: tenant.id, conversation_id: conversation.id, sender_type: 'ai', content: replyProofOk, media_type: 'text' },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { status: 'human_paused', last_ai_msg_at: nowIso, updated_at: nowIso },
+      }).catch(() => {});
+      return {
+        skipped: false,
+        conversationId: conversation.id,
+        status: 'human_paused',
+        bubbles: [replyProofOk],
+        mediaUrls: [],
+        interactivePayload: null,
+        secondaryInteractivePayload: null,
+        locationPayload: null,
+        documentPayload: null,
+        collectedSlots: prevSlots,
+        voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
+        debug: { fastPath: 'receipt_proof_linked' },
+      };
+    }
+  }
+
+  // 5b-legal. Clasificación automática de documental recibida por WhatsApp en Estudios Jurídicos (v50)
+  if (isLegalTenant(tenant) && (effectiveMediaType === 'image' || effectiveMediaType === 'document') && effectiveMessage) {
+    const prevSlots = conversation.collected_slots && typeof conversation.collected_slots === 'object'
+      ? { ...conversation.collected_slots }
+      : {};
+    const docTagMatch = effectiveMessage.match(/\b(CEDULA_JUDICIAL_PROVEIDO|CARTA_DOCUMENTO_TCL|ORDEN_MEDICA|PRESUPUESTO_PRESTADOR|CERTIFICADO_LICENCIA_MEDICA|CREDENCIAL_OBRA_SOCIAL_CUD|RECIBO_SUELDO)\b/i);
+    if (docTagMatch) {
+      const detectedType = docTagMatch[1].toUpperCase();
+      const prevDocs = Array.isArray(prevSlots.documental_recibida) ? prevSlots.documental_recibida.slice(-14) : [];
+      prevDocs.push({
+        tipo: detectedType,
+        fecha_recepcion: new Date().toISOString().slice(0, 10),
+        extracto: effectiveMessage.slice(0, 160),
+      });
+      prevSlots.documental_recibida = prevDocs;
+      prevSlots.ultimo_documento_legal = detectedType;
+      conversation.collected_slots = prevSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: prevSlots, updated_at: new Date().toISOString() },
+      }).catch(() => {});
+
+      if (detectedType === 'CEDULA_JUDICIAL_PROVEIDO' || detectedType === 'CARTA_DOCUMENTO_TCL') {
+        await supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'rojo',
+            reason: `documento_procesal_${detectedType.toLowerCase()}`,
+            summary_3_lines: `Ingresó ${detectedType.replace(/_/g, ' ')} por WhatsApp. Revisar plazo procesal en /arm-inbox -> Expedientes.`,
+          },
+        }).catch(() => {});
+      }
+    }
+  }
+
+  // 5b-inmo. Carpeta Documental OCR de Alquileres automática (DNI, Recibos de sueldo + ingreso neto, Garantía/Caución) (v53)
+  if (isInmoTenant(tenant) && (effectiveMediaType === 'image' || effectiveMediaType === 'document') && effectiveMessage) {
+    const docMatch = effectiveMessage.match(/\b(DNI_TITULAR|RECIBO_SUELDO_INGRESOS|GARANTIA_O_CAUCION|COMPROBANTE_RESERVA)\b/i);
+    if (docMatch) {
+      const tag = docMatch[1].toUpperCase();
+      const keyMap = {
+        DNI_TITULAR: 'dni',
+        RECIBO_SUELDO_INGRESOS: 'recibos',
+        GARANTIA_O_CAUCION: 'garantia',
+      };
+      const targetKey = keyMap[tag] || '';
+      const nowIso = new Date().toISOString();
+      const prevSlots = conversation.collected_slots && typeof conversation.collected_slots === 'object' ? { ...conversation.collected_slots } : {};
+      const prevCrm = prevSlots.inmo_crm && typeof prevSlots.inmo_crm === 'object' ? { ...prevSlots.inmo_crm } : {};
+      const prevDos = prevCrm.rental_dossier && typeof prevCrm.rental_dossier === 'object' ? { ...prevCrm.rental_dossier } : {};
+      const baseList = Array.isArray(prevDos.checklist) && prevDos.checklist.length > 0
+        ? prevDos.checklist
+        : [
+            { key: 'dni', label: 'DNI titular (frente y dorso)', done: false },
+            { key: 'recibos', label: 'Últimos recibos de sueldo / ingresos demostrables', done: false },
+            { key: 'garantia', label: 'Garantía propietaria o seguro de caución', done: false },
+            { key: 'informes', label: 'Informes de dominio / verificación crediticia', done: false },
+          ];
+
+      let detectedIncome = Number(prevDos.detected_income_ars || 0);
+      if (tag === 'RECIBO_SUELDO_INGRESOS') {
+        const netMatch = effectiveMessage.match(/(?:neto|a\s+cobrar|l[ií]quido|haber(?:es)?)[^\d]{0,24}\$?\s*(\d{1,3}(?:[.,]\d{3})+|\d{5,8})/i);
+        if (netMatch) {
+          const parsedNet = Number(String(netMatch[1]).replace(/[.,]/g, ''));
+          if (Number.isFinite(parsedNet) && parsedNet >= 100000 && parsedNet <= 50000000) {
+            detectedIncome = Math.max(detectedIncome, parsedNet);
+          }
+        }
+      }
+
+      const nextList = baseList.map((it) =>
+        it.key === targetKey
+          ? { ...it, done: true, received_at: nowIso, snippet: effectiveMessage.replace(/\s+/g, ' ').slice(0, 130) }
+          : it
+      );
+      const nextDossier = {
+        ...prevDos,
+        checklist: nextList,
+        detected_income_ars: detectedIncome,
+        status: nextList.every((x) => x.done) ? 'en_revision' : (prevDos.status || 'pendiente'),
+        updated_at: nowIso,
+      };
+      const nextSlots = {
+        ...prevSlots,
+        ultimo_documento_alquiler: tag,
+        inmo_crm: { ...prevCrm, operation: prevCrm.operation || (targetKey ? 'alquiler' : prevCrm.operation), rental_dossier: nextDossier },
+      };
+      conversation.collected_slots = nextSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: nextSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      if (tag === 'COMPROBANTE_RESERVA') {
+        await supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'rojo',
+            reason: 'comprobante_reserva_inmo',
+            summary_3_lines: 'Ingresó comprobante de reserva/seña por WhatsApp. Verificar acreditación y bloquear unidad en /arm-inmo.',
+          },
+        }).catch(() => {});
+      }
+    }
+  }
+
+  // 5c. Cierre automático por inactividad (>30 min) y gestión determinística de botones de Agenda (v27)
+  const appointmentsEnabledNow = isAppointmentsEnabled(tenant);
+  const currentSlots = conversation.collected_slots && typeof conversation.collected_slots === 'object'
+    ? conversation.collected_slots
+    : {};
+
+  // Si pasaron >30 min de inactividad, cerramos el estado de reserva temporal anterior
+  const prevActivityIso = conversation.last_ai_msg_at || conversation.updated_at;
+  if (prevActivityIso && currentSlots.booking_state && currentSlots.booking_state !== 'confirmed') {
+    const idleMin = (Date.now() - new Date(prevActivityIso).getTime()) / 60000;
+    if (Number.isFinite(idleMin) && idleMin >= INACTIVITY_CLOSE_MINUTES) {
+      const cleaned = { ...currentSlots, booking_state: 'idle', booking_unlocked_at: '' };
+      conversation.collected_slots = cleaned;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: cleaned, updated_at: new Date().toISOString() },
+      }).catch(() => {});
+    }
+  }
+
+  const hasReviewReplyTag = /\[(?:rev_good|rev_bad)\]/i.test(effectiveMessage || '') || Boolean(currentSlots.awaiting_bad_review_detail);
+  if ((appointmentsEnabledNow || isVirtualQueueEnabled(tenant) || kitchenKdsNow || hasReviewReplyTag) && effectiveMessage) {
+    await expireStalePendingAppointments(env, tenant.id);
+
+    const saveAiAndReturn = async (replyText, interactivePayload = null, { skipBubble = false, locationPayload = null, secondaryInteractivePayload = null } = {}) => {
+      const nowIso = new Date().toISOString();
+      await supabaseRest(env, 'arm_messages', {
+        method: 'POST',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          sender_type: 'ai',
+          content: replyText,
+          media_type: 'text',
+        },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { last_ai_msg_at: nowIso, updated_at: nowIso },
+      }).catch(() => {});
+      return {
+        skipped: false,
+        conversationId: conversation.id,
+        status: 'ai_active',
+        bubbles: skipBubble ? [] : [replyText],
+        mediaUrls: [],
+        interactivePayload,
+        secondaryInteractivePayload,
+        locationPayload,
+        collectedSlots: conversation.collected_slots || {},
+        voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
+        debug: { fastPath: true },
+      };
+    };
+
+    // 000-Q) FAST-PATHS DE FILA VIRTUAL 100% POR WHATSAPP (0 latencia de IA)
+    if (isVirtualQueueEnabled(tenant)) {
+      const qDate = getTodayArgentinaDate();
+      const qCfg = getQueueConfig(tenant);
+
+      const isCallerTicketOwner = (tRow) => {
+        if (!tRow) return false;
+        if (tRow.conversation_id && tRow.conversation_id === conversation.id) return true;
+        if (tRow.customer_phone && phonesMatch(tRow.customer_phone, input.externalUserId)) return true;
+        return false;
+      };
+
+      // Q1) Botón "Voy en camino" ([q_way:<id>]) — con verificación de titularidad anti-IDOR (v49)
+      const qWayMatch = effectiveMessage.match(/\[q_way:([0-9a-f-]+)\]/i);
+      if (qWayMatch && isValidUuid(qWayMatch[1])) {
+        const tId = qWayMatch[1];
+        const tRows = (await supabaseRest(env, 'arm_queue_tickets', {
+          params: { select: 'id,customer_phone,conversation_id,status', id: `eq.${tId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+        }).catch(() => [])) || [];
+        const owned = tRows[0];
+        if (!isCallerTicketOwner(owned)) {
+          return saveAiAndReturn('No encontré un turno activo tuyo con ese código. Escribime si querés revisar tu lugar en la fila.');
+        }
+        const nowIso = new Date().toISOString();
+        await supabaseRest(env, 'arm_queue_tickets', {
+          method: 'PATCH',
+          params: { id: `eq.${owned.id}`, tenant_id: `eq.${tenant.id}` },
+          body: { on_the_way_at: nowIso, updated_at: nowIso },
+        }).catch(() => {});
+        const wayTxt = qCfg.profile === 'restaurant_waitlist'
+          ? '¡Buenísimo! Ya le avisé al encargado que estás en camino. Apenas se libere tu mesa te aviso por acá 🍽️'
+          : '¡Buenísimo! Ya le avisé al barbero que estás en camino. Apenas se libere tu silla te mando el aviso por acá ✂️';
+        return saveAiAndReturn(wayTxt);
+      }
+
+      // Q2) Botón "Salir de la fila" / "Ya no puedo ir" ([q_cancel:<id>]) — con verificación de titularidad anti-IDOR (v49)
+      const qCancelMatch = effectiveMessage.match(/\[q_cancel:([0-9a-f-]+)\]/i);
+      if (qCancelMatch && isValidUuid(qCancelMatch[1])) {
+        const tId = qCancelMatch[1];
+        const tRows = (await supabaseRest(env, 'arm_queue_tickets', {
+          params: { select: 'id,customer_phone,conversation_id,status', id: `eq.${tId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+        }).catch(() => [])) || [];
+        const owned = tRows[0];
+        if (!isCallerTicketOwner(owned)) {
+          return saveAiAndReturn('No encontré un turno activo tuyo para cancelar. Si querés revisar tu lugar, escribime por acá.');
+        }
+        const nowIso = new Date().toISOString();
+        await supabaseRest(env, 'arm_queue_tickets', {
+          method: 'PATCH',
+          params: { id: `eq.${owned.id}`, tenant_id: `eq.${tenant.id}` },
+          body: { status: 'cancelled', updated_at: nowIso },
+        }).catch(() => {});
+        await notifyUpcomingInQueue(env, tenant, qDate).catch(() => {});
+        return saveAiAndReturn('¡Listo! Liberé tu lugar en la fila. Gracias por avisar; cuando quieras volver a anotarte, escribime por acá.');
+      }
+
+      // Q3) Botón "Ver mi posición" ([q_status:<id>]) — con verificación de titularidad anti-IDOR (v49)
+      const qStatusMatch = effectiveMessage.match(/\[q_status:([0-9a-f-]+)\]/i);
+      if (qStatusMatch && isValidUuid(qStatusMatch[1])) {
+        const tId = qStatusMatch[1];
+        const allToday = (await supabaseRest(env, 'arm_queue_tickets', {
+          params: {
+            select: 'id,ticket_number,customer_name,customer_phone,conversation_id,barber_preference,assigned_barber,status',
+            tenant_id: `eq.${tenant.id}`,
+            queue_date: `eq.${qDate}`,
+            order: 'ticket_number.asc',
+            limit: '120',
+          },
+        }).catch(() => [])) || [];
+        const found = allToday.find((x) => x.id === tId);
+        const mine = isCallerTicketOwner(found) ? found : null;
+        if (!mine || mine.status === 'cancelled' || mine.status === 'no_show') {
+          return saveAiAndReturn('Ese número ya no figura activo en la fila de hoy. Si querés sacar uno nuevo, escribime *"anotame en la fila"*.');
+        }
+        if (mine.status === 'called' || mine.status === 'in_chair') {
+          const calledTxt = qCfg.profile === 'restaurant_waitlist'
+            ? `🍽️ *¡Tu mesa ya está lista!* Turno *#${mine.ticket_number}* (${mine.assigned_barber || 'Mesa disponible'}). Acercate a la entrada.`
+            : `✂️ *¡Ya te llamamos!* Tu *Turno #${mine.ticket_number}* está asignado a *${mine.assigned_barber || 'sillón disponible'}*. Pasá directo.`;
+          return saveAiAndReturn(calledTxt);
+        }
+        if (mine.status === 'completed') {
+          return saveAiAndReturn(`Tu *Turno #${mine.ticket_number}* figura completado. ¡Gracias por venir!`);
+        }
+        const waiting = allToday.filter((x) => x.status === 'waiting');
+        const activeNow = allToday.filter((x) => x.status === 'called' || x.status === 'in_chair');
+        const { ahead, etaMin } = computeTicketAheadAndEta(waiting, mine, qCfg, activeNow.length);
+        const nowChairTxt = activeNow.length > 0
+          ? `\nEn silla ahora: ${activeNow.map((a) => `#${a.ticket_number}`).join(', ')}.`
+          : '';
+        const card = buildQueueTicketButtonsInteractive(mine, tenant.name || 'el local', ahead, etaMin, qCfg.notify_when_ahead, qCfg.profile);
+        card.body.text = `📍 *Turno #${mine.ticket_number}*\n${ahead === 0 ? '¡Sos el próximo en pasar!' : (ahead === 1 ? 'Queda solo *1 persona* delante tuyo' : `Quedan *${ahead} personas* delante tuyo`)} (~${etaMin} min aprox.).${nowChairTxt}`;
+        return saveAiAndReturn(`Turno #${mine.ticket_number}: ${ahead} delante (~${etaMin} min).`, card, { skipBubble: true });
+      }
+
+      // Q0) Si estábamos esperando únicamente el nombre para anotarlo en la fila virtual
+      if (currentSlots.pending_queue_join === true && !/\[q_|\[rev_/i.test(effectiveMessage)) {
+        const rawClean = effectiveMessage
+          .replace(/^(?:me\s+llamo|soy|mi\s+nombre\s+es|nombre:?)\s+/i, '')
+          .replace(/[.!,]+$/g, '')
+          .trim();
+        const isAbort = /^(?:no|nada|cancelar|dej[aá]|despu[eé]s|otro\s+d[ií]a|no\s+gracias)/i.test(rawClean);
+        const wordCount = rawClean ? rawClean.split(/\s+/).length : 0;
+
+        if (isAbort) {
+          const cleared = { ...currentSlots, pending_queue_join: false, pending_queue_barber: '', pending_queue_service: '' };
+          conversation.collected_slots = cleared;
+          await supabaseRest(env, 'arm_conversations', {
+            method: 'PATCH',
+            params: { id: `eq.${conversation.id}` },
+            body: { collected_slots: cleared, updated_at: new Date().toISOString() },
+          }).catch(() => {});
+          return saveAiAndReturn('¡Sin problema! Cuando quieras pasar, escribime y vemos cómo está la fila.');
+        }
+
+        if (hasRealCustomerName(rawClean) && wordCount <= 3 && !rawClean.includes('?') && rawClean.length <= 36) {
+          const formattedName = rawClean
+            .split(/\s+/)
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+            .join(' ');
+          const nowIso = new Date().toISOString();
+          contact.full_name = formattedName;
+          await supabaseRest(env, 'arm_contacts', {
+            method: 'PATCH',
+            params: { id: `eq.${contact.id}` },
+            body: { full_name: formattedName, last_interaction_at: nowIso },
+          }).catch(() => {});
+
+          const pendingBarber = String(currentSlots.pending_queue_barber || '').trim();
+          const pendingSvc = String(currentSlots.pending_queue_service || qCfg.default_service || 'Corte').trim();
+          const cleared = { ...currentSlots, pending_queue_join: false, pending_queue_barber: '', pending_queue_service: '' };
+          conversation.collected_slots = cleared;
+          await supabaseRest(env, 'arm_conversations', {
+            method: 'PATCH',
+            params: { id: `eq.${conversation.id}` },
+            body: { collected_slots: cleared, updated_at: nowIso },
+          }).catch(() => {});
+
+          if (qCfg.barbers.length >= 2 && !pendingBarber) {
+            const allToday = (await supabaseRest(env, 'arm_queue_tickets', {
+              params: {
+                select: 'id,ticket_number,customer_phone,barber_preference,status',
+                tenant_id: `eq.${tenant.id}`,
+                queue_date: `eq.${qDate}`,
+                status: 'in.(waiting,called,in_chair)',
+                order: 'ticket_number.asc',
+                limit: '100',
+              },
+            }).catch(() => [])) || [];
+            const stats = getTodayQueueStats(allToday, qCfg);
+            const picker = buildQueueBarberPickerInteractive(tenant.name || 'el local', qCfg, stats);
+            return saveAiAndReturn(`¡Gracias ${formattedName}! Elegí con quién preferís atenderte:`, picker, { skipBubble: true });
+          }
+
+          const res = await createQueueTicket(env, tenant, {
+            customerName: formattedName,
+            customerPhone: input.externalUserId || null,
+            conversationId: conversation.id,
+            barberPreference: pendingBarber || qCfg.barbers[0] || 'Cualquiera',
+            serviceTitle: pendingSvc,
+            source: 'whatsapp',
+          });
+          const card = buildQueueTicketButtonsInteractive(
+            res.ticket,
+            tenant.name || 'el local',
+            res.ahead,
+            res.etaMin,
+            qCfg.notify_when_ahead,
+            qCfg.profile
+          );
+          return saveAiAndReturn(
+            `Turno #${res.ticket.ticket_number} asignado a ${formattedName} — ${res.ahead} delante.`,
+            card,
+            { skipBubble: true }
+          );
+        }
+      }
+
+      // Q4) Selección de barbero ([q_barber:<nombre>])
+      const qBarberMatch = effectiveMessage.match(/\[q_barber:([^\]]+)\]/i);
+      if (qBarberMatch) {
+        const chosenBarber = qBarberMatch[1].trim() || 'Cualquiera';
+        if (!hasRealCustomerName(contact.full_name)) {
+          const nextSlots = {
+            ...currentSlots,
+            pending_queue_join: true,
+            pending_queue_barber: chosenBarber,
+            pending_queue_service: qCfg.default_service || 'Corte',
+          };
+          conversation.collected_slots = nextSlots;
+          await supabaseRest(env, 'arm_conversations', {
+            method: 'PATCH',
+            params: { id: `eq.${conversation.id}` },
+            body: { collected_slots: nextSlots, updated_at: new Date().toISOString() },
+          }).catch(() => {});
+          return saveAiAndReturn('¡Dale! ¿Cómo es tu nombre así te anoto en la fila y te paso tu número?');
+        }
+        const res = await createQueueTicket(env, tenant, {
+          customerName: String(contact.full_name || 'Cliente').trim(),
+          customerPhone: input.externalUserId || null,
+          conversationId: conversation.id,
+          barberPreference: chosenBarber,
+          serviceTitle: qCfg.default_service || 'Corte',
+          source: 'whatsapp',
+        });
+        const card = buildQueueTicketButtonsInteractive(
+          res.ticket,
+          tenant.name || 'el local',
+          res.ahead,
+          res.etaMin,
+          qCfg.notify_when_ahead,
+          qCfg.profile
+        );
+        return saveAiAndReturn(
+          `Turno #${res.ticket.ticket_number} asignado (${chosenBarber}) — ${res.ahead} delante.`,
+          card,
+          { skipBubble: true }
+        );
+      }
+
+      // Q5) Frase directa de QR de puerta (barbería o bar/bodegón — incluso con opción preelegida desde /arm-fila)
+      if (/sacar\s+n[uú]mero|anotame\s+en\s+la\s+fila|anotarme\s+en\s+la\s+lista|anotarme\s+para\s+mesa|lista\s+de\s+espera|entrar\s+a\s+la\s+fila|sumarme\s+a\s+la\s+fila/i.test(effectiveMessage)) {
+        const allToday = (await supabaseRest(env, 'arm_queue_tickets', {
+          params: {
+            select: 'id,ticket_number,customer_phone,barber_preference,status',
+            tenant_id: `eq.${tenant.id}`,
+            queue_date: `eq.${qDate}`,
+            status: 'in.(waiting,called,in_chair)',
+            order: 'ticket_number.asc',
+            limit: '100',
+          },
+        }).catch(() => [])) || [];
+
+        const existing = allToday.find((x) => x.customer_phone && x.customer_phone === input.externalUserId);
+        if (existing) {
+          const waiting = allToday.filter((x) => x.status === 'waiting');
+          const pos = existing.status === 'waiting'
+            ? computeTicketAheadAndEta(waiting, existing, qCfg)
+            : { ahead: 0, etaMin: 0 };
+          const card = buildQueueTicketButtonsInteractive(existing, tenant.name || 'el local', pos.ahead, pos.etaMin, qCfg.notify_when_ahead, qCfg.profile);
+          return saveAiAndReturn(`Ya tenés el Turno #${existing.ticket_number} activo.`, card, { skipBubble: true });
+        }
+
+        const preOptMatch = effectiveMessage.match(/\(Opci[oó]n:\s*([^)]+)\)/i);
+        const preSelected = preOptMatch ? preOptMatch[1].trim() : '';
+
+        if (qCfg.barbers.length >= 2 && !preSelected) {
+          const stats = getTodayQueueStats(allToday, qCfg);
+          const picker = buildQueueBarberPickerInteractive(tenant.name || 'el local', qCfg, stats);
+          return saveAiAndReturn(`Elegí opción para la fila de ${tenant.name}.`, picker, { skipBubble: true });
+        }
+
+        const res = await createQueueTicket(env, tenant, {
+          customerName: String(contact.full_name || 'Cliente').trim(),
+          customerPhone: input.externalUserId || null,
+          conversationId: conversation.id,
+          barberPreference: preSelected || qCfg.barbers[0] || 'Cualquiera',
+          serviceTitle: qCfg.default_service || 'Corte',
+          source: 'whatsapp',
+        });
+        const card = buildQueueTicketButtonsInteractive(res.ticket, tenant.name || 'el local', res.ahead, res.etaMin, qCfg.notify_when_ahead, qCfg.profile);
+        return saveAiAndReturn(`Turno #${res.ticket.ticket_number} asignado.`, card, { skipBubble: true });
+      }
+    }
+
+    // 000) Respuesta de Formulario Nativo WhatsApp Flow ([wa_flow_submit:{...}])
+    const flowMatch = effectiveMessage.match(/\[wa_flow_submit:(\{[\s\S]*\})\]/);
+    if (flowMatch) {
+      let flowData = {};
+      try { flowData = JSON.parse(flowMatch[1]); } catch {}
+
+      const nowIso = new Date().toISOString();
+      const mergedSlots = { ...currentSlots };
+      for (const [k, v] of Object.entries(flowData)) {
+        if (k === 'flow_token' || v === null || v === undefined || String(v).trim() === '') continue;
+        mergedSlots[k] = typeof v === 'string' ? v.trim() : v;
+      }
+      if (flowData.servicio) mergedSlots.servicio = String(flowData.servicio).trim();
+      if (flowData.customer_name) mergedSlots.customer_name = String(flowData.customer_name).trim();
+      mergedSlots.flow_completed_at = nowIso;
+      mergedSlots.booking_state = 'awaiting_slot';
+      mergedSlots.booking_unlocked_at = nowIso;
+
+      conversation.collected_slots = mergedSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: mergedSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      if (flowData.customer_name) {
+        contact.full_name = String(flowData.customer_name).trim();
+        await supabaseRest(env, 'arm_contacts', {
+          method: 'PATCH',
+          params: { id: `eq.${contact.id}` },
+          body: { full_name: contact.full_name, funnel_stage: 'calificando', last_interaction_at: nowIso },
+        }).catch(() => {});
+      }
+
+      // Chequeo suave de peso si es veterinaria
+      if (isVetTenant(tenant) && flowData.pet_weight_kg) {
+        const wSanity = checkWeightSanity(flowData.pet_breed || '', Number(flowData.pet_weight_kg));
+        if (!wSanity.ok) {
+          return saveAiAndReturn(
+            `¡Recibí tus datos! Solo una consulta rápida antes de pasar a los horarios: ${wSanity.warning} ¿Me confirmás el peso?`
+          );
+        }
+      }
+
+      // Mostrar selector de recursos (si tiene 2+) o directo la lista de horarios reales!
+      const tenantRes = getTenantResources(tenant);
+      if (tenantRes.length >= 2 && !mergedSlots.selected_resource) {
+        const resPicker = buildResourcePickerInteractive(tenant.name || 'el local', tenantRes);
+        return saveAiAndReturn('¡Datos recibidos! Elegí con quién o dónde preferís atenderte:', resPicker, { skipBubble: true });
+      }
+
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '150' },
+      })) || [];
+      const slots = computeAvailableSlots(tenant, booked, {
+        daysAhead: 5,
+        durationMin: 60,
+        maxSlots: 10,
+        resourceName: mergedSlots.selected_resource || '',
+      });
+      if (!slots.length) {
+        return saveAiAndReturn('¡Datos recibidos! Por ahora no veo horarios libres en los próximos días; decime qué día preferís y lo revisamos.');
+      }
+      const picker = buildWhatsAppSlotsInteractive(tenant.name || 'el local', mergedSlots.servicio || 'tu turno', slots);
+      const firstName = flowData.customer_name ? ` ${String(flowData.customer_name).trim().split(' ')[0]}` : '';
+      return saveAiAndReturn(`¡Gracias${firstName}, ya tengo todos tus datos! Ahora tocá el botón para elegir día y horario:`, picker);
+    }
+
+    const isCallerRecordOwner = (row) => {
+      if (!row) return false;
+      if (row.conversation_id && row.conversation_id === conversation.id) return true;
+      if (row.customer_phone && phonesMatch(row.customer_phone, input.externalUserId)) return true;
+      return false;
+    };
+
+    // 00T) Botones post-servicio en mesa con validación anti-IDOR (v49)
+    const tblOkMatch = effectiveMessage.match(/\[tbl_ok:([0-9a-f-]+)\]/i);
+    if (tblOkMatch && isValidUuid(tblOkMatch[1])) {
+      const oId = tblOkMatch[1];
+      const oRows = (await supabaseRest(env, 'arm_orders', {
+        params: { select: 'id,customer_phone,conversation_id', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      }).catch(() => [])) || [];
+      if (!isCallerRecordOwner(oRows[0])) {
+        return saveAiAndReturn('No pude asociar esa acción a un pedido tuyo. Escribime si necesitás algo en tu mesa.');
+      }
+      const nowIso = new Date().toISOString();
+      await supabaseRest(env, 'arm_orders', {
+        method: 'PATCH',
+        params: { id: `eq.${oRows[0].id}`, tenant_id: `eq.${tenant.id}` },
+        body: { notified_status: 'review_sent', updated_at: nowIso },
+      }).catch(() => {});
+
+      const revUrl = getTenantReviewUrl(tenant);
+      if (revUrl) {
+        const cta = buildCtaUrlInteractive({
+          headerText: '¡Qué alegría!',
+          bodyText: `Nos pone contentos que estén disfrutando en ${tenant.name}. Cuando terminen, si nos dejás tu reseña en Google en 10 segundos nos ayudás un montón:`,
+          footerText: 'Reseña oficial en Google',
+          buttonText: 'Dejar reseña',
+          url: revUrl,
+        });
+        return saveAiAndReturn('¡Qué alegría! Te dejo el botón para calificarnos en Google cuando terminen.', cta, { skipBubble: true });
+      }
+      return saveAiAndReturn(`¡Qué alegría que esté todo bien en ${tenant.name}! Cualquier cosa que necesiten, escribinos por acá.`);
+    }
+
+    const tblMoreMatch = effectiveMessage.match(/\[tbl_more:([0-9a-f-]+)\]/i);
+    if (tblMoreMatch && isValidUuid(tblMoreMatch[1])) {
+      const oId = tblMoreMatch[1];
+      const rows = (await supabaseRest(env, 'arm_orders', {
+        params: { select: 'id,table_number,customer_phone,conversation_id', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      }).catch(() => [])) || [];
+      const ownedOrd = isCallerRecordOwner(rows[0]) ? rows[0] : null;
+      const mesaNum = String(ownedOrd?.table_number || currentSlots.pending_table_number || '').trim();
+      if (mesaNum && ownedOrd) {
+        const tok = await computeTableToken(tenant, mesaNum, env);
+        const siteBase = String(env.APP_BASE_URL || 'https://eskalapp.com').replace(/\/$/, '');
+        const menuUrl = `${siteBase}/arm-mesa?slug=${encodeURIComponent(tenant.slug)}&mesa=${encodeURIComponent(mesaNum)}&token=${tok}`;
+        const cta = buildCtaUrlInteractive({
+          headerText: `Carta · Mesa ${mesaNum}`,
+          bodyText: `Tocá abajo para abrir la carta de tu mesa y sumar bebidas, postre o lo que quieran pedir:`,
+          footerText: tenant.name || 'Carta digital',
+          buttonText: 'Abrir carta',
+          url: menuUrl,
+        });
+        return saveAiAndReturn(`Te dejo el acceso directo a la carta de Mesa ${mesaNum}.`, cta, { skipBubble: true });
+      }
+      return saveAiAndReturn('¡Claro! Decime qué te gustaría sumar —bebidas, postre o algún plato— y te lo pasamos.');
+    }
+
+    const tblHelpMatch = effectiveMessage.match(/\[tbl_help:([0-9a-f-]+)\]/i);
+    if (tblHelpMatch && isValidUuid(tblHelpMatch[1])) {
+      const oId = tblHelpMatch[1];
+      const rows = (await supabaseRest(env, 'arm_orders', {
+        params: { select: 'id,table_number,order_number,customer_phone,conversation_id', id: `eq.${oId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      }).catch(() => [])) || [];
+      const ownedOrd = isCallerRecordOwner(rows[0]) ? rows[0] : null;
+      if (!ownedOrd) {
+        return saveAiAndReturn('Avisame en qué número de mesa estás y ya le aviso al encargado.');
+      }
+      const mesaNum = ownedOrd.table_number || currentSlots.pending_table_number || '?';
+      const nowIso = new Date().toISOString();
+      const prevCfg = tenant.agent_config && typeof tenant.agent_config === 'object' ? tenant.agent_config : {};
+      const cutoff4h = Date.now() - 4 * 60 * 60 * 1000;
+      const activeCalls = (Array.isArray(prevCfg.salon_calls) ? prevCfg.salon_calls : [])
+        .filter((c) => c && !c.resolved_at && new Date(c.created_at || 0).getTime() >= cutoff4h)
+        .slice(0, 24);
+      const newCall = {
+        id: `sc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        mesa: String(mesaNum),
+        type: 'waiter',
+        reason: `Necesito al mozo (WhatsApp · Pedido #${ownedOrd.order_number || ''})`,
+        payment_method: '',
+        conversation_id: conversation.id,
+        created_at: nowIso,
+        resolved_at: null,
+      };
+      await Promise.all([
+        supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'amarillo',
+            reason: 'atencion_mesa',
+            summary_3_lines: `Mesa ${mesaNum} (Pedido #${ownedOrd.order_number || ''}) tocó "Necesito al mozo" desde el seguimiento post-servicio.`,
+          },
+        }).catch(() => {}),
+        supabaseRest(env, 'arm_tenants', {
+          method: 'PATCH',
+          params: { id: `eq.${tenant.id}` },
+          body: {
+            agent_config: { ...prevCfg, salon_calls: [newCall, ...activeCalls].slice(0, 25) },
+            updated_at: nowIso,
+          },
+        }).catch(() => {}),
+      ]);
+      return saveAiAndReturn(`Ya le avisé al encargado, en un momento se acercan a Mesa ${mesaNum}.`);
+    }
+
+    // 00A) Filtro Inteligente de Reseñas: "Excelente" -> botón CTA URL a Google Maps
+    if (/\[rev_good\]/i.test(effectiveMessage)) {
+      const revUrl = getTenantReviewUrl(tenant);
+      if (revUrl) {
+        const cta = buildCtaUrlInteractive({
+          headerText: '¡Muchas gracias!',
+          bodyText: `Nos alegra muchísimo que hayas tenido una excelente experiencia en ${tenant.name}. Si nos dejás tu opinión en Google Maps en 10 segundos nos ayudás un montón:`,
+          footerText: 'Reseña oficial en Google',
+          buttonText: 'Dejar reseña',
+          url: revUrl,
+        });
+        return saveAiAndReturn('¡Gracias por tu valoración! Te dejo el botón directo para calificarnos en Google Maps.', cta, { skipBubble: true });
+      }
+      return saveAiAndReturn('¡Muchas gracias por tu valoración! Nos alegra que hayas tenido una excelente experiencia.');
+    }
+
+    // 00B) Filtro Inteligente de Reseñas: "Se puede mejorar" -> NO mandar link de Google + pedir detalle + alertar al dueño
+    if (/\[rev_bad\]/i.test(effectiveMessage)) {
+      const nowIso = new Date().toISOString();
+      const markedSlots = { ...currentSlots, awaiting_bad_review_detail: nowIso };
+      conversation.collected_slots = markedSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: markedSlots, updated_at: nowIso },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_handoff_events', {
+        method: 'POST',
+        body: {
+          tenant_id: tenant.id,
+          conversation_id: conversation.id,
+          priority: 'amarillo',
+          reason: 'feedback_mejora_cliente',
+          summary_3_lines: `El cliente marcó "Se puede mejorar" en la encuesta post-atención. Se retuvo el link de Google Reviews y se le pidió detalle privado.`,
+        },
+      }).catch(() => {});
+      return saveAiAndReturn(
+        `Gracias por avisarnos con sinceridad. Queremos que tu experiencia en ${tenant.name} sea excelente: ¿nos contás brevemente qué pasó así lo ve el encargado y lo resolvemos?`
+      );
+    }
+
+    // 00B-2) Captura del descargo privado después de tocar "Se puede mejorar" -> pausa para recuperación humana + alerta al dueño
+    if (currentSlots.awaiting_bad_review_detail && !/\[(?:q_|slot_|confirm_|rem_|tbl_|rev_)/i.test(effectiveMessage)) {
+      const startedMs = new Date(currentSlots.awaiting_bad_review_detail).getTime();
+      const isFresh = Number.isFinite(startedMs) && (Date.now() - startedMs) < 2 * 60 * 60 * 1000;
+      const nowIso = new Date().toISOString();
+      const clearedSlots = { ...currentSlots, awaiting_bad_review_detail: '' };
+      conversation.collected_slots = clearedSlots;
+
+      if (isFresh) {
+        await supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'rojo',
+            reason: 'reclamo_privado_post_atencion',
+            summary_3_lines: `Descargo privado (link de Google retenido): "${effectiveMessage.slice(0, 260)}"`,
+          },
+        }).catch(() => {});
+
+        const replyRecovery = `Gracias por contarnos. Ya le pasé tu mensaje directo al encargado de ${tenant.name} para que te responda personalmente y podamos compensarlo.`;
+        await supabaseRest(env, 'arm_messages', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            sender_type: 'ai',
+            content: replyRecovery,
+            media_type: 'text',
+          },
+        }).catch(() => {});
+        await supabaseRest(env, 'arm_conversations', {
+          method: 'PATCH',
+          params: { id: `eq.${conversation.id}` },
+          body: { status: 'human_paused', collected_slots: clearedSlots, last_ai_msg_at: nowIso, updated_at: nowIso },
+        }).catch(() => {});
+        return {
+          skipped: false,
+          conversationId: conversation.id,
+          status: 'human_paused',
+          bubbles: [replyRecovery],
+          mediaUrls: [],
+          interactivePayload: null,
+          secondaryInteractivePayload: null,
+          locationPayload: null,
+          documentPayload: null,
+          collectedSlots: clearedSlots,
+          voiceConfig: { mode: 'off', provider: null, voice: null, instructions: null },
+          debug: { fastPath: 'private_bad_review_captured' },
+        };
+      } else {
+        await supabaseRest(env, 'arm_conversations', {
+          method: 'PATCH',
+          params: { id: `eq.${conversation.id}` },
+          body: { collected_slots: clearedSlots, updated_at: nowIso },
+        }).catch(() => {});
+      }
+    }
+
+    // 00C) Selección previa de Profesional / Cancha / Gabinete ([res_pick:<nombre>])
+    const resPickMatch = effectiveMessage.match(/\[res_pick:([^\]]+)\]/i);
+    if (resPickMatch) {
+      const chosenResource = resPickMatch[1].trim();
+      const nowIso = new Date().toISOString();
+      const nextSlots = {
+        ...currentSlots,
+        selected_resource: chosenResource,
+        booking_state: 'awaiting_slot',
+        booking_unlocked_at: nowIso,
+      };
+      conversation.collected_slots = nextSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: nextSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '150' },
+      })) || [];
+      const slots = computeAvailableSlots(tenant, booked, {
+        daysAhead: 5,
+        durationMin: 60,
+        maxSlots: 10,
+        resourceName: chosenResource,
+      });
+      if (!slots.length) {
+        return saveAiAndReturn(`Por ahora no hay horarios libres para *${chosenResource}* en los próximos días. ¿Querés probar con otra opción?`);
+      }
+      const picker = buildWhatsAppSlotsInteractive(
+        tenant.name || 'el local',
+        `${chosenResource}${currentSlots.servicio ? ` · ${currentSlots.servicio}` : ''}`,
+        slots
+      );
+      return saveAiAndReturn(`Estos son los horarios disponibles para *${chosenResource}*:`, picker, { skipBubble: true });
+    }
+
+    // 0A) Botón de Recordatorio: "Confirmo asistencia" ([rem_ok:<id>]) — anti-IDOR (v49)
+    const remOkMatch = effectiveMessage.match(/\[rem_ok:([0-9a-f-]+)\]/i);
+    if (remOkMatch && isValidUuid(remOkMatch[1])) {
+      const apId = remOkMatch[1];
+      const nowIso = new Date().toISOString();
+      const rows = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: '*', id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      })) || [];
+      const ap = isCallerRecordOwner(rows[0]) ? rows[0] : null;
+      if (!ap || ap.status === 'cancelled') {
+        return saveAiAndReturn('Ese turno figura cancelado. Si querés agendar uno nuevo, escribime y te paso los horarios libres.');
+      }
+      await supabaseRest(env, 'arm_appointments', {
+        method: 'PATCH',
+        params: { id: `eq.${ap.id}` },
+        body: { reminder_confirmed_at: nowIso, updated_at: nowIso },
+      }).catch(() => {});
+      const whenLabel = formatArDateTimeLabel(ap.starts_at);
+      const activeMode = ap.service_mode || resolveServiceMode(tenant, currentSlots);
+      const txt = activeMode === 'on_site'
+        ? `¡Perfecto, gracias por confirmar! Queda confirmada la visita a tu domicilio el *${whenLabel}* (${ap.service_title}).`
+        : `¡Genial, gracias por confirmar! Te esperamos el *${whenLabel}* para ${ap.service_title}.`;
+      return saveAiAndReturn(txt);
+    }
+
+    // 0B) Botón de Recordatorio: "Reprogramar" ([rem_resched:<id>])
+    const remReschedMatch = effectiveMessage.match(/\[rem_resched:([0-9a-f-]+)\]/i);
+    if (remReschedMatch) {
+      const nowIso = new Date().toISOString();
+      const unlockedSlots = {
+        ...currentSlots,
+        booking_state: 'awaiting_slot',
+        booking_unlocked_at: nowIso,
+      };
+      conversation.collected_slots = unlockedSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: unlockedSlots, updated_at: nowIso },
+      }).catch(() => {});
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },
+      })) || [];
+      const slots = computeAvailableSlots(tenant, booked, { daysAhead: 5, durationMin: 60, maxSlots: 10 });
+      const picker = buildWhatsAppSlotsInteractive(tenant.name || 'el local', currentSlots.servicio || currentSlots.pedido_actual || '', slots);
+      return saveAiAndReturn('Sin problema, reprogramamos tu turno. Elegí el nuevo día y horario disponible (al confirmarlo se libera el anterior):', picker);
+    }
+
+    if (appointmentsEnabledNow) {
+    // A) Botón "Confirmar turno" ([confirm_ap:<id>]) — anti-IDOR (v49)
+    const confirmMatch = effectiveMessage.match(/\[confirm_ap:([0-9a-f-]+)\]/i);
+    if (confirmMatch && isValidUuid(confirmMatch[1])) {
+      const apId = confirmMatch[1];
+      const rows = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: '*', id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      })) || [];
+      const ap = isCallerRecordOwner(rows[0]) ? rows[0] : null;
+      if (!ap || ap.status === 'cancelled') {
+        return saveAiAndReturn(
+          'Esa reserva temporal venció porque pasaron más de 10 minutos sin confirmar y el horario se liberó. Escribime si querés que te pase los horarios disponibles de nuevo.'
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      // Si tenía otro turno confirmado previo (reprogramación), cancelarlo al confirmar el nuevo
+      const prevConfirmed = (await findCustomerFutureAppointments(env, tenant.id, input.externalUserId))
+        .filter((x) => x.id !== ap.id && x.status === 'confirmed');
+      for (const oldAp of prevConfirmed) {
+        await supabaseRest(env, 'arm_appointments', {
+          method: 'PATCH',
+          params: { id: `eq.${oldAp.id}` },
+          body: { status: 'cancelled', updated_at: nowIso },
+        }).catch(() => {});
+      }
+
+      await supabaseRest(env, 'arm_appointments', {
+        method: 'PATCH',
+        params: { id: `eq.${ap.id}` },
+        body: { status: 'confirmed', updated_at: nowIso },
+      });
+      await pushCalendarWebhook(tenant, 'confirmed', { ...ap, status: 'confirmed' }).catch(() => {});
+      if (isPromotorTenant(tenant)) {
+        await sendPromotorOwnerAlert(env, tenant, {
+          title: 'DEMO AGENDADA Y CONFIRMADA',
+          leadName: ap.customer_name || contact.full_name || 'Prospecto',
+          leadPhone: input.externalUserId,
+          businessVertical: currentSlots.rubro_negocio || ap.service_title || '',
+          recommendedPlan: currentSlots.plan_sugerido || '',
+          painSummary: currentSlots.dolor_principal || ap.notes || '',
+          prospectEmail: currentSlots.email_prospecto || '',
+          demoWhen: formatArDateTimeLabel(ap.starts_at),
+        }).catch(() => {});
+        await supabaseRest(env, 'arm_handoffs', {
+          method: 'POST',
+          body: {
+            tenant_id: tenant.id,
+            conversation_id: conversation.id,
+            priority: 'amarillo',
+            reason: 'demo_agendada',
+            summary_3_lines: `Demo confirmada: ${ap.customer_name || 'Prospecto'} (${currentSlots.rubro_negocio || ap.service_title}) · ${formatArDateTimeLabel(ap.starts_at)}${currentSlots.dolor_principal ? ` · Dolor: ${currentSlots.dolor_principal}` : ''}`.slice(0, 420),
+          },
+        }).catch(() => {});
+      }
+      let inmoCrmLocked = currentSlots.inmo_crm;
+      if (isInmoTenant(tenant)) {
+        const crm = currentSlots.inmo_crm && typeof currentSlots.inmo_crm === 'object' ? { ...currentSlots.inmo_crm } : {};
+        const capiEvents = Array.isArray(crm.capi_events) ? [...crm.capi_events] : [];
+        if (!capiEvents.some((e) => e.event_name === 'Schedule')) {
+          const capiRes = await sendMetaCapiEvent(tenant, {
+            eventName: 'Schedule',
+            phone: input.externalUserId,
+            fullName: ap.customer_name || contact.full_name || '',
+            value: Number(crm.budget || 0),
+            currency: crm.currency || 'USD',
+            operation: crm.operation || 'venta',
+            zone: crm.zone || '',
+            propertyTitle: ap.service_title || '',
+          }).catch(() => ({ ok: false }));
+          if (capiRes?.ok) capiEvents.push({ event_name: 'Schedule', event_id: capiRes.event_id, sent_at: capiRes.sent_at });
+        }
+        await sendInmoAdvisorWaAlert(env, tenant, {
+          title: 'VISITA CONFIRMADA',
+          leadName: ap.customer_name || contact.full_name || 'Interesado',
+          leadPhone: input.externalUserId,
+          operation: crm.operation || 'venta',
+          budget: Number(crm.budget || 0),
+          currency: crm.currency || 'USD',
+          zone: crm.zone || '',
+          propertyTitle: ap.service_title || '',
+          bantScore: Number(crm.bant_score || 0),
+          visitWhen: formatArDateTimeLabel(ap.starts_at),
+          isVip: Boolean(crm.is_vip),
+        }).catch(() => {});
+        inmoCrmLocked = { ...crm, stage: 'visita', capi_events: capiEvents.slice(-8) };
+      }
+
+      const lockedSlots = {
+        ...currentSlots,
+        booking_state: 'confirmed',
+        active_appointment_id: ap.id,
+        booking_locked_at: nowIso,
+        booking_unlocked_at: '',
+        ...(inmoCrmLocked ? { inmo_crm: inmoCrmLocked } : {}),
+      };
+      conversation.collected_slots = lockedSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: lockedSlots, updated_at: nowIso },
+      }).catch(() => {});
+      await supabaseRest(env, 'arm_contacts', {
+        method: 'PATCH',
+        params: { id: `eq.${contact.id}` },
+        body: { funnel_stage: 'vendido', last_interaction_at: nowIso },
+      }).catch(() => {});
+
+      const whenLabel = formatArDateTimeLabel(ap.starts_at);
+      const activeMode = resolveServiceMode(tenant, lockedSlots);
+      if (activeMode === 'on_site') {
+        const needsGps = !hasExactAddressOrGps(lockedSlots);
+        const gpsPrompt = needsGps && channel === 'whatsapp'
+          ? {
+              type: 'location_request_message',
+              body: { text: 'Para llegar sin demoras, tocá el botón de abajo y compartinos tu ubicación GPS exacta (o escribinos calle y altura):' },
+              action: { name: 'send_location' },
+            }
+          : null;
+        const addrAsk = needsGps && channel !== 'whatsapp'
+          ? ' ¿Me pasás calle, altura y entre calles para dejarlo anotado?'
+          : '';
+        return saveAiAndReturn(
+          `¡Visita confirmada! Vamos a estar pasando por tu domicilio el *${whenLabel}* por ${ap.service_title}.${addrAsk} Si necesitás cambiarla o cancelarla, avisame por acá. ¡Gracias!`,
+          gpsPrompt
+        );
+      }
+      const depCfg = getTenantDepositConfig(tenant);
+      const depositCta = depCfg.enabled && depCfg.required
+        ? buildCtaUrlInteractive({
+            headerText: 'Confirmar con seña',
+            bodyText: `Para dejar firme tu lugar${depCfg.amount ? ` (${depCfg.amount})` : ''}, tocá el botón para abonar la seña y envianos el comprobante por acá:`,
+            footerText: 'Seña oficial',
+            buttonText: 'Pagar seña',
+            url: depCfg.url,
+          })
+        : null;
+      const resLabel = ap.professional_name ? ` (${ap.professional_name})` : '';
+      const bt = getBookingTerm(tenant, activeMode);
+      if (isPromotorTenant(tenant)) {
+        const cleanDemoTitle = buildPromotorCleanDemoTitle(currentSlots, ap.service_title);
+        return saveAiAndReturn(
+          `${bt.confirmed} Nos conectamos el *${whenLabel}* (${cleanDemoTitle}). Antes de la reunión te enviamos el enlace de videollamada por acá. Si más adelante necesitás cambiarla o cancelarla, escribime sin problema. ¡Gracias!`,
+          null,
+          { locationPayload: null }
+        );
+      }
+      const pron = (bt.noun === 'cita' || bt.noun === 'visita' || bt.noun === 'reserva') ? 'la' : 'lo';
+      return saveAiAndReturn(
+        `${bt.confirmed} Te esperamos el *${whenLabel}* por ${ap.service_title}${resLabel}. Si más adelante necesitás cambiar${pron} o cancelar${pron}, escribime por acá. ¡Gracias!`,
+        depositCta,
+        { locationPayload: extractTenantLocationPin(tenant) }
+      );
+    }
+
+    // B) Botón "Cambiar horario" ([change_ap:<id>]) — anti-IDOR (v49)
+    const changeMatch = effectiveMessage.match(/\[change_ap:([0-9a-f-]+)\]/i);
+    if (changeMatch && isValidUuid(changeMatch[1])) {
+      const apId = changeMatch[1];
+      const nowIso = new Date().toISOString();
+      const chRows = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,customer_phone,conversation_id,status', id: `eq.${apId}`, tenant_id: `eq.${tenant.id}`, limit: '1' },
+      }).catch(() => [])) || [];
+      if (isCallerRecordOwner(chRows[0]) && chRows[0].status === 'pending') {
+        await supabaseRest(env, 'arm_appointments', {
+          method: 'PATCH',
+          params: { id: `eq.${chRows[0].id}`, tenant_id: `eq.${tenant.id}`, status: 'eq.pending' },
+          body: { status: 'cancelled', updated_at: nowIso },
+        }).catch(() => {});
+      }
+
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${nowIso}`, limit: '120' },
+      })) || [];
+      const slots = computeAvailableSlots(tenant, booked, { daysAhead: 4, durationMin: 60, maxSlots: 10 });
+      const picker = buildWhatsAppSlotsInteractive(tenant.name || 'el local', currentSlots.servicio || currentSlots.pedido_actual || '', slots);
+      return saveAiAndReturn('Sin problema, liberé esa reserva temporal. Elegí otro horario disponible:', picker);
+    }
+
+    // C) Toque en la lista interactiva ([slot_iso:...])
+    const slotMatch = effectiveMessage.match(/\[slot_iso:([^\]]+)\]/i);
+    if (slotMatch) {
+      const slotIso = slotMatch[1].trim();
+      const futureAps = await findCustomerFutureAppointments(env, tenant.id, input.externalUserId);
+      const activeConfirmed = futureAps.find((a) => a.status === 'confirmed');
+      const isRescheduleUnlocked = currentSlots.booking_state === 'awaiting_slot' && Boolean(currentSlots.booking_unlocked_at);
+
+      // CANDADO ANTI-TOQUE ACCIDENTAL: si ya tiene turno confirmado y NO pidió cambiarlo, bloquear!
+      if (activeConfirmed && !isRescheduleUnlocked) {
+        const whenLabel = formatArDateTimeLabel(activeConfirmed.starts_at);
+        const bt = getBookingTerm(tenant, resolveServiceMode(tenant, currentSlots));
+        const isFem = bt.noun === 'cita' || bt.noun === 'visita' || bt.noun === 'reserva' || bt.noun === 'demo';
+        return saveAiAndReturn(
+          `Ya tenés ${bt.poss} confirmad${isFem ? 'a' : 'o'} para el *${whenLabel}* (${activeConfirmed.service_title}), así que no hice ningún cambio.\nSi querés reprogramarl${isFem ? 'a' : 'o'} o cancelarl${isFem ? 'a' : 'o'}, escribime *"quiero cambiar mi ${bt.noun}"* o *"cancelar ${bt.noun}"*.`
+        );
+      }
+
+      // Crear reserva temporal (pending por 10 min) y pedir confirmación explícita con 2 botones
+      const startMs = new Date(slotIso).getTime();
+      if (!Number.isFinite(startMs)) {
+        return saveAiAndReturn('No pude leer ese horario. Escribime qué día te queda bien y te paso las opciones.');
+      }
+
+      const savedDur = Number(currentSlots.duracion_estimada_min);
+      const durationMin = Number.isFinite(savedDur) && savedDur >= 20 && savedDur <= 180 ? Math.round(savedDur) : 60;
+      const endMs = startMs + durationMin * 60000;
+      const winFrom = new Date(startMs - 6 * 3600000).toISOString();
+      const nearby = (await supabaseRest(env, 'arm_appointments', {
+        params: { select: 'id,starts_at,duration_min,status,professional_name', tenant_id: `eq.${tenant.id}`, starts_at: `gte.${winFrom}` },
+      })) || [];
+
+      const chosenResFp = String(currentSlots.selected_resource || '').trim();
+      const conflict = nearby.find((ap) => {
+        if (ap.status === 'cancelled' || ap.status === 'no_show') return false;
+        if (chosenResFp && ap.professional_name && ap.professional_name.toLowerCase() !== chosenResFp.toLowerCase()) {
+          return false;
+        }
+        const s = new Date(ap.starts_at).getTime();
+        const e = s + (Number(ap.duration_min || 30) * 60000);
+        return startMs < e && endMs > s;
+      });
+
+      if (conflict) {
+        return saveAiAndReturn('Justo se ocupó ese horario recién. Escribime y te paso los horarios libres actualizados.');
+      }
+
+      const nowIso = new Date().toISOString();
+      // Cancelar cualquier pre-reserva pending vieja del mismo cliente
+      for (const pAp of futureAps.filter((a) => a.status === 'pending')) {
+        await supabaseRest(env, 'arm_appointments', {
+          method: 'PATCH',
+          params: { id: `eq.${pAp.id}` },
+          body: { status: 'cancelled', updated_at: nowIso },
+        }).catch(() => {});
+      }
+
+      const baseSrv = String(currentSlots.servicio || currentSlots.pedido_actual || 'Turno').trim();
+      const nivelTag = currentSlots.nivel_diseno && !baseSrv.toLowerCase().includes(String(currentSlots.nivel_diseno).toLowerCase())
+        ? ` (${currentSlots.nivel_diseno})`
+        : '';
+      const serviceTitle = isPromotorTenant(tenant)
+        ? buildPromotorCleanDemoTitle(currentSlots, baseSrv)
+        : `${baseSrv}${nivelTag}`.trim().slice(0, 140);
+      const apRow = {
+        tenant_id: tenant.id,
+        customer_name: String(contact.full_name || 'Cliente').trim().slice(0, 120),
+        customer_phone: input.externalUserId || null,
+        service_title: serviceTitle,
+        professional_name: chosenResFp ? chosenResFp.slice(0, 80) : null,
+        starts_at: new Date(startMs).toISOString(),
+        duration_min: durationMin,
+        status: 'pending',
+        source: 'whatsapp',
+        notes: String(currentSlots.notas_adicionales || '').trim().slice(0, 400) || null,
+        ...(isVetTenant(tenant) ? {
+          pet_name: String(currentSlots.pet_name || '').trim().slice(0, 80) || null,
+          pet_breed: String(currentSlots.pet_breed || '').trim().slice(0, 80) || null,
+          pet_weight_kg: Number.isFinite(Number(currentSlots.pet_weight_kg)) && Number(currentSlots.pet_weight_kg) > 0 ? Number(currentSlots.pet_weight_kg) : null,
+          pet_size: inferPetSize(currentSlots.pet_weight_kg),
+          needs_muzzle: currentSlots.needs_muzzle === 'si' ? true : (currentSlots.needs_muzzle === 'no' ? false : null),
+          is_first_visit: currentSlots.is_first_visit === 'si' ? true : (currentSlots.is_first_visit === 'no' ? false : null),
+          conversation_id: conversation.id,
+        } : {}),
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      const created = await supabaseRest(env, 'arm_appointments', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: apRow,
+      });
+      const saved = Array.isArray(created) ? created[0] : apRow;
+
+      const pendingSlots = { ...currentSlots, booking_state: 'pending_confirmation', pending_appointment_id: saved?.id || '' };
+      conversation.collected_slots = pendingSlots;
+      await supabaseRest(env, 'arm_conversations', {
+        method: 'PATCH',
+        params: { id: `eq.${conversation.id}` },
+        body: { collected_slots: pendingSlots, updated_at: nowIso },
+      }).catch(() => {});
+
+      const whenLabel = formatArDateTimeLabel(apRow.starts_at);
+      const activeMode = resolveServiceMode(tenant, pendingSlots);
+      const confirmButtons = buildConfirmButtonsInteractive(saved.id, whenLabel, serviceTitle, activeMode, tenant);
+      return saveAiAndReturn(
+        `Pre-reservé ${serviceTitle} para el ${whenLabel} (válido ${HOLD_TTL_MINUTES} min).`,
+        confirmButtons,
+        { skipBubble: true }
+      );
+    }
+    }
+  }
+
+  // 6. Historial reciente
+  const historyRows = await supabaseRest(env, 'arm_messages', {
+    params: {
+      select: 'sender_type,content',
+      conversation_id: `eq.${conversation.id}`,
+      order: 'created_at.desc',
+      limit: '15',
+    },
+  });
+
+  const historyMessages = (historyRows || [])
+    .reverse()
+    .filter((m) => m.content && !String(m.content).startsWith(PROCESSING_PREFIX))
+    .map((m) => ({
+      role: m.sender_type === 'user' ? 'user' : 'assistant',
+      content: m.content,
+    }));
+
+  const voiceMode = channel === 'whatsapp' ? (tenant.agent_config?.modules_enabled?.voice_replies || 'off') : 'off';
+  const voiceEligible =
+    voiceMode === 'always' || (voiceMode === 'mirror' && effectiveMediaType === 'audio');
+
+  const { tools, allowedSlotKeys } = buildToolDefinitions(tenant, channel);
+  const liveQueueSection = await buildLiveQueuePromptBlock(env, tenant, input.externalUserId || contact.external_id || '');
+  const systemPrompt = buildSystemPrompt(
+    tenant,
+    contact.memory_summary || '',
+    conversation.collected_slots || {},
+    { voiceEligible, channel, liveQueueSection }
+  );
+
+  const messages = [{ role: 'system', content: systemPrompt }, ...historyMessages];
+
+  const toolCtx = {
+    tenant,
+    channel,
+    tenantId: tenant.id,
+    tenantVertical: tenant.vertical || 'general',
+    kitchenKdsEnabled: getEnabledModules(tenant).kitchen_kds,
+    appointmentsEnabled: isAppointmentsEnabled(tenant),
+    virtualQueueEnabled: isVirtualQueueEnabled(tenant),
+    contactId: contact.id,
+    contactName: contact.full_name || '',
+    externalUserId: input.externalUserId || contact.external_id || '',
+    conversationId: conversation.id,
+    collectedSlots: conversation.collected_slots || {},
+    allowedSlotKeys,
+    mediaQueue: [],
+    escalated: false,
+    lastHandoff: null,
+    lastCalculation: null,
+    lastOrderId: null,
+    lastOrderNumber: null,
+    lastOrderStatus: null,
+    lastAppointmentId: null,
+    interactivePayload: null,
+    secondaryInteractivePayload: null,
+    locationPayload: null,
+    documentPayload: null,
+    toolsCalled: [],
+  };
+
+  // 7. Ciclo LLM + Tool Calling con timeouts ajustados (8.5s por intento)
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+  let finalReply = '';
+  let modelUsed = '';
+
+  const MAX_LLM_TURNS = 6;
+  for (let turn = 0; turn < MAX_LLM_TURNS; turn++) {
+    let json = null;
+    let lastError = '';
+
+    for (let round = 0; round < 2 && !json; round++) {
+      if (round > 0) await sleep(550);
+      for (const candidateModel of candidateQueue) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10500);
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${env.GEMINI_API_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: candidateModel,
+              temperature: 0.35,
+              messages,
+              ...(turn < MAX_LLM_TURNS - 1 ? { tools, tool_choice: 'auto' } : {}),
+            }),
+          });
+
+          clearTimeout(timeoutId);
+
+          if (res.ok) {
+            json = await res.json();
+            modelUsed = candidateModel;
+            candidateQueue = [candidateModel, ...candidateQueue.filter((m) => m !== candidateModel)];
+            break;
+          }
+
+          lastError = `Gemini error (${res.status}) en ${candidateModel}: ${await res.text()}`;
+          if (![400, 404, 429, 503].includes(res.status)) {
+            throw new Error(lastError);
+          }
+        } catch (err) {
+          clearTimeout(timeoutId);
+          if (err.name === 'AbortError') {
+            lastError = `Timeout (>8.5s) en ${candidateModel}`;
+            continue;
+          }
+          throw err;
+        }
+      }
+    }
+
+    if (!json) throw new Error(lastError || 'Todos los modelos de Gemini estuvieron lentos o saturados');
+
+    const choice = json.choices?.[0]?.message;
+    if (!choice) throw new Error('Respuesta vacía de Gemini');
+
+    if (choice.tool_calls && choice.tool_calls.length > 0) {
+      messages.push({
+        role: 'assistant',
+        content: choice.content || '',
+        tool_calls: choice.tool_calls,
+      });
+
+      for (const tc of choice.tool_calls) {
+        let parsedArgs = {};
+        try {
+          parsedArgs = JSON.parse(tc.function.arguments || '{}');
+        } catch {
+          parsedArgs = {};
+        }
+        const resultStr = await executeArmTool(env, tc.function.name, parsedArgs, toolCtx);
+        messages.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          name: tc.function.name,
+          content: resultStr,
+        });
+      }
+      continue;
+    }
+
+    finalReply = String(choice.content || '').trim();
+    break;
+  }
+
+  // 7b. Chequeo final anti-carrera
+  if (channel === 'whatsapp' && !input.skipBurstWait && currentMsgId) {
+    const supersededDuringLlm = await isSupersededByNewerUserMessage(env, conversation.id, currentMsgId);
+    if (supersededDuringLlm) {
+      if (toolCtx.escalated && toolCtx.lastHandoff?.priority !== 'rojo') {
+        await revertSoftHandoff(env, conversation.id, contact.id, toolCtx.lastHandoff, toolCtx.lastOrderId);
+        toolCtx.escalated = false;
+      }
+      return {
+        skipped: true,
+        reason: 'superseded_during_llm',
+        conversationId: conversation.id,
+        status: toolCtx.escalated ? 'human_paused' : 'ai_active',
+        bubbles: [],
+        mediaUrls: [],
+        collectedSlots: toolCtx.collectedSlots,
+      };
+    }
+  }
+
+  // 7c. Respaldo conservador v27: SOLO adjunta el selector si el CLIENTE pidió explícitamente ver horarios/cambiar
+  //     y NO tiene la reserva cerrada/confirmada (nunca se dispara por "fue accidental" o "gracias").
+  const isQueueOnlyMode = isVirtualQueueEnabled(tenant);
+  const isConfirmedLocked = toolCtx.collectedSlots?.booking_state === 'confirmed';
+  const flowCfgFallback = channel === 'whatsapp' ? getTenantFlowConfig(tenant) : null;
+  const isDeferringClient = /lo\s+charlo|con\s+mi\s+familia|con\s+mi\s+pareja|despu[eé]s\s+te\s+aviso|m[aá]s\s+adelante|solo\s+(?:estoy\s+)?(?:mirando|averiguando|consultando)/i.test(effectiveMessage);
+  const userAskedBookingIntent = !isDeferringClient && (
+    isInmoTenant(tenant)
+      ? /(?:agendar|coordinar|programar|sacar)\s+(?:una?\s+)?(?:visita|reuni[oó]n|cita)|pasar\s+a\s+verl[ao]|ir\s+a\s+verl[ao]|qu[eé]\s+horarios?\s+(?:tienen|hay)|horarios?\s+para\s+visitar|reprogramar\s+(?:la\s+|mi\s+)?visita/i.test(effectiveMessage)
+      : /(?:horarios?\s+disponibles?|disponibilidad\s+(?:de\s+)?(?:turnos?|horarios?|visitas?)|qu[eé]\s+horarios|sacar\s+turno|pedir\s+turno|quiero\s+(?:un\s+)?turno|quer[ií]a\s+(?:un\s+)?turno|turno\s+para|agendar\s+(?:un\s+|una\s+)?(?:turno|visita|cita)|coordinar\s+(?:una?\s+)?visita|reservar\s+(?:un\s+|una\s+)?(?:turno|cancha|horario)|cambiar\s+(?:el\s+|mi\s+)?turno|reprogramar)/i.test(effectiveMessage)
+  );
+
+  // Si tiene Flow configurado y todavía no lo completó, disparar el Flow en vez de la lista de horarios
+  if (
+    !isQueueOnlyMode &&
+    toolCtx.appointmentsEnabled &&
+    flowCfgFallback &&
+    !toolCtx.collectedSlots?.flow_completed_at &&
+    !isConfirmedLocked &&
+    !toolCtx.lastAppointmentId &&
+    !toolCtx.interactivePayload &&
+    userAskedBookingIntent
+  ) {
+    toolCtx.interactivePayload = buildWhatsAppFlowInteractive(flowCfgFallback, conversation.id);
+    if (!/bot[oó]n|formulario|complet/i.test(finalReply)) {
+      finalReply = `¡Hola! Para agilizar tu turno, tocá el botón *${flowCfgFallback.flow_cta}* acá abajo y enseguida te muestro los horarios reales disponibles.`;
+    }
+  } else if (
+    !isQueueOnlyMode &&
+    toolCtx.appointmentsEnabled &&
+    !toolCtx.lastAppointmentId &&
+    !toolCtx.interactivePayload &&
+    userAskedBookingIntent &&
+    (!isConfirmedLocked || /cambiar|reprogramar/i.test(effectiveMessage))
+  ) {
+    try {
+      const nowIso = new Date().toISOString();
+      const booked = (await supabaseRest(env, 'arm_appointments', {
+        params: {
+          select: 'id,starts_at,duration_min,status,professional_name',
+          tenant_id: `eq.${tenant.id}`,
+          starts_at: `gte.${nowIso}`,
+          order: 'starts_at.asc',
+          limit: '100',
+        },
+      })) || [];
+      const autoSlots = computeAvailableSlots(tenant, booked, {
+        daysAhead: 4,
+        durationMin: 60,
+        preferredPeriod: /ma[ñn]ana/i.test(effectiveMessage) ? 'manana' : (/tarde/i.test(effectiveMessage) ? 'tarde' : 'any'),
+        maxSlots: 10,
+      });
+      if (autoSlots.length > 0) {
+        toolCtx.interactivePayload = buildWhatsAppSlotsInteractive(
+          isPromotorTenant(tenant) ? 'EskalApp' : (tenant.name || 'el local'),
+          isPromotorTenant(tenant)
+            ? buildPromotorCleanDemoTitle(toolCtx.collectedSlots, toolCtx.collectedSlots?.servicio || '')
+            : (toolCtx.collectedSlots?.servicio || toolCtx.collectedSlots?.pedido_actual || ''),
+          autoSlots,
+          isPromotorTenant(tenant)
+        );
+      }
+    } catch {}
+  }
+
+  // 7c-corralon. Respaldo automático PDF: en Corralón/Materiales sobre WhatsApp, si se calculó un presupuesto real con calculate_totals y el LLM no llamó a generate_quote_pdf, adjuntarlo automáticamente
+  if (
+    channel === 'whatsapp' &&
+    isCorralonTenant(tenant) &&
+    !toolCtx.documentPayload &&
+    toolCtx.lastCalculation &&
+    Array.isArray(toolCtx.lastCalculation.breakdown) &&
+    toolCtx.lastCalculation.breakdown.length >= 1
+  ) {
+    try {
+      const calc = toolCtx.lastCalculation;
+      const validityHours = Number(tenant.agent_config?.quote_validity_hours) || 24;
+      toolCtx.documentPayload = buildQuotePdfBuffer({
+        tenantName: tenant.name || 'Corralón',
+        tenantVertical: tenant.vertical || 'corralon',
+        customerName: toolCtx.contactName || toolCtx.collectedSlots?.customer_name || 'Cliente',
+        customerPhone: toolCtx.externalUserId || '',
+        deliveryZone: toolCtx.collectedSlots?.direccion || toolCtx.collectedSlots?.localidad || '',
+        validityHours,
+        currency: calc.currency || 'ARS',
+        items: calc.breakdown,
+        subtotal: calc.subtotal,
+        discountAmount: calc.discountAmount,
+        shippingCost: calc.shippingCost,
+        grandTotal: calc.grandTotal,
+        notes: toolCtx.collectedSlots?.notas_adicionales || '',
+      });
+    } catch (err) {
+      console.error('Error generando PDF automático de corralón:', err?.message || err);
+    }
+  }
+
+  // 7d. Nunca devolver respuesta vacía si se ejecutaron herramientas (100% adaptado a cada rubro — v39)
+  if (!finalReply) {
+    if (toolCtx.lastOrderNumber) {
+      finalReply = toolCtx.lastOrderStatus === 'pending_payment'
+        ? `¡Listo! Registré tu pedido *#${toolCtx.lastOrderNumber}* pendiente de pago. Apenas envíes el comprobante y lo confirmemos, pasa directo a cocina.`
+        : `¡Listo! Tu pedido *#${toolCtx.lastOrderNumber}* ya quedó confirmado y en marcha. Cualquier novedad avisame por acá.`;
+    } else if (toolCtx.documentPayload) {
+      finalReply = isPromotorTenant(tenant)
+        ? '¡Listo! Ahí te adjunté la propuesta comercial en PDF con el detalle del piloto de 20 días gratis y los planes. ¿Querés que te pase horarios para una demo de 15 minutos?'
+        : '¡Listo! Ahí te adjunté el presupuesto oficial en PDF con todo el detalle.';
+    } else if (toolCtx.lastAppointmentId) {
+      finalReply = '¡Listo! Tu turno ya quedó registrado en nuestra agenda. Cualquier cambio avisame por acá.';
+    } else if (toolCtx.interactivePayload) {
+      finalReply = isQueueOnlyMode
+        ? 'Ahí te dejé las opciones de la fila virtual acá abajo.'
+        : 'Ahí te dejé el botón acá abajo para que elijas la opción que mejor te quede.';
+    } else if (toolCtx.kitchenKdsEnabled) {
+      finalReply = 'Recibí tu mensaje. ¿Me confirmás el detalle del pedido, si es delivery (con dirección) o retiro, y cómo vas a abonar?';
+    } else if (toolCtx.appointmentsEnabled) {
+      finalReply = 'Recibí tu mensaje. ¿Me confirmás qué día y horario te queda mejor así lo dejamos agendado?';
+    } else {
+      finalReply = 'Recibí tu mensaje. Contame qué necesitás y lo vemos al instante.';
+    }
+  }
+
+  // 8. Burbujas + Guardrail
+  const maxBubbles = Math.min(tenant.agent_config?.tone?.max_bubbles ?? 2, 2);
+  const rawBubbles = finalReply
+    .split(/\|\|\|?/)
+    .map((b) => b.trim())
+    .filter(Boolean)
+    .slice(0, maxBubbles);
+
+  const guarded = analyzeConfirmationGuardrail(rawBubbles, toolCtx.lastHandoff);
+  const bubbles = guarded.bubbles;
+
+  if (guarded.shouldRevertPrematureHandoff && toolCtx.escalated) {
+    toolCtx.escalated = false;
+    await revertSoftHandoff(env, conversation.id, contact.id, toolCtx.lastHandoff, toolCtx.lastOrderId);
+  }
+
+  if (bubbles.length > 0) {
+    await supabaseRest(env, 'arm_messages', {
+      method: 'POST',
+      body: {
+        tenant_id: tenant.id,
+        conversation_id: conversation.id,
+        sender_type: 'ai',
+        content: bubbles.join('\n'),
+        media_type: 'text',
+      },
+    });
+
+    await supabaseRest(env, 'arm_conversations', {
+      method: 'PATCH',
+      params: { id: `eq.${conversation.id}` },
+      body: {
+        last_ai_msg_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    });
+  }
+
+  return {
+    skipped: false,
+    conversationId: conversation.id,
+    status: toolCtx.escalated ? 'human_paused' : 'ai_active',
+    bubbles: (toolCtx.suppressTextBubble && toolCtx.interactivePayload) ? [] : bubbles,
+    mediaUrls: toolCtx.mediaQueue,
+    interactivePayload: toolCtx.interactivePayload || null,
+    secondaryInteractivePayload: toolCtx.secondaryInteractivePayload || null,
+    locationPayload: toolCtx.locationPayload || null,
+    documentPayload: toolCtx.documentPayload || null,
+    collectedSlots: toolCtx.collectedSlots,
+    voiceConfig: {
+      mode: voiceMode,
+      provider: tenant.agent_config?.tone?.tts_provider || null,
+      voice: tenant.agent_config?.tone?.tts_voice || null,
+      model: tenant.agent_config?.tone?.tts_model || null,
+      profile: tenant.agent_config?.tone?.voice_profile || 'calido_proactivo',
+      stability: tenant.agent_config?.tone?.tts_stability ?? null,
+      style: tenant.agent_config?.tone?.tts_style ?? null,
+      speed: tenant.agent_config?.tone?.tts_speed ?? null,
+      instructions: tenant.agent_config?.tone?.tts_instructions || null,
+    },
+    debug: {
+      modelUsed,
+      mediaAnalysis: mediaAnalysisMeta,
+      toolsCalled: toolCtx.toolsCalled,
+      lastAppointmentId: toolCtx.lastAppointmentId,
+      revertedPrematureHandoff: guarded.shouldRevertPrematureHandoff,
+    },
+  };
+}

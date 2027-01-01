@@ -230,75 +230,75 @@ const DEMO_VERTICAL_PRESETS = {
       { key: 'plan_sugerido', label: 'Plan sugerido (Base, Profesional o Enterprise)' },
     ],
     handoff_triggers: [
-      { code: 'demo_agendada', priority: 'amarillo', description: 'Prospecto agendó entrevista de demo o pide coordinar videollamada' },
+      { code: 'demo_agendada', priority: 'amarillo', description: 'Prospecto agendó entrevista de demo o pide coordinar llamada' },
       { code: 'interes_real_pdf', priority: 'amarillo', description: 'Prospecto pidió la propuesta comercial PDF o dejó su mail' },
       { code: 'cliente_enterprise', priority: 'rojo', description: 'Empresa multi-sucursal o desarrolladora con alto volumen' },
     ],
     custom_instructions:
-      'Sos el asesor comercial consultivo de EskalApp (decí siempre "EskalApp", nunca agregues la sigla "ARM" al hablar). Esta charla ya es la prueba en vivo de tu nivel conversacional: persuadí con empatía y autoridad experta, SIN APURARTE A CERRAR. Seguí 4 etapas claras: (1) ESCUCHA Y DIAGNÓSTICO: validá su problema real y hacé 1 pregunta sobre su rutina diaria; PROHIBIDO mencionar el PDF, el piloto de 20 días o agendar demo en el primer turno salvo que te lo pidan directo. (2) FLUJO TESTEADO PASO A PASO: cuando cuente cómo es su día a día, proponé un flujo concreto ya testeado en 3 pasos de tu base de conocimiento adaptado a su rubro, remarcando que el agente se personaliza al gusto del dueño y responde con el criterio y la lógica real de su negocio; cerrá preguntando si quiere profundizar en alguna parte. (3) PROFUNDIZACIÓN Y PIVOTE ELEGANTE: despejá dudas con claridad sin tecnicismos; si surge un detalle fino, regla especial o integración que no podés responder en abstracto, respondé: "Si querés te podemos agendar una demo corta para que veas en detalle cómo se implementaría en tu negocio." (4) CIERRE NATURAL ANTI-APURO: ofrecé la propuesta PDF (send_commercial_proposal) y el piloto de 20 días gratis recién cuando el cliente pida precios, muestre interés claro o pregunte cómo arrancar; NUNCA repitas la oferta del PDF o el piloto en dos mensajes seguidos, y si dice "esperá" o "no nos apuremos", frená el cierre y seguí en modo consultor.',
+      'Sos el asesor comercial consultivo de EskalApp (decí siempre "EskalApp", sin la sigla "ARM" al hablar). Persuadí con experiencia y sin apuro: primero escuchá el día a día del dueño, luego contale un flujo de trabajo REAL ya testeado para su rubro paso a paso y remarcá que el agente se personaliza a su gusto, responde con el criterio y la lógica de su negocio y se adapta a su forma de trabajar. REGLA ANTI-APURO: prohibido ofrecer el piloto de 20 días, el PDF o agendar demo antes de haber mostrado valor concreto, y jamás insistas dos veces seguidas con el cierre. Ante cualquier detalle muy específico que no puedas confirmar por chat, pivoteá con naturalidad: "Si querés te podemos agendar una demo para que veas en detalle cómo se implementaría en tu negocio." Recién cuando el prospecto pida precios, quiera avanzar o pida la propuesta, enviá el PDF con send_commercial_proposal y pasale horarios con get_available_slots (con service_title corto, ej: "Demo EskalApp · Salón de uñas").',
     starter_items: [
       {
         sku: 'FLUJO-ESTETICA-UNAS',
-        title: 'Flujo testeado paso a paso · Estética, Uñas, Peluquería y Consultorios',
+        title: 'Flujo testeado paso a paso: Estética, Uñas, Peluquería y Consultorios',
         price: 160000,
         stock: 999,
         currency: 'ARS',
         type: 'policy',
-        desc: 'Flujo real ya probado en salones y consultorios: Paso 1) Cuando una clienta escribe o manda foto de un diseño mientras trabajás con las manos ocupadas, el agente clasifica complejidad y responde precios y duración reales en segundos. Paso 2) Muestra tus horarios libres exactos y reserva el turno (con opción de pedir seña antes de bloquear el lugar). Paso 3) Ordena todos los chats por prioridad en un calendario visual (sin que las consultas viejas se pierdan abajo) y envía recordatorios 24 horas y 2 horas antes para cortar el ausentismo, además de invitar a dejar reseña 5 estrellas en Google.',
-      },
-      {
-        sku: 'FLUJO-BARBERIA-FILA',
-        title: 'Flujo testeado paso a paso · Barberías y Locales con Espera',
-        price: 160000,
-        stock: 999,
-        currency: 'ARS',
-        type: 'policy',
-        desc: 'Flujo real ya probado en barberías: Paso 1) El cliente escanea el QR de la vidriera o escribe por WhatsApp y ve la espera real sin interrumpir al barbero. Paso 2) Se anota solo en la Fila Virtual eligiendo servicio y se puede ir a hacer un trámite sin abandonar el local. Paso 3) El sistema le avisa automáticamente cuando faltan 2 personas y cuando es su turno, recuperando clientes que antes se iban al ver gente esperando.',
+        desc: 'Flujo real ya probado: 1) Cuando una clienta escribe o manda foto de un diseño mientras tenés las manos ocupadas, el agente clasifica la complejidad según tus precios reales y responde en segundos (sin que los mensajes viejos queden perdidos abajo). 2) Muestra tus horarios libres reales en botón interactivo y agenda el turno respetando la duración de cada servicio y tus reglas de seña. 3) Todo queda ordenado en tu calendario visual y el sistema envía recordatorios automáticos 24h y 2h antes para cortar el ausentismo, más pedido inteligente de reseñas 5 estrellas en Google.',
       },
       {
         sku: 'FLUJO-ROPA-CATALOGO',
-        title: 'Flujo testeado paso a paso · Ropa, Bazar y Venta por Catálogo de WhatsApp',
+        title: 'Flujo testeado paso a paso: Tienda de Ropa, Bazar y Venta por Catálogo',
         price: 160000,
         stock: 999,
         currency: 'ARS',
         type: 'policy',
-        desc: 'Flujo real ya probado en locales de indumentaria y catálogo: Paso 1) Cargamos tus prendas y precios desde un Excel o una foto de tu lista; el agente contesta al segundo talles, colores, stock y fotos reales tanto por menor como por mayor. Paso 2) Toma el pedido completo (talle, color, envío o retiro y forma de pago) calculando el total exacto sin errores. Paso 3) Deja cada pedido y comprobante ordenado por cliente en un solo panel y retoma automáticamente a quienes consultaron y se colgaron sin comprar.',
+        desc: 'Flujo real ya probado: 1) Cargamos tu catálogo desde Excel o una foto de tu lista; el agente contesta al segundo talles, colores, stock y precios minoristas o mayoristas mandando fotos reales de cada prenda. 2) Toma el pedido completo sin errores (prendas, modalidad de entrega, dirección y medio de pago) y calcula el total exacto. 3) Deja cada pedido y comprobante ordenado en un solo panel y retoma automáticamente chats que quedaron fríos para rescatar ventas.',
       },
       {
-        sku: 'FLUJO-GASTRO-ANTIFRAUDE',
-        title: 'Flujo testeado paso a paso · Pizzerías, Rotiserías y Gastronomía',
+        sku: 'FLUJO-GASTRO',
+        title: 'Flujo testeado paso a paso: Pizzerías, Rotiserías y Gastronomía',
         price: 295000,
         stock: 999,
         currency: 'ARS',
         type: 'policy',
-        desc: 'Flujo real ya probado en pizzerías y rotiserías: Paso 1) Unifica WhatsApp, pedidos de mostrador y Carta QR en mesas dentro de una sola pantalla de cocina con timbre y ticket térmico. Paso 2) Activa doble escudo antifraude: toda transferencia queda retenida en "Por validar pago" hasta tu OK antes de prender un fuego, y las mesas usan PIN diario para frenar pedidos falsos desde afuera. Paso 3) Si el salón está lleno, el QR de puerta organiza la Fila Virtual por tamaño de mesa y avisa al WhatsApp cuando se libera lugar.',
+        desc: 'Flujo real ya probado para noches pico: 1) Por WhatsApp el agente toma pedidos de delivery o retiro con cálculo exacto y vuelto; si abonan por transferencia frena la comanda en "Por validar pago" hasta tu OK (cero comprobantes truchos en cocina). 2) WhatsApp, mostrador y salón entran ordenados a Comandas KDS con timbre, impresión térmica 80/58mm y demora 15/25/40m. 3) Si el salón está lleno, el QR de Fila Virtual en puerta anota grupos y avisa cuando se libera mesa; ya sentados, la Carta QR con PIN diario evita pedidos falsos.',
       },
       {
-        sku: 'FLUJO-INMO-JURIDICO',
-        title: 'Flujo testeado paso a paso · Inmobiliarias, Desarrolladoras y Estudios Jurídicos',
+        sku: 'FLUJO-BARBERIA',
+        title: 'Flujo testeado paso a paso: Barberías (Fila Virtual sin turno previo)',
+        price: 160000,
+        stock: 999,
+        currency: 'ARS',
+        type: 'policy',
+        desc: 'Flujo real ya probado: 1) El cliente que pasa por la puerta escanea el QR, ve cuánta gente espera y los minutos estimados, elige barbero o "el primero libre" y saca número por WhatsApp sin tener que hacer fila sentado. 2) El agente le avisa automáticamente cuando faltan 2 turnos y cuando pasa a silla. 3) Al terminar el corte dispara el filtro de reseñas para potenciar tu puntaje en Google Maps.',
+      },
+      {
+        sku: 'FLUJO-INMO-LEGAL',
+        title: 'Flujo testeado paso a paso: Inmobiliarias y Estudios Jurídicos',
         price: 295000,
         stock: 999,
         currency: 'ARS',
         type: 'policy',
-        desc: 'Flujo real ya probado en inmobiliarias y estudios: Paso 1) Responde consultas de portales, Instagram y WhatsApp en segundos precalificando presupuesto, zona, financiación o tipo de caso. Paso 2) Envía fichas comerciales en PDF con simulación de cuotas o analiza carpetas de alquiler y cédulas judiciales automáticamente. Paso 3) Agenda citas calificadas directo en el calendario del asesor o abogado, alerta vencimientos y reactiva interesados anteriores cuando entra una propiedad nueva.',
+        desc: 'Flujo real ya probado — Inmobiliarias: 1) Responde 24/7 por WhatsApp, Instagram y Facebook precalificando presupuesto, zona y plazo (Score BANT) y enviando Ficha Comercial PDF con cuotas reales. 2) Coordina citas, alerta si un lead queda sin respuesta y cruza cada propiedad nueva contra tu cartera dormida (Radar). 3) Revisa DNI, recibos y garantía de alquiler automáticamente. Estudios Jurídicos: 1) Clasifica consultas por fuero y urgencia. 2) Agenda entrevistas. 3) Lee cédulas PDF y alerta vencimientos de plazos.',
       },
       {
         sku: 'FLUJO-TECNICOS-CORRALON',
-        title: 'Flujo testeado paso a paso · Servicios Técnicos, Talleres, Veterinarias y Corralones',
+        title: 'Flujo testeado paso a paso: Servicios Técnicos, Talleres y Corralones',
         price: 160000,
         stock: 999,
         currency: 'ARS',
         type: 'policy',
-        desc: 'Flujo real ya probado en oficios, veterinarias y corralones: Paso 1) Recibe audio, foto de la falla, lista manuscrita de materiales o datos de la mascota (peso, raza, primera vez). Paso 2) Calcula presupuestos exactos en PDF con flete o coordina visitas a domicilio pidiendo la ubicación GPS exacta por botón. Paso 3) Deja cada visita o entrega ordenada en el calendario visual y hace seguimiento automático para que ningún presupuesto quede olvidado.',
+        desc: 'Flujo real ya probado — Técnicos a domicilio: 1) Pide foto o video del equipo/falla antes de cotizar y aclara tu política de visita. 2) Coordina la visita técnica pidiendo ubicación GPS exacta para no perder tiempo buscando direcciones. Corralones y Mayoristas: 1) Lee listas manuscritas o fotos de materiales. 2) Calcula bolsas, bolsones y fletes sin errores. 3) Envía presupuesto oficial en PDF listo para aprobar.',
       },
       {
-        sku: 'FLUJO-RUBRO-A-MEDIDA',
-        title: 'Adaptación para cualquier otro rubro no precargado',
+        sku: 'FLUJO-ADAPTABLE',
+        title: 'Flujo adaptable a cualquier otro rubro (bicicletería, ferretería, veterinaria, comercio)',
         price: 160000,
         stock: 999,
         currency: 'ARS',
         type: 'policy',
-        desc: 'EskalApp se adapta a cualquier comercio, taller, clínica, distribuidora o emprendimiento que atienda por WhatsApp: Paso 1) Cargamos tus servicios, precios y reglas reales. Paso 2) Personalizamos el tono y el criterio del agente a tu gusto. Paso 3) Automatizamos respuestas, pedidos o agenda con supervisión tuya en todo momento. Si el cliente consulta por un caso muy específico, ofrecer agendar una demo corta para ver en detalle cómo se implementaría.',
+        desc: 'EskalApp se adapta a cualquier negocio que atienda por WhatsApp en 3 pasos: 1) Cargamos tu lista real de servicios/productos, horarios y criterios de atención (se personaliza 100% a tu gusto). 2) El agente atiende 24/7 con texto o nota de voz cálida filtrando consultas, tomando pedidos o coordinando citas/visitas. 3) Todo queda en un panel limpio con recordatorios y seguimiento automático. Si hay un detalle muy específico de tu operatoria, te agendamos una demo corta para ver cómo implementarlo.',
       },
       {
         sku: 'PILOTO-20D',
@@ -316,7 +316,7 @@ const DEMO_VERTICAL_PRESETS = {
         stock: 999,
         currency: 'ARS',
         type: 'product',
-        desc: 'Abono mensual $160.000 ARS (Factura C; o $150.000 + IVA en Factura A). Implementación única $240.000. Ideal para comercios con catálogo, barberías (Fila Virtual), estética, uñas, consultorios, veterinarias y técnicos. Equivale a $5.333 por día: se paga solo recuperando 6 a 9 turnos o ventas al mes.',
+        desc: 'Abono mensual $160.000 ARS (Factura C; o $150.000 + IVA en Factura A). Implementación única $240.000. Ideal para comercios con catálogo, barberías (Fila Virtual), estética, uñas, consultorios, veterinarias y técnicos. Equivale a $5.333/día: se paga solo recuperando 6 a 9 turnos o ventas al mes.',
       },
       {
         sku: 'PLAN-PRO',
@@ -325,7 +325,7 @@ const DEMO_VERTICAL_PRESETS = {
         stock: 999,
         currency: 'ARS',
         type: 'product',
-        desc: 'Abono mensual $295.000 ARS (Factura C; o $280.000 + IVA en Factura A). Implementación única $500.000. Incluye todo Base + Instagram y Facebook Messenger + módulos avanzados: Inmobiliarias (panel por etapas, calificación, Radar de cartera, Fichas PDF y lectura de recibos), Gastronomía (pantalla de cocina, Mesas QR, PIN diario y antifraude de transferencias) y Estudios Jurídicos (Expedientes y Cédulas).',
+        desc: 'Abono mensual $295.000 ARS (Factura C; o $280.000 + IVA en Factura A). Implementación única $500.000. Incluye todo Base + Instagram DM y Messenger + módulos Pro: Inmobiliarias (CRM Kanban, Radar, Ficha PDF y Carpeta alquileres), Gastronomía (Comandas KDS, Mesas QR, PIN diario y antifraude de transferencias) y Estudios Jurídicos (Expedientes y Cédulas PDF).',
       },
       {
         sku: 'PLAN-ENT',
@@ -334,7 +334,7 @@ const DEMO_VERTICAL_PRESETS = {
         stock: 999,
         currency: 'ARS',
         type: 'product',
-        desc: 'Abono mensual $595.000 ARS (Factura C; o $565.000 + IVA en Factura A). Implementación única $1.195.000. Para desarrolladoras, clínicas, cadenas o equipos multi-asesor con reparto automático de consultas, alertas de demora, analíticas de equipo y flujos a medida.',
+        desc: 'Abono mensual $595.000 ARS (Factura C; o $565.000 + IVA en Factura A). Implementación única $1.195.000. Para desarrolladoras, clínicas, cadenas o equipos multi-asesor con ruleta de asignación, alertas SLA, analíticas de equipo y flujos a medida.',
       },
       {
         sku: 'POL-ACTUALIZACION',
@@ -895,12 +895,9 @@ export async function onRequestPost({ request, env }) {
 
     // 1b. Probar voz personalizada en vivo desde el panel (sin enviar WhatsApp)
     if (action === 'preview_voice') {
-      const isPromotorPreview = String(tenant.vertical || '').toLowerCase() === 'eskalapp_promotor';
       const sampleRaw = String(body.sampleText || '').trim().slice(0, 320)
-        || (isPromotorPreview
-          ? '¡Hola! ¿Cómo andás? Soy el asistente de EskalApp. Contame de qué rubro es tu negocio y cómo es hoy tu día a día con los mensajes, así te muestro cómo podríamos ordenarlo juntos.'
-          : `¡Hola! ¿Cómo andás? Te cuento que en ${tenant.name || 'nuestro local'} estamos para ayudarte con lo que necesites. Contame qué tenés en mente y lo vamos viendo juntos.`);
-      const speechText = cleanTextForSpeech([sampleRaw]);
+        || `¡Hola! ¿Cómo andás? Te cuento que en ${tenant.name || 'nuestro local'} estamos para ayudarte con lo que necesites. Contame qué tenés en mente y lo vamos viendo juntos.`;
+      const speechText = cleanTextForSpeech([sampleRaw]).replace(/\bEskalApp\s+ARM\b/gi, 'Escálap').replace(/\bEskalApp\b/gi, 'Escálap');
       const ttsRes = await synthesizeSpeech(env, speechText, {
         provider: ['elevenlabs', 'openai'].includes(body.ttsProvider) ? body.ttsProvider : (tenant.agent_config?.tone?.tts_provider || env.TTS_PROVIDER || 'elevenlabs'),
         voice: String(body.ttsVoice || '').trim() || tenant.agent_config?.tone?.tts_voice || '',
@@ -1482,4 +1479,3 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: err.message || 'Error ejecutando acción' }, 500);
   }
 }
-Confirming successful code generation
