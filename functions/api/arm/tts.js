@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.7
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v54.8
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -344,10 +344,32 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/(\d+)\s*kg\b/gi, '$1 kilos');
   t = t.replace(/(\d+)\s*h\b/gi, '$1 horas');
 
-  // 8. Palabras y giros forzados en TTS rioplatense
+  // 8. Palabras, marca conversacional y giros forzados en TTS rioplatense
+  t = t.replace(/\bel\s+bot\b/gi, 'tu asistente');
+  t = t.replace(/\bun\s+bot\b/gi, 'un asistente');
+  t = t.replace(/\bpara\s+que\s+lo\s+pruebes\b/gi, 'para que lo puedas probar');
   t = t.replace(/\brecord[aá]te\b/gi, 'acordate');
   t = t.replace(/\bchusmees\b/gi, 'veas tranquilo');
   t = t.replace(/\bchequees\b/gi, 'revises');
+
+  // 9. Refuerzo de tildes en voseo rioplatense (evita acentuación plana o neutra en ElevenLabs)
+  t = t.replace(/\b([Tt])oca(?=\s+(?:el|la|en|ac[aá]|abajo|ese|esa)\b)/g, (_, c) => `${c}ocá`);
+  t = t.replace(/(^|[.!?]\s+|,\s+)([Mm])ira(?=[,.!\s]|$)/g, (_, pre, c) => `${pre}${c}irá`);
+  t = t.replace(/\b([Qq])ueres\b/g, (_, c) => `${c}uerés`);
+  t = t.replace(/\b([Tt])enes\b/g, (_, c) => `${c}enés`);
+  t = t.replace(/\b([Pp])odes\b/g, (_, c) => `${c}odés`);
+  t = t.replace(/\b([Ss])abes\b/g, (_, c) => `${c}abés`);
+  t = t.replace(/\b([Vv])endes\b/g, (_, c) => `${c}endés`);
+  t = t.replace(/\b([Aa])tendes\b/g, (_, c) => `${c}tendés`);
+  t = t.replace(/\b([Rr])espondes\b/g, (_, c) => `${c}espondés`);
+  t = t.replace(/\b([Mm])anejas\b/g, (_, c) => `${c}anejás`);
+  t = t.replace(/\b([Aa])rmas(?=\s+(?:hoy|con|tu|tus|el|la|los|las|todo|eso)\b)/g, (_, c) => `${c}rmás`);
+
+  // 10. Suavizar puntos secos tras reacciones cortas para ligar la entonación
+  t = t.replace(
+    /(^|[.!?]\s+)((?:[Aa]h,\s*)?(?:[Cc]laro(?:\s+que\s+s[ií])?|[Oo]bvio|[Pp]erfecto|[Tt]otalmente|[Gg]enial(?:,\s*me\s+alegro)?|[Mm]e\s+alegro|[Mm]e\s+parece\s+muy\s+bien|[Nn]o,\s*para\s+nada|[Mm]ir[aá](?:\s+vos)?|[Aa]h,\s*mir[aá]\s+vos|[Bb]ueno))\.\s+/g,
+    '$1$2, '
+  );
 
   return t;
 }
