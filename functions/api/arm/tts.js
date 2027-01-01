@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.1
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.2
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -10,7 +10,7 @@ export const VOICE_PROFILES = {
     stability: 0.40,
     similarity_boost: 0.78,
     style: 0.30,
-    speed: 0.97,
+    speed: 0.96,
     instructions: 'Hablá en español rioplatense bien natural, cálido y relajado —como mandando un audio de WhatsApp a un colega— respetando las pausas de los puntos suspensivos y sin apurar las frases.',
   },
   ejecutivo_sobrio: {
@@ -290,7 +290,7 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/\bSLA\b/g, 'tiempo de respuesta');
   t = t.replace(/\bCSV\b/g, 'planilla');
   t = t.replace(/\bAPI\b/g, 'conexión oficial');
-  t = t.replace(/\bPDF\b/gi, 'pedeéfe');
+  t = t.replace(/\bPDF\b/gi, 'pe de efe');
   t = t.replace(/\bQR\b/gi, 'cuérre');
   t = t.replace(/\bWSP\b/gi, 'WhatsApp');
   t = t.replace(/\bWA\b/g, 'WhatsApp');
@@ -350,7 +350,15 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/\bpara\s+que\s+lo\s+pruebes\b/gi, 'para que lo puedas probar');
   t = t.replace(/\brecord[aá]te\b/gi, 'acordate');
   t = t.replace(/\bchusmees\b/gi, 'veas tranquilo');
+  t = t.replace(/\bchusmeando\b/gi, 'mirando');
+  t = t.replace(/\bchusmear\b/gi, 'mirar');
   t = t.replace(/\bchequees\b/gi, 'revises');
+  t = t.replace(/\bsin\s+que\s+le\s+erres(?:\s+en\s+nada)?\b/gi, 'sin equivocarte');
+  t = t.replace(/\ble\s+erres\b/gi, 'te equivoques');
+  t = t.replace(/\bcomprar\s+posta\b/gi, 'comprar de verdad');
+  t = t.replace(/\bposta\b/gi, 'de verdad');
+  t = t.replace(/\b[ií]tem\s+por\s+[ií]tem\b/gi, 'producto por producto');
+  t = t.replace(/^\s*¡?Uf[!,.]*\s+/i, '');
 
   // 9. Refuerzo de tildes en voseo rioplatense (evita acentuación plana o neutra en ElevenLabs)
   t = t.replace(/\b([Tt])oca(?=\s+(?:el|la|en|ac[aá]|abajo|ese|esa)\b)/g, (_, c) => `${c}ocá`);
