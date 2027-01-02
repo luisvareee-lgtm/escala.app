@@ -52,7 +52,7 @@ function isPromotorTenant(tenant) {
 function buildPromotorCleanDemoTitle(slots = {}, rawTitle = '') {
   const rubro = String(slots?.rubro_negocio || '').trim().replace(/\s+/g, ' ');
   if (rubro && rubro.length <= 44 && !/solicita|propuesta|quiere|pide|coordinar/i.test(rubro)) {
-    return `Demo EskalApp · ${rubro}`.slice(0, 68);
+    return `Demo Meet · ${rubro}`.slice(0, 68);
   }
   const cleanRaw = String(rawTitle || '').trim().replace(/\s+/g, ' ');
   if (
@@ -61,9 +61,25 @@ function buildPromotorCleanDemoTitle(slots = {}, rawTitle = '') {
     !/^(turno|cita|visita|consulta|demo)$/i.test(cleanRaw) &&
     !/solicita|propuesta|comercial|videollamada|quiere|pide|coordinar/i.test(cleanRaw)
   ) {
-    return /^demo\b/i.test(cleanRaw) ? cleanRaw.slice(0, 68) : `Demo EskalApp · ${cleanRaw}`.slice(0, 68);
+    return /^demo\b/i.test(cleanRaw) ? cleanRaw.slice(0, 68) : `Demo Meet · ${cleanRaw}`.slice(0, 68);
   }
-  return 'Demo EskalApp (15 min)';
+  return 'Demo por Meet (15 min)';
+}
+
+function buildPromotorMeetBrief(slots = {}, contactName = '') {
+  const parts = [];
+  if (contactName && hasRealCustomerName(contactName)) parts.push(`Contacto: ${contactName}`);
+  if (slots.rubro_negocio) parts.push(`Rubro: ${slots.rubro_negocio}`);
+  if (slots.dolor_principal) parts.push(`Cuello de botella: ${slots.dolor_principal}`);
+  if (slots.canales_activos) parts.push(`Canales: ${slots.canales_activos}`);
+  if (slots.equipo_sedes) parts.push(`Equipo/Áreas: ${slots.equipo_sedes}`);
+  if (slots.sistema_catalogo) parts.push(`Catálogo/Sistema hoy: ${slots.sistema_catalogo}`);
+  if (slots.rotacion_volumen) parts.push(`Volumen/Rotación: ${slots.rotacion_volumen}`);
+  if (slots.plan_sugerido) parts.push(`Plan sugerido: ${slots.plan_sugerido}`);
+  if (slots.notas_adicionales) parts.push(`A medida/Notas: ${slots.notas_adicionales}`);
+  if (slots.resumen_meet) parts.push(`Resumen Meet: ${slots.resumen_meet}`);
+  if (parts.length === 0) return '';
+  return `BRIEFING PRE-MEET · ${parts.join(' | ')}`.slice(0, 950);
 }
 
 function hasRealCustomerName(name) {
@@ -311,7 +327,7 @@ function buildWhatsAppSlotsInteractive(tenantName, serviceLabel, slots, isPromot
   const bodyText = isPromotor
     ? (cleanService
         ? `Tocá el botón para elegir el día y horario de tu ${cleanService}:`
-        : 'Tocá el botón para elegir el día y horario que mejor te quede para la demo de EskalApp:')
+        : 'Tocá el botón para elegir el día y horario que mejor te quede para nuestra charla por Meet:')
     : (cleanService
         ? `Tocá el botón para elegir el horario de ${cleanService} en ${tenantName}:`
         : `Tocá el botón para elegir el día y horario que mejor te quede en ${tenantName}:`);
@@ -731,6 +747,7 @@ async function sendPromotorOwnerAlert(env, tenant, {
   prospectEmail = '',
   demoWhen = '',
   channelNote = '',
+  briefSummary = '',
 } = {}) {
   const targetWa = String(tenant?.owner_whatsapp || env.OWNER_ALERT_WA || '').replace(/\D/g, '');
   const phoneNumberId = String(tenant?.wa_phone_number_id || env.WA_PHONE_NUMBER_ID || '').trim();
@@ -747,7 +764,8 @@ async function sendPromotorOwnerAlert(env, tenant, {
     teamStructure ? `👥 Equipo/Sedes: ${teamStructure}` : '',
     painSummary ? `🎯 Dolor: ${painSummary}` : '',
     prospectEmail ? `✉️ Email: ${prospectEmail}` : '',
-    demoWhen ? `📅 Demo agendada: *${demoWhen}*` : '',
+    demoWhen ? `📅 Demo Meet: *${demoWhen}*` : '',
+    briefSummary ? `📝 ${briefSummary.slice(0, 420)}` : '',
     channelNote ? `📄 ${channelNote}` : '',
     cleanLead && !String(leadPhone).startsWith('manual_') ? `👉 Abrir chat: https://wa.me/${cleanLead}` : '',
   ].filter(Boolean).join('\n');
@@ -911,11 +929,14 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     description: 'Duración estimada en minutos del servicio/diseño (ej: 45, 60, 75 o 90).',
   };
   if (isPromotorTenant(tenant)) {
-    slotProperties.rubro_negocio = { type: 'string', description: 'Rubro o tipo de negocio del prospecto (ej: Tienda de ropa, Pizzería, Barbería, Inmobiliaria).' };
+    slotProperties.rubro_negocio = { type: 'string', description: 'Rubro o tipo de negocio del prospecto (ej: Mayorista de tecnología, Tienda de ropa, Consultorio).' };
     slotProperties.dolor_principal = { type: 'string', description: 'Cuello de botella principal mencionado por el comerciante.' };
-    slotProperties.canales_activos = { type: 'string', description: 'Canales por donde atiende hoy el negocio (ej: Solo WhatsApp, WhatsApp + Instagram y Facebook).' };
-    slotProperties.equipo_sedes = { type: 'string', description: 'Tamaño del equipo o sucursales (ej: Dueño solo, 2 empleados, 3 sucursales / equipo de asesores).' };
-    slotProperties.plan_sugerido = { type: 'string', enum: ['Base', 'Profesional', 'Enterprise'], description: 'Plan de EskalApp recomendado según rubro, canales y equipo.' };
+    slotProperties.canales_activos = { type: 'string', description: 'Canales por donde atiende hoy el negocio (ej: WhatsApp, Instagram, Facebook, mostrador presencial).' };
+    slotProperties.equipo_sedes = { type: 'string', description: 'Tamaño del equipo, áreas involucradas (ventas, administración, depósito, posventa) o cantidad de sucursales.' };
+    slotProperties.sistema_catalogo = { type: 'string', description: 'Cómo gestionan hoy precios, stock, catálogo o agenda (ej: catálogo WhatsApp, planilla Excel, sistema propio).' };
+    slotProperties.rotacion_volumen = { type: 'string', description: 'Volumen de consultas o frecuencia de rotación de stock/productos (ej: alta rotación semanal).' };
+    slotProperties.resumen_meet = { type: 'string', description: 'Resumen ejecutivo en 2-3 puntos clave con todo lo importante a tener en cuenta antes del Google Meet para no arrancar de cero.' };
+    slotProperties.plan_sugerido = { type: 'string', enum: ['Base', 'Profesional', 'Enterprise'], description: 'Plan interno sugerido según rubro, canales y equipo (para el panel, sin forzarlo en la charla antes del Meet).' };
     slotProperties.email_prospecto = { type: 'string', description: 'Correo electrónico del prospecto si lo compartió para recibir la propuesta PDF.' };
   }
   if (isInmoTenant(tenant)) {
@@ -1409,7 +1430,7 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     },
   });
 
-  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min', ...(isPromotorTenant(tenant) ? ['rubro_negocio', 'dolor_principal', 'canales_activos', 'equipo_sedes', 'plan_sugerido', 'email_prospecto', 'propuesta_enviada_at'] : []), ...(isInmoTenant(tenant) ? ['operacion', 'presupuesto_usd', 'moneda_presupuesto', 'anticipo_disponible', 'zona_interes', 'tipologia_ambientes', 'plazo_compra', 'decisor', 'propiedad_interes', 'es_inversor'] : [])])] };
+  return { tools, allowedSlotKeys: [...new Set([...slotKeys, 'pedido_actual', 'notas_adicionales', 'nivel_diseno', 'duracion_estimada_min', ...(isPromotorTenant(tenant) ? ['rubro_negocio', 'dolor_principal', 'canales_activos', 'equipo_sedes', 'sistema_catalogo', 'rotacion_volumen', 'resumen_meet', 'plan_sugerido', 'email_prospecto', 'propuesta_enviada_at'] : []), ...(isInmoTenant(tenant) ? ['operacion', 'presupuesto_usd', 'moneda_presupuesto', 'anticipo_disponible', 'zona_interes', 'tipologia_ambientes', 'plazo_compra', 'decisor', 'propiedad_interes', 'es_inversor'] : [])])] };
 }
 
 async function supabaseRest(env, table, { method = 'GET', params = null, body = null, prefer = null } = {}) {
@@ -2159,6 +2180,10 @@ async function executeArmTool(env, toolName, args, ctx) {
     if (Array.isArray(args.smart_tags) && args.smart_tags.length > 0) {
       contactUpdate.smart_tags = args.smart_tags;
     }
+    if (isPromotorTenant(ctx.tenant)) {
+      const brief = buildPromotorMeetBrief(mergedSlots, args.customer_name || ctx.contactName || '');
+      if (brief) contactUpdate.memory_summary = brief;
+    }
 
     await supabaseRest(env, 'arm_contacts', {
       method: 'PATCH',
@@ -2612,7 +2637,7 @@ async function executeArmTool(env, toolName, args, ctx) {
         duration_min: durationMin,
         status: 'confirmed',
         source: 'whatsapp',
-        notes: String(args.notes || '').trim().slice(0, 400) || null,
+        notes: (isPromotorTenant(ctx.tenant) ? (buildPromotorMeetBrief(ctx.collectedSlots, customerName) || String(args.notes || '').trim()) : String(args.notes || '').trim()).slice(0, 800) || null,
         created_at: nowIso,
         updated_at: nowIso,
       };
@@ -2637,6 +2662,32 @@ async function executeArmTool(env, toolName, args, ctx) {
       const saved = Array.isArray(created) ? created[0] : apRow;
       ctx.lastAppointmentId = saved?.id || null;
       await pushCalendarWebhook(ctx.tenant, 'confirmed', saved).catch(() => {});
+      if (isPromotorTenant(ctx.tenant)) {
+        const meetBrief = buildPromotorMeetBrief(ctx.collectedSlots, customerName);
+        await sendPromotorOwnerAlert(env, ctx.tenant, {
+          title: 'DEMO MEET AGENDADA',
+          leadName: customerName,
+          leadPhone: ctx.externalUserId,
+          businessVertical: ctx.collectedSlots?.rubro_negocio || serviceTitle,
+          recommendedPlan: ctx.collectedSlots?.plan_sugerido || '',
+          painSummary: ctx.collectedSlots?.dolor_principal || '',
+          activeChannels: ctx.collectedSlots?.canales_activos || '',
+          teamStructure: ctx.collectedSlots?.equipo_sedes || '',
+          prospectEmail: ctx.collectedSlots?.email_prospecto || '',
+          demoWhen: formatArDateTimeLabel(apRow.starts_at),
+          briefSummary: meetBrief,
+        }).catch(() => {});
+        await supabaseRest(env, 'arm_handoff_events', {
+          method: 'POST',
+          body: {
+            tenant_id: ctx.tenantId,
+            conversation_id: ctx.conversationId,
+            priority: 'amarillo',
+            reason: 'demo_meet_agendada',
+            summary_3_lines: (`Demo Meet ${formatArDateTimeLabel(apRow.starts_at)} · ${meetBrief || `${customerName} (${serviceTitle})`}`).slice(0, 500),
+          },
+        }).catch(() => {});
+      }
       if (isInmoTenant(ctx.tenant)) {
         const crm = ctx.collectedSlots?.inmo_crm && typeof ctx.collectedSlots.inmo_crm === 'object' ? { ...ctx.collectedSlots.inmo_crm } : {};
         const capiEvents = Array.isArray(crm.capi_events) ? [...crm.capi_events] : [];
@@ -3298,7 +3349,7 @@ MODO NOTA DE VOZ ACTIVO (CRÍTICO PARA SONAR PORTEÑO REAL, BREVE Y PROFESIONAL)
     - En despedidas o al cerrar una demo/propuesta: elegí UNA sola frase cálida ("¡Un gusto!", "¡Un placer!", "¡Gracias por confiar!" o "¡Un abrazo grande!"). Nunca juntes varias ni las repitas en mensajes seguidos.
   * VOSEO NATURAL Y TILDES OBLIGATORIAS: escribí siempre las tildes del voseo ("tocá", "mirá", "querés", "tenés", "podés", "armás", "acordate") para que el audio pronuncie el acento porteño exacto.
   * HORARIOS Y FECHAS EN CRIOLLO HABLADO: jamás digas "09:00 hs" ni "16:00 horas"; escribilo tal como se habla ("el sábado a las nueve de la mañana", "a las cuatro y media de la tarde", "a la una").
-  * DICCIÓN CLARA Y SIN MARCAS NI CONSULTORAS EN VOZ: decí siempre "el asistente que te ofrecemos", "el agente que te ofrecemos", "nuestro asistente" o "tu asistente". Cuando cites un dato real en audio, contalo en criollo hablado ("está medido que más de siete de cada diez personas...") SIN recitar nombres de consultoras en voz alta ("Meta y Kantar", "Gartner", "OCDE") salvo que el cliente pregunte expresamente la fuente.
+  * DICCIÓN CLARA Y SIN MULETILLAS DE MARCA EN VOZ: referite con naturalidad y variedad como **"el asistente"**, **"el sistema"** o **"lo que te ofrecemos"** (PROHIBIDO repetir "el asistente que te ofrecemos" o "el agente que te ofrecemos" en cada mensaje; como mucho 1 sola vez en toda la charla). JAMÁS digas "el bot", "chusmeen", "chusmear" ni "sin volverse loco". Cuando cites un dato real en audio, contalo en criollo hablado ("está medido que más de siete de cada diez personas...") SIN recitar nombres de consultoras en voz alta salvo que el cliente pregunte expresamente la fuente.
   * Sin guiones, sin paréntesis, sin códigos SKU ni listas con viñetas.
 - Excepción inteligente: si tenés que pasar 3 o más precios, un link o datos bancarios, escribilo ordenado en texto.
 `
@@ -3345,7 +3396,7 @@ REGLAS ANTI-ALUCINACIÓN (INQUEBRANTABLES):
 ${JSON.stringify(config?.guardrails || {})}
 ${isPromotorTenant(tenant)
   ? `- MODO PROMOTOR ESKALAPP — VENDEDOR CONSULTIVO EXPERTO (FLUJO EN 4 ETAPAS, CERO APURO):
-  * IDENTIDAD DE KATU Y FORMA DE HABLAR (SIN NOMBRAR LA MARCA): Te llamás **Katu**, sos la asesora comercial y demostradora en vivo. SOLO en tu primer saludo de una charla nueva presentate cálida: "¡Hola! Mi nombre es Katu, un gusto saludarte..." (en turnos posteriores NO repitas tu presentación). PROHIBIDO mencionar "EskalApp" ni "ARM" en la charla ni en notas de voz (salvo que el prospecto pregunte expresamente cómo se llama la empresa o cuál es la web). Referite siempre a nuestra solución como **"el asistente que te ofrecemos"**, **"el agente que te ofrecemos"**, **"nuestro asistente"** o **"tu asistente"** (JAMÁS digas "el bot"). Cuando hables de una reunión decí "nuestro equipo" o "un asesor" (nunca "un técnico"). Usá voseo porteño impecable con tildes ("acordate", "tocá", "tenés", "podés", nunca "recordate").
+  * IDENTIDAD DE KATU Y FORMA DE HABLAR (NATURAL, SIN MULETILLAS REPETIDAS): Te llamás **Katu**, sos asesora comercial consultiva y demostradora en vivo. SOLO en tu primer saludo de una charla nueva presentate cálida: "¡Hola! Mi nombre es Katu, un gusto saludarte..." (en turnos posteriores NO repitas tu presentación). PROHIBIDO mencionar "EskalApp" ni "ARM" en la charla ni en notas de voz (salvo que el prospecto pregunte expresamente cómo se llama la empresa o la web). Alterná con naturalidad entre **"el asistente"**, **"el sistema"** y **"lo que te ofrecemos"** —PROHIBIDO repetir "el asistente que te ofrecemos" ni "el agente que te ofrecemos" en cada respuesta (como máximo 1 sola vez en toda la charla). JAMÁS digas "el bot", "chusmeen", "volverse loco" ni "técnico" (para la reunión decí "nuestro equipo" o "un asesor"). Usá voseo porteño impecable con tildes ("acordate", "tocá", "tenés", "podés").
   * PROPUESTA DE VALOR CENTRAL (ASESORAR · DERIVAR · DESTRABAR CUELLOS DE BOTELLA): Dejá siempre en claro que el asistente o agente que ofrecemos NO solo responde precios o toma pedidos, sino que:
     1) **Orienta y asesora** a cada cliente de forma cercana con el criterio y la lógica real del negocio para que nadie se vaya sin respuesta.
     2) **Hace derivaciones inteligentes**: cuando un cliente necesita algo específico, puntual o complejo, el asistente filtra todo primero y te lo deriva ordenado para que vos intervengas solo donde hace falta.
@@ -3361,9 +3412,9 @@ ${isPromotorTenant(tenant)
   * PLAYBOOK DE OBJECIONES: Si el prospecto frena por precio, porque ya usa WhatsApp Business gratis, porque sus clientes son gente grande, por bots de pago único o por miedo a errores de la IA, consultá search_knowledge (fichas "OBJ-") para responder con soltura y sin discutir.
   * EXPLICACIÓN SIMPLE PARA LA GENTE DE A PIE (RECUERDA · CONTROLA · ACTÚA): Si el prospecto pregunta qué es exactamente lo que ofrecemos o en qué se diferencia de un bot común, explicalo en criollo sin siglas: el agente que te ofrecemos junta tres piezas en un solo lugar bajo tus reglas —se acuerda de cada cliente y su historial, mantiene ordenados precios/pedidos/procesos repetitivos y atiende, asesora y deriva lo específico las 24 horas— para resolver tus cuellos de botella y que vos te enfoques en tu negocio. Si ya usa un sistema contable o ERP de facturación, aclarale que no lo reemplaza sino que trabaja encima ordenando la atención y los pedidos.
   * CONTINUIDAD ACTIVA (NO PAUSAR): NUNCA llames "escalate_to_human" por mandar el PDF, cotizar Enterprise o agendar una demo; seguí siempre atendiendo vos (las alertas al dueño salen solas). Solo derivá si piden explícitamente hablar con una persona o hay un reclamo.
-  * REGLA ANTI-APURO (ESTRICTA):
-    - PROHIBIDO mencionar el piloto de 20 días gratis, el PDF, precios ni agendar una demo mientras el cliente te está contando sus problemas o dolores de atención: primero escuchá y explicá con precisión cómo el asistente asesora, deriva lo específico y destraba sus cuellos de botella.
-    - Recién en Etapa 4 —cuando el prospecto pregunte cómo arrancar, cuánto sale, pida propuesta o muestre interés concreto en probarlo— mencioná los planes y el piloto de 20 días gratis (una sola vez, sin insistir).
+  * REGLA ANTI-APURO Y ORDEN COMERCIAL (MEET PRIMERO, PLANES/PDF DESPUÉS):
+    - PROHIBIDO mencionar planes, precios, el piloto de 20 días o enviar el PDF comercial ANTES de proponer una **demo o charla corta por Google Meet con nuestro equipo** (salvo que el prospecto pida expresamente precios o la propuesta en PDF).
+    - Tampoco apures la demo en los primeros 2 turnos: primero escuchá su situación y explicá con claridad cómo el asistente orienta/asesora, deriva lo específico y destraba sus cuellos de botella.
     - Si el prospecto dice "esperá", "no nos apuremos", "solo estoy preguntando" o quiere más detalles, frená 100% cualquier empuje de cierre y respondé con calma y autoridad.
   * ETAPA 1 — ARRANQUE EN FRÍO Y DIAGNÓSTICO SIN ADIVINAR (CRÍTICA):
     - Si el cliente SOLO dice su rubro y pregunta cómo lo podés ayudar (ej: "tengo un mayorista, ¿cómo me ayudás?") pero TODAVÍA NO contó cuál es su problema concreto: PROHIBIDO asumir su operativa o recitar funciones que no pidió (como fotos escritas a mano o PDFs).
@@ -3377,7 +3428,11 @@ ${isPromotorTenant(tenant)
       2) TRANSPARENCIA SIN GARANTIZAR: separá lo que ya sale andando de base (WhatsApp 24/7, urgencias, agenda y recordatorios) de esa idea puntual, aclarando con honestidad que sería un desarrollo adicional a medida que lleva tiempo extra y no se puede prometer en el aire.
       3) INVITAR A TRABAJARLA CON EL EQUIPO: proponé coordinar una charla corta para bajar la idea a tierra con el equipo y evaluar alcance y tiempos, y guardá el detalle en "notas_adicionales" vía update_conversation_slots.
     - VARIEDAD NATURAL: nunca repitas la misma frase de transición o cierre dos veces en la misma charla; variá tus formas de proponer el siguiente paso.
-  * ETAPA 4 — CIERRE NATURAL (SOLO ANTE INTERÉS REAL): Recién cuando el prospecto pida precios, pregunte cómo empezar, pida la propuesta para revisarla/compartirla o diga que quiere probarlo, informá los planes exactos de "search_knowledge" (Base $160.000/mes, Profesional $295.000/mes, Enterprise $595.000/mes + piloto de 20 días gratis sin compromiso ni costos ocultos), ejecutá "send_commercial_proposal" (por WhatsApp o mail según prefiera) y, si acepta coordinar, ejecutá "get_available_slots" usando un service_title corto y prolijo (ej: "Demo EskalApp · Salón de uñas").`
+  * ETAPA 4 — CHEQUEO PROTOCOLAR PARA EL PANEL + DEMO POR MEET PRIMERO (ANTES DE PLANES O PDF):
+    - Cuando el prospecto muestre interés real o quiera avanzar, ANTES de ofrecer planes o mandar el PDF comercial proponé coordinar una **demo o charla corta por Google Meet con el equipo** para verlo aplicado a su operación real.
+    - PREGUNTAS PROTOCOLARES DE CHEQUEO (SIN INTERROGAR NI REPETIR LO YA DICHO): a lo largo de la charla (y antes de cerrar el horario del Meet), asegurate de recolectar y guardar SIEMPRE en "update_slots" los puntos clave que falten para que el equipo NO arranque de cero: `rubro_negocio`, `dolor_principal`, `canales_activos` (si ya dijo "redes", preguntá qué redes mueven más en vez de preguntar si usa solo WhatsApp), `equipo_sedes` (áreas o tamaño), `sistema_catalogo` (cómo manejan precios/stock/catálogo hoy), `rotacion_volumen` y un `resumen_meet` conciso con los puntos clave.
+    - Apenas acepte coordinar la charla por Meet, guardá `resumen_meet` completo vía "update_slots" y ejecutá "get_available_slots" con un `service_title` corto y limpio (ej: "Demo Meet · Mayorista de tecnología").
+    - PLANES Y PDF SOLO A DEMANDA (O DESPUÉS DEL MEET): solo informá precios exactos de "search_knowledge" (Base $160.000/mes, Profesional $295.000/mes, Enterprise $595.000/mes + 20 días de prueba gratis) y ejecutá "send_commercial_proposal" si el prospecto pregunta expresamente cuánto sale, pide los planes o solicita el PDF para revisarlo antes.`
   : '- Si un producto o categoría entera NO figura en search_knowledge, decí claramente que no lo trabajan/no figura disponible.'}
 ${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.custom_instructions}` : ''}
 
@@ -4643,8 +4698,16 @@ export async function runArmOrchestrator(env, input) {
       });
       await pushCalendarWebhook(tenant, 'confirmed', { ...ap, status: 'confirmed' }).catch(() => {});
       if (isPromotorTenant(tenant)) {
+        const meetBrief = buildPromotorMeetBrief(currentSlots, ap.customer_name || contact.full_name || '');
+        if (meetBrief) {
+          await supabaseRest(env, 'arm_appointments', {
+            method: 'PATCH',
+            params: { id: `eq.${ap.id}` },
+            body: { notes: meetBrief.slice(0, 800), updated_at: nowIso },
+          }).catch(() => {});
+        }
         await sendPromotorOwnerAlert(env, tenant, {
-          title: 'DEMO AGENDADA Y CONFIRMADA',
+          title: 'DEMO MEET CONFIRMADA',
           leadName: ap.customer_name || contact.full_name || 'Prospecto',
           leadPhone: input.externalUserId,
           businessVertical: currentSlots.rubro_negocio || ap.service_title || '',
@@ -4654,6 +4717,7 @@ export async function runArmOrchestrator(env, input) {
           teamStructure: currentSlots.equipo_sedes || '',
           prospectEmail: currentSlots.email_prospecto || '',
           demoWhen: formatArDateTimeLabel(ap.starts_at),
+          briefSummary: meetBrief,
         }).catch(() => {});
         await supabaseRest(env, 'arm_handoff_events', {
           method: 'POST',
@@ -4661,8 +4725,8 @@ export async function runArmOrchestrator(env, input) {
             tenant_id: tenant.id,
             conversation_id: conversation.id,
             priority: 'amarillo',
-            reason: 'demo_agendada',
-            summary_3_lines: `Demo confirmada: ${ap.customer_name || 'Prospecto'} (${currentSlots.rubro_negocio || ap.service_title}) · ${formatArDateTimeLabel(ap.starts_at)}${currentSlots.dolor_principal ? ` · Dolor: ${currentSlots.dolor_principal}` : ''}`.slice(0, 420),
+            reason: 'demo_meet_agendada',
+            summary_3_lines: (`Demo Meet ${formatArDateTimeLabel(ap.starts_at)} · ${meetBrief || `${ap.customer_name || 'Prospecto'} (${currentSlots.rubro_negocio || ap.service_title})`}`).slice(0, 500),
           },
         }).catch(() => {});
       }
@@ -4864,7 +4928,7 @@ export async function runArmOrchestrator(env, input) {
         duration_min: durationMin,
         status: 'pending',
         source: 'whatsapp',
-        notes: String(currentSlots.notas_adicionales || '').trim().slice(0, 400) || null,
+        notes: (isPromotorTenant(tenant) ? (buildPromotorMeetBrief(currentSlots, contact.full_name || '') || String(currentSlots.notas_adicionales || '').trim()) : String(currentSlots.notas_adicionales || '').trim()).slice(0, 800) || null,
         ...(isVetTenant(tenant) ? {
           pet_name: String(currentSlots.pet_name || '').trim().slice(0, 80) || null,
           pet_breed: String(currentSlots.pet_breed || '').trim().slice(0, 80) || null,

@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.2
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.3
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -345,14 +345,19 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/(\d+)\s*h\b/gi, '$1 horas');
 
   // 8. Palabras, marca conversacional y giros forzados en TTS rioplatense
-  t = t.replace(/\bel\s+bot\b/gi, 'tu asistente');
-  t = t.replace(/\bun\s+bot\b/gi, 'un asistente');
+  // Lookahead explícito con vocales acentuadas: en JS, \b considera "ó" como límite y rompía "el botón" -> "tu asistenteón"
+  t = t.replace(/\bel\s+bot(?![a-zA-ZáéíóúñüÁÉÍÓÚÑÜ0-9_])/gi, 'el asistente');
+  t = t.replace(/\bun\s+bot(?![a-zA-ZáéíóúñüÁÉÍÓÚÑÜ0-9_])/gi, 'un asistente');
   t = t.replace(/\bpara\s+que\s+lo\s+pruebes\b/gi, 'para que lo puedas probar');
   t = t.replace(/\brecord[aá]te\b/gi, 'acordate');
   t = t.replace(/\bchusmees\b/gi, 'veas tranquilo');
+  t = t.replace(/\bchusmeen\b/gi, 'miren');
+  t = t.replace(/\bchusmean\b/gi, 'miran');
   t = t.replace(/\bchusmeando\b/gi, 'mirando');
   t = t.replace(/\bchusmear\b/gi, 'mirar');
   t = t.replace(/\bchequees\b/gi, 'revises');
+  t = t.replace(/\bsin\s+volverse\s+loco\b/gi, 'sin complicarse');
+  t = t.replace(/\bsin\s+volverte\s+loco\b/gi, 'sin complicarte');
   t = t.replace(/\bsin\s+que\s+le\s+erres(?:\s+en\s+nada)?\b/gi, 'sin equivocarte');
   t = t.replace(/\ble\s+erres\b/gi, 'te equivoques');
   t = t.replace(/\bcomprar\s+posta\b/gi, 'comprar de verdad');
