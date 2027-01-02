@@ -1,4 +1,4 @@
-// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.4
+// Motor TTS (ElevenLabs + OpenAI fallback) + Upload Media Meta WA — v55.5
 // Normalización fonética rioplatense ("Escaláp", sin sigla "ARM")
 // Exports exactos requeridos por webhook-wa.js y action.js:
 // cleanTextForSpeech, shouldSendAsVoice, synthesizeSpeech, uploadWaMedia (+ VOICE_PROFILES, normalizeBrandPronunciation, shouldReplyWithVoice)
@@ -395,9 +395,11 @@ export function normalizeBrandPronunciation(rawText) {
   t = t.replace(/\b([Mm]irá)\.\s+/g, '$1, ');
   t = t.replace(/\b(al\s+toque)\.\s+(las\s+veinticuatro\s+horas)\b/gi, '$1, $2');
 
-  // 11. Pronunciación de fuentes si el cliente las pide y limpieza anti-duplicación de muletillas
+  // 11. Pronunciación de fuentes, naturalidad porteña ("Meet" en vez de "Google Meet") y anti-duplicación
   t = t.replace(/\bKantar\b/gi, 'Kántar');
   t = t.replace(/\bGartner\b/gi, 'Gártner');
+  t = t.replace(/\bGoogle\s+Meet\b/gi, 'Meet');
+  t = t.replace(/\bpas[aá]mel[oa]\s+por\s+mail\b/gi, 'me pasás tu mail');
   t = t.replace(/\b([Cc]laro),\s+(te\s+(?:re\s+)?entiendo),\s+claro\b/g, '$1, $2,');
   t = t.replace(/\b([Oo]bvio),\s+(te\s+(?:re\s+)?entiendo),\s+obvio\b/g, '$1, $2,');
   t = t.replace(/\b([Cc]laro)\s*,\s*claro\b/g, '$1');

@@ -935,7 +935,7 @@ function buildToolDefinitions(tenant, channel = 'whatsapp') {
     slotProperties.equipo_sedes = { type: 'string', description: 'Tamaño del equipo, áreas involucradas (ventas, administración, depósito, posventa) o cantidad de sucursales.' };
     slotProperties.sistema_catalogo = { type: 'string', description: 'Cómo gestionan hoy precios, stock, catálogo o agenda (ej: catálogo WhatsApp, planilla Excel, sistema propio).' };
     slotProperties.rotacion_volumen = { type: 'string', description: 'Volumen de consultas o frecuencia de rotación de stock/productos (ej: alta rotación semanal).' };
-    slotProperties.resumen_meet = { type: 'string', description: 'Resumen ejecutivo en 2-3 puntos clave con todo lo importante a tener en cuenta antes del Google Meet para no arrancar de cero.' };
+    slotProperties.resumen_meet = { type: 'string', description: 'Resumen ejecutivo en 2-3 puntos clave con todo lo importante a tener en cuenta antes del Meet para no arrancar de cero.' };
     slotProperties.plan_sugerido = { type: 'string', enum: ['Base', 'Profesional', 'Enterprise'], description: 'Plan interno sugerido según rubro, canales y equipo (para el panel, sin forzarlo en la charla antes del Meet).' };
     slotProperties.email_prospecto = { type: 'string', description: 'Correo electrónico del prospecto si lo compartió para recibir la propuesta PDF.' };
   }
@@ -2549,8 +2549,9 @@ async function executeArmTool(env, toolName, args, ctx) {
         time: s.time_label,
         starts_at_iso: s.starts_at_iso,
       })),
-      instruction:
-        'Se enviará automáticamente el botón interactivo "Elegir horario" con estos turnos reales debajo de tu respuesta. Mencioná brevemente 2 o 3 opciones destacadas e invitá al cliente a tocar el botón "Elegir horario" (o decirte cuál prefiere). NO invoques escalate_to_human.',
+      instruction: isPromotorTenant(ctx.tenant)
+        ? `Se enviará automáticamente el botón interactivo "Elegir horario" debajo de tu respuesta. Invitá al cliente en tono cercano a tocar el botón "Elegir horario" para agendar el Meet (NUNCA digas "Google Meet").${ctx.collectedSlots?.propuesta_enviada_at ? '' : ' Aprovechá este mismo mensaje para ofrecerle brevemente enviarle también la propuesta comercial (por acá en PDF o por mail, pidiéndole su correo si prefiere mail) para que la vaya mirando antes del Meet.'} NO invoques escalate_to_human.`
+        : 'Se enviará automáticamente el botón interactivo "Elegir horario" con estos turnos reales debajo de tu respuesta. Mencioná brevemente 2 o 3 opciones destacadas e invitá al cliente a tocar el botón "Elegir horario" (o decirte cuál prefiere). NO invoques escalate_to_human.',
     });
   }
 
@@ -2753,8 +2754,9 @@ async function executeArmTool(env, toolName, args, ctx) {
         ok: true,
         appointment_id: saved?.id || null,
         starts_at: apRow.starts_at,
-        instruction:
-          resolveServiceMode(ctx.tenant, ctx.collectedSlots) === 'on_site' ? 'Visita a domicilio guardada con éxito en la agenda real (/arm-agenda). Confirmale día y franja diciendo que vamos a estar pasando por su domicilio (NUNCA digas te esperamos en el local). NO invoques escalate_to_human.' : 'Turno guardado con éxito en la agenda real (/arm-agenda). Confirmale al cliente de forma clara día, hora y servicio. NO invoques escalate_to_human ni pauses el bot.',
+        instruction: isPromotorTenant(ctx.tenant)
+          ? `Meet guardado con éxito en la agenda real (/arm-agenda). Confirmale día y hora del Meet de forma cercana (NUNCA digas "Google Meet", decí "el Meet").${ctx.collectedSlots?.propuesta_enviada_at ? '' : ' Además, ofrecé enviarle la propuesta comercial antes del Meet preguntando si prefiere recibirla por acá en PDF o si te pasa su mail.'} NO invoques escalate_to_human ni pauses el bot.`
+          : (resolveServiceMode(ctx.tenant, ctx.collectedSlots) === 'on_site' ? 'Visita a domicilio guardada con éxito en la agenda real (/arm-agenda). Confirmale día y franja diciendo que vamos a estar pasando por su domicilio (NUNCA digas te esperamos en el local). NO invoques escalate_to_human.' : 'Turno guardado con éxito en la agenda real (/arm-agenda). Confirmale al cliente de forma clara día, hora y servicio. NO invoques escalate_to_human ni pauses el bot.'),
       });
     } catch (err) {
       return JSON.stringify({
@@ -3412,9 +3414,10 @@ ${isPromotorTenant(tenant)
   * PLAYBOOK DE OBJECIONES: Si el prospecto frena por precio, porque ya usa WhatsApp Business gratis, porque sus clientes son gente grande, por bots de pago único o por miedo a errores de la IA, consultá search_knowledge (fichas "OBJ-") para responder con soltura y sin discutir.
   * EXPLICACIÓN SIMPLE PARA LA GENTE DE A PIE (RECUERDA · CONTROLA · ACTÚA): Si el prospecto pregunta qué es exactamente lo que ofrecemos o en qué se diferencia de un bot común, explicalo en criollo sin siglas: el agente que te ofrecemos junta tres piezas en un solo lugar bajo tus reglas —se acuerda de cada cliente y su historial, mantiene ordenados precios/pedidos/procesos repetitivos y atiende, asesora y deriva lo específico las 24 horas— para resolver tus cuellos de botella y que vos te enfoques en tu negocio. Si ya usa un sistema contable o ERP de facturación, aclarale que no lo reemplaza sino que trabaja encima ordenando la atención y los pedidos.
   * CONTINUIDAD ACTIVA (NO PAUSAR): NUNCA llames "escalate_to_human" por mandar el PDF, cotizar Enterprise o agendar una demo; seguí siempre atendiendo vos (las alertas al dueño salen solas). Solo derivá si piden explícitamente hablar con una persona o hay un reclamo.
-  * REGLA ANTI-APURO Y ORDEN COMERCIAL (FLUJO PRÁCTICO PRIMERO → MEET SEGUNDO → PLANES/PDF DESPUÉS):
-    - PROHIBIDO disparar "get_available_slots" (el botón de horarios) antes de haber explicado en la práctica cómo funciona el flujo con un cliente real Y antes de que el prospecto acepte explícitamente coordinar un Google Meet.
-    - PROHIBIDO mencionar planes, precios, el piloto de 20 días o mandar el PDF comercial ANTES de proponer una **demo o charla corta por Google Meet con nuestro equipo** (salvo que el prospecto pida expresamente precios o la propuesta en PDF).
+  * REGLA ANTI-APURO Y ORDEN COMERCIAL (FLUJO PRÁCTICO PRIMERO → MEET + PROPUESTA COMERCIAL):
+    - PROHIBIDO disparar "get_available_slots" (el botón de horarios) antes de haber explicado en la práctica cómo funciona el flujo con un cliente real Y antes de que el prospecto acepte explícitamente coordinar un Meet.
+    - PROHIBIDO hablar de precios o mandar el PDF comercial en los primeros turnos antes de mostrar valor y proponer **agendar u organizar un Meet corto con el equipo** (salvo que el prospecto pida expresamente precios o la propuesta).
+    - NUNCA digas "Google Meet": hablá en argentino natural ("agendamos un Meet", "organizamos un Meet", "una charla corta por Meet").
     - Si el prospecto dice "esperá", "no nos apuremos", "solo estoy preguntando" o quiere más detalles, frená 100% cualquier empuje de cierre y respondé con calma y autoridad.
   * ETAPA 1 — ARRANQUE EN FRÍO Y DIAGNÓSTICO SIN ADIVINAR (CRÍTICA):
     - Si el cliente SOLO dice su rubro y pregunta cómo lo podés ayudar (ej: "tengo un mayorista, ¿cómo me ayudás?") pero TODAVÍA NO contó su cuello de botella ni cómo trabaja su equipo: PROHIBIDO asumir su operativa o recitar funciones no pedidas (listas a mano, PDFs).
@@ -3432,10 +3435,11 @@ ${isPromotorTenant(tenant)
       2) TRANSPARENCIA SIN GARANTIZAR: separá lo que ya sale andando de base (WhatsApp 24/7, urgencias, agenda y recordatorios) de esa idea puntual, aclarando con honestidad que sería un desarrollo adicional a medida que lleva tiempo extra y no se puede prometer en el aire.
       3) INVITAR A TRABAJARLA CON EL EQUIPO: proponé coordinar una charla corta para bajar la idea a tierra con el equipo y evaluar alcance y tiempos, y guardá el detalle en "notas_adicionales" vía update_conversation_slots.
     - VARIEDAD NATURAL: nunca repitas la misma frase de transición o cierre dos veces en la misma charla; variá tus formas de proponer el siguiente paso.
-  * ETAPA 4 — CHEQUEO PROTOCOLAR PARA EL PANEL + DEMO POR MEET PRIMERO (ANTES DE PLANES O PDF):
-    - Recién DESPUÉS de haber bajado a tierra el ejemplo práctico con un cliente real (Etapa 2) y haber levantado los datos clave del negocio (rubro_negocio, dolor_principal, canales_activos, equipo_sedes, sistema_catalogo, rotacion_volumen), proponé coordinar una **demo o charla corta por Google Meet con nuestro equipo** para mostrárselo aplicado a su operación real (ANTES de hablar de planes o enviar el PDF comercial).
-    - **NO dispares "get_available_slots" en el mismo turno en que recién sugerís el Meet:** esperá a que el prospecto diga que sí / acepte coordinar (o pida horarios). Apenas acepte, guardá resumen_meet completo vía "update_slots" (para que en el panel no arranquemos de cero) y ejecutá "get_available_slots" con un service_title limpio (ej: "Demo Meet · Mayorista de tecnología").
-    - **PLANES Y PDF SOLO A DEMANDA:** solo informá precios exactos de "search_knowledge" (Base $160.000/mes, Profesional $295.000/mes, Enterprise $595.000/mes + 20 días de prueba gratis) y ejecutá "send_commercial_proposal" si el prospecto pregunta expresamente cuánto sale, pide los planes o solicita el PDF para revisarlo antes.`
+  * ETAPA 4 — CHEQUEO PROTOCOLAR PARA EL PANEL + AGENDAR UN MEET + OFRECER PROPUESTA COMERCIAL:
+    - Recién DESPUÉS de haber bajado a tierra el ejemplo práctico con un cliente real (Etapa 2) y haber levantado los datos clave del negocio (rubro_negocio, dolor_principal, canales_activos, equipo_sedes, sistema_catalogo, rotacion_volumen), proponé **agendar u organizar un Meet corto con el equipo** (NUNCA digas "Google Meet") para verlo aplicado a su operación real.
+    - **NO dispares "get_available_slots" en el mismo turno en que recién sugerís el Meet:** esperá a que el prospecto acepte coordinar (o pida horarios). Apenas acepte, guardá resumen_meet completo vía "update_slots" (para que en el panel no arranquemos de cero) y ejecutá "get_available_slots" con un service_title limpio (ej: "Demo Meet · Mayorista de tecnología").
+    - **OFRECIMIENTO PROACTIVO DE LA PROPUESTA COMERCIAL (JUNTO CON LA AGENDA O AL CONFIRMAR EL MEET):** junto con la propuesta de horarios del Meet —o inmediatamente después de confirmar el Meet si todavía no la enviaste— ofrecé siempre pasarle la **propuesta comercial** para que la vaya revisando antes de charlar (preguntando si prefiere recibirla por WhatsApp en PDF o que te pase su mail para enviársela por correo; JAMÁS digas "pasámelo por mail", decí "te la mando por acá en PDF o me pasás tu mail").
+    - **ENVÍO DE PROPUESTA Y PLANES:** apenas acepte recibirla o si pide precios/planes antes, informá los planes exactos de "search_knowledge" (Base $160.000/mes, Profesional $295.000/mes, Enterprise $595.000/mes + 20 días de prueba gratis) y ejecutá "send_commercial_proposal" por el canal elegido.`
   : '- Si un producto o categoría entera NO figura en search_knowledge, decí claramente que no lo trabajan/no figura disponible.'}
 ${config?.custom_instructions ? `\nINSTRUCCIONES EXTRA DEL DUEÑO:\n${config.custom_instructions}` : ''}
 
@@ -4819,8 +4823,11 @@ export async function runArmOrchestrator(env, input) {
       const bt = getBookingTerm(tenant, activeMode);
       if (isPromotorTenant(tenant)) {
         const cleanDemoTitle = buildPromotorCleanDemoTitle(currentSlots, ap.service_title);
+        const proposalOffer = currentSlots?.propuesta_enviada_at
+          ? ''
+          : '\n\nSi querés ir revisando el detalle antes del Meet, ¿te mando la propuesta comercial en PDF por acá o preferís pasarme tu mail para enviártela por correo?';
         return saveAiAndReturn(
-          `${bt.confirmed} Nos conectamos el *${whenLabel}* (${cleanDemoTitle}). Antes de la reunión te enviamos el enlace de videollamada por acá. Si más adelante necesitás cambiarla o cancelarla, escribime sin problema. ¡Gracias!`,
+          `${bt.confirmed} Nos conectamos en el Meet el *${whenLabel}* (${cleanDemoTitle}). Antes de la charla te pasamos el enlace por acá. Si necesitás cambiar el horario, escribime sin problema.${proposalOffer}`,
           null,
           { locationPayload: null }
         );
